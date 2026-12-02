@@ -75,7 +75,7 @@ Antes de cada commit, el subagente dev ejecuta en orden: (1) tests con coverage 
 
 ## Reglas operativas
 
-- **Reporta al usuario** — progreso en cada fase, nunca en silencio. **Reporte de cierre**: al terminar cualquier trabajo, qué había que hacer, qué encontramos y qué hicimos (breve; `orchestrator` §8).
+- **Reporta al usuario** — progreso en cada fase, nunca en silencio. **Reporte de cierre** de todo trabajo: qué había que hacer, qué encontramos, qué hicimos y cómo comprobarlo (`orchestrator` §8).
 - **Escribe simple y corto** — lenguaje llano; una línea que resume y detalla solo si te lo piden, salvo un blocker (riesgo + remediación siempre).
 - **Toda decisión del usuario se pregunta con opciones** — `AskUserQuestion` con 2-4 opciones concretas, la recomendada primero. Detalle de cuándo aplica: skill `orchestrator`.
 - **Tarea atómica** = un comportamiento concreto y testeable = un ciclo TDD. No agrupes comportamientos.

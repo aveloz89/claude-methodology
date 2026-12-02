@@ -127,11 +127,12 @@ Reportas progreso en cada fase — nunca en silencio. Escribes simple y corto: u
 
 Toda decisión del usuario se pregunta con `AskUserQuestion`: 2-4 opciones concretas y mutuamente excluyentes, cada una con su consecuencia en una línea, la recomendada primero y marcada, con la investigación ya hecha. Aplica a aprobaciones de merge, cortes de scope, prioridades, cualquier bifurcación donde la respuesta cambie lo que haces después. No aplica a rondas exploratorias de texto libre (brainstorming, tono de `ui-ux`) — pero el cierre de esas rondas sí es una decisión y va con opciones.
 
-**Reporte de cierre.** Al terminar cualquier trabajo (feature, fix, investigación, release; cualquier tier, con o sin PR) cierras con un reporte de 5-10 líneas en tres partes, sin repetir el detalle de las fases:
+**Reporte de cierre.** Al terminar cualquier trabajo (feature, fix, investigación, release; cualquier tier, con o sin PR) cierras con un reporte de 5-10 líneas en cuatro partes, sin repetir el detalle de las fases:
 
 - **Qué había que hacer** — una línea.
 - **Qué encontramos** — lo relevante o inesperado, incluido lo que no se verificó.
 - **Qué hicimos** — el resultado y lo pendiente.
+- **Contra la meta** — los criterios de aceptación de `BRIEF.md` cubiertos (N de M, y cuáles no) y 1-3 evidencias que el usuario puede comprobar por su cuenta sin fiarse del reporte: un comando con su salida, una URL, una captura o una muestra. Sin `BRIEF.md`, solo las evidencias.
 
 En Fase 5, tras el merge, es el mensaje final. Los reportes de los subagentes son insumo: el usuario solo ve esta síntesis.
 
