@@ -2075,10 +2075,11 @@ assert_contains "$REPO_ROOT/skills/orchestrator/SKILL.md" '^- \*\*Qué había qu
 assert_contains "$REPO_ROOT/skills/orchestrator/SKILL.md" '^- \*\*Qué encontramos\*\*.*no se verificó' "orchestrator §8: parte Qué encontramos incluye lo no verificado"
 assert_contains "$REPO_ROOT/skills/orchestrator/SKILL.md" '^- \*\*Qué hicimos\*\*.*pendiente' "orchestrator §8: parte Qué hicimos incluye lo pendiente"
 assert_contains "$REPO_ROOT/skills/orchestrator/SKILL.md" 'reporte de 5-10 líneas en cuatro partes' "orchestrator §8: el reporte tiene cuatro partes"
-assert_not_contains "$REPO_ROOT/skills/orchestrator/SKILL.md" 'en tres partes' "orchestrator §8: no queda la versión de tres partes"
-assert_contains "$REPO_ROOT/skills/orchestrator/SKILL.md" '^- \*\*Contra la meta\*\*.*si el `BRIEF.md` es de este trabajo y trae criterios de aceptación.*N de M' "orchestrator §8: Contra la meta cuenta criterios solo de un BRIEF de este trabajo que los traiga"
+assert_not_contains "$REPO_ROOT/skills/orchestrator/SKILL.md" 'reporte de 5-10 líneas en tres partes' "orchestrator §8: no queda la versión de tres partes"
+assert_contains "$REPO_ROOT/skills/orchestrator/SKILL.md" '^- \*\*Contra la meta\*\*.*si el `BRIEF.md` es de este trabajo (lo escribió su Fase 0) y trae criterios de aceptación.*N de M' "orchestrator §8: Contra la meta cuenta criterios solo de un BRIEF de este trabajo que los traiga"
 assert_contains "$REPO_ROOT/skills/orchestrator/SKILL.md" '^- \*\*Contra la meta\*\*.*Siempre, 1-3 evidencias que el usuario puede comprobar' "orchestrator §8: Contra la meta siempre trae evidencias comprobables por el usuario"
 assert_contains "$REPO_ROOT/skills/orchestrator/SKILL.md" '^- \*\*Contra la meta\*\*.*una línea cada una' "orchestrator §8: evidencias compactas para caber en 5-10 líneas"
+assert_contains "$REPO_ROOT/skills/orchestrator/SKILL.md" '^- \*\*Contra la meta\*\*.*o la fuente leída (`archivo:línea`)' "orchestrator §8: una investigación sin nada que correr cita la fuente leída"
 assert_contains "$REPO_ROOT/skills/orchestrator/SKILL.md" 'Fase 5, tras el merge, es el mensaje final' "orchestrator §8: en Fase 5 es el mensaje final"
 assert_contains "$REPO_ROOT/skills/orchestrator/SKILL.md" 'el usuario solo ve esta síntesis' "orchestrator §8: reportes de subagentes son insumo"
 

@@ -132,7 +132,7 @@ Toda decisión del usuario se pregunta con `AskUserQuestion`: 2-4 opciones concr
 - **Qué había que hacer** — una línea.
 - **Qué encontramos** — lo relevante o inesperado, incluido lo que no se verificó.
 - **Qué hicimos** — el resultado y lo pendiente.
-- **Contra la meta** — si el `BRIEF.md` es de este trabajo y trae criterios de aceptación, cuántos quedaron cubiertos (N de M, y cuáles no). Siempre, 1-3 evidencias que el usuario puede comprobar por su cuenta sin fiarse del reporte, una línea cada una: un comando y lo que devuelve, una URL, una captura o una muestra.
+- **Contra la meta** — si el `BRIEF.md` es de este trabajo (lo escribió su Fase 0) y trae criterios de aceptación, cuántos quedaron cubiertos (N de M, y cuáles no). Siempre, 1-3 evidencias que el usuario puede comprobar por su cuenta sin fiarse del reporte, una línea cada una: un comando y lo que devuelve, una URL, una captura, una muestra o la fuente leída (`archivo:línea`).
 
 En Fase 5, tras el merge, es el mensaje final. Los reportes de los subagentes son insumo: el usuario solo ve esta síntesis.
 
