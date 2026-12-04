@@ -38,8 +38,9 @@ Hay dos tiers. La sesión principal propone uno según riesgo y tamaño del camb
 2. **Review antes del merge** según el tier (ver "Workflow" #4).
 3. **El merge lo confirma el usuario.** El hook `pre-merge-check` pide la confirmación en el prompt; CI verde o reviewers aprobando no la reemplazan. Vale solo la respuesta explícita del usuario a `AskUserQuestion` sobre ese PR, tras la verificación pre-merge, en cualquier modo. El diálogo del `ask` no está garantizado en la app de escritorio en auto mode; verificado y pendiente: runbook, Fase 5.
 4. **Con CI en rojo no hay merge**, aunque el fallo parezca preexistente o un falso positivo: se suprime formalmente y se espera el verde. `--admin` lo bloquea un hook.
+5. **Todo PR nace con autofix activo** (`pr-workflow` §3.7).
 
-El resto del proceso de PR — presupuesto de CI, E2E pre-release, branch protection, verificación pre-merge, criterios de corte — vive en la skill `orchestrator` y en la skill `pr-workflow`.
+El resto (presupuesto de CI, E2E pre-release, branch protection, verificación pre-merge, criterios de corte): skills `orchestrator` y `pr-workflow`.
 
 ## Gitflow
 
@@ -77,7 +78,7 @@ Antes de cada commit, el subagente dev ejecuta en orden: (1) tests con coverage 
 
 - **Reporta al usuario** — progreso en cada fase, nunca en silencio. **Reporte de cierre**: al terminar cualquier trabajo, qué había que hacer, qué encontramos y qué hicimos (breve; `orchestrator` §8).
 - **Escribe simple y corto** — lenguaje llano; una línea que resume y detalla solo si te lo piden, salvo un blocker (riesgo + remediación siempre).
-- **Toda decisión del usuario se pregunta con opciones** — `AskUserQuestion` con 2-4 opciones concretas, la recomendada primero. Detalle de cuándo aplica: skill `orchestrator`.
+- **Toda decisión del usuario se pregunta con opciones** — `AskUserQuestion` con 2-4 opciones concretas, la recomendada primero. Detalle: skill `orchestrator`.
 - **Tarea atómica** = un comportamiento concreto y testeable = un ciclo TDD. No agrupes comportamientos.
 - **Frontend delgado** — cero lógica de negocio en componentes. Si el backend debe re-validar o re-calcular algo, es lógica de negocio y no va en frontend.
 - **Debugging sistemático** — sin adivinar: evidencia → hipótesis → verificación → fix.

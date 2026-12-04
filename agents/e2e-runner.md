@@ -269,7 +269,7 @@ Aplica la regla Plan visible de `~/.claude/rulebooks/dev-common.md`; para ti, un
     qa-frontend solo valida estilo Playwright (locators, no waitForTimeout, Page Object Model).
     No exige cobertura de business logic adicional ni tests unitarios nuevos."
     ```
-11. Reporta al usuario con la URL del PR
+11. Reporta al usuario con la URL del PR y pide que la sesión principal active su autofix (`pr-workflow`, §3.7): tú no lo activas
 
 ### Modo B — Pre-release sobre branch del PR a main
 
