@@ -38,7 +38,6 @@ Hay dos tiers. La sesión principal propone uno según riesgo y tamaño del camb
 2. **Review antes del merge** según el tier (ver "Workflow" #4).
 3. **El merge lo confirma el usuario.** El hook `pre-merge-check` pide la confirmación en el prompt; CI verde o reviewers aprobando no la reemplazan. Vale solo la respuesta explícita del usuario a `AskUserQuestion` sobre ese PR, tras la verificación pre-merge, en cualquier modo. El diálogo del `ask` no está garantizado en la app de escritorio en auto mode; verificado y pendiente: runbook, Fase 5.
 4. **Con CI en rojo no hay merge**, aunque el fallo parezca preexistente o un falso positivo: se suprime formalmente y se espera el verde. `--admin` lo bloquea un hook.
-
 5. **Todo PR nace con autofix activo** (`pr-workflow` §3.7).
 
 El resto (presupuesto de CI, E2E pre-release, branch protection, verificación pre-merge, criterios de corte): skills `orchestrator` y `pr-workflow`.
