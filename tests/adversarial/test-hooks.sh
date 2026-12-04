@@ -8238,7 +8238,8 @@ POSTPR_URL="https://github.com/acme/widgets/pull/7"
 # assert_postpr_caso_a: corre el hook en el sandbox con el input dado y
 # verifica el contrato completo de CASO A: exit 0, línea "PR creado",
 # checkpoint "Review dual pre-push verificado" (branch del sandbox), "No
-# relances reviewers" y AUSENCIA del bloque "ACCIÓN REQUERIDA" (no se
+# relances reviewers", el recordatorio "AUTOFIX:" (pr-workflow §3.7, también
+# exigido en CASO B) y AUSENCIA del bloque "ACCIÓN REQUERIDA" (no se
 # relanzan reviewers: el PR nació revisado) ni de "reconciliación".
 assert_postpr_caso_a() {
   local test_name="$1" stdin_json="$2"
@@ -8249,6 +8250,7 @@ assert_postpr_caso_a() {
     && echo "$output" | grep -qF "PR creado: $POSTPR_URL" \
     && echo "$output" | grep -qF "Review dual pre-push verificado (state.json: phases.review=done, branch feature/checkpoint-flow)." \
     && echo "$output" | grep -qF "No relances reviewers" \
+    && echo "$output" | grep -qF "AUTOFIX: activa el autofix de este PR ahora" \
     && ! echo "$output" | grep -qF "ACCIÓN REQUERIDA" \
     && ! echo "$output" | grep -qiF "reconciliación"; then
     echo -e "${GREEN}PASS${NC}: $test_name"
@@ -8327,6 +8329,7 @@ assert_postpr_caso_b() {
     && echo "$output" | grep -qF "qa-frontend" \
     && echo "$output" | grep -qF "qa-backend" \
     && echo "$output" | grep -qF "Clasificación del diff por capa" \
+    && echo "$output" | grep -qF "AUTOFIX: activa el autofix de este PR ahora" \
     && ! echo "$output" | grep -qF "Review dual pre-push verificado" \
     && ! echo "$output" | grep -qi "error" \
     && ! echo "$output" | grep -qF "fatal:"; then

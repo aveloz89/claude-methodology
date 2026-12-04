@@ -105,6 +105,30 @@ Todo workflow de Actions debe tener:
 
 **Mitigación del riesgo en `dev`:** un conflicto semántico entre dos PRs (cada uno verde por separado, rotos combinados) se detecta minutos después del merge porque `ci.yml` también corre en push a `dev`. `dev` es rama de integración — romperla un rato es tolerable y el fix es barato.
 
+### 3.7 Autofix activo en cada PR
+
+Todo PR se crea con autofix activo: la sesión lo activa inmediatamente después de `gh pr create`, sin esperar a que el usuario lo pida, y el checkpoint de `post-pr-create` lo recuerda. Aplica también a un PR existente sobre el que se empieza a trabajar.
+
+**Cómo se activa, según la superficie:**
+
+- **Sesión cloud** (Claude Code en la web o móvil): la sesión llama a `subscribe_pr_activity` sobre el PR; los fallos de CI y los comentarios de review llegan como eventos a la misma conversación.
+- **CLI local**: `/autofix-pr` desde el branch del PR (detecta el PR con `gh pr view`, crea una sesión cloud y activa el autofix). Si la sesión no puede invocar el comando, se lo pide al usuario en el reporte de fase. Requiere la Claude GitHub App instalada en el repo y acceso a sesiones cloud.
+- **Sin ninguna de las dos** (app de escritorio sin sesión cloud, `-p`): el monitoreo de Fase 2.8 cubre CI; se le avisa al usuario que el autofix no quedó activo y por qué.
+
+No verificado en este repo: que una sesión de CLI pueda invocar `/autofix-pr` por sí sola; no hay un setting documentado que lo active para todos los PR, por eso la regla es PR por PR.
+
+**Límites — autofix no es excepción al presupuesto de CI ni a los invariantes:**
+
+- Sigue 3.2 y 3.3: reproduce el fallo localmente antes de pushear y consolida los fixes de una ronda (un run de CI fallido o una tanda de comentarios) en **un solo push**, nunca fix por fix.
+- Máximo 3 intentos de fix de CI por PR (runbook, Fase 2.8); después escala al usuario.
+- Un comentario ambiguo o que pide un cambio de diseño se pregunta con `AskUserQuestion`; no se implementa solo.
+- Un fix sobre código ya revisado dispara el re-review acotado al delta (Fase 3).
+- **Nunca mergea**: el merge lo confirma el usuario (`~/.claude/CLAUDE.md`, "PR y merge").
+- No detecta conflictos con la base (GitHub no emite evento cuando la base avanza): el chequeo de `mergeable` de Fase 2.8 sigue siendo obligatorio.
+- Puede responder en los hilos de review desde la cuenta del usuario: revisar antes las automatizaciones del repo que disparan con `issue_comment`.
+
+Se desactiva pidiéndole a la sesión que deje de vigilar el PR (`unsubscribe_pr_activity` en cloud) o apagando Auto-fix en el menú del PR en la web.
+
 ## Verificación pre-merge
 
 Los 3 checks obligatorios antes de cada merge (threads, reviews y CI), y el comando de merge según el tipo de branch, están en `rulebooks/orchestrator-runbook.md`, sección "Comandos `gh` específicos".
@@ -112,6 +136,7 @@ Los 3 checks obligatorios antes de cada merge (threads, reviews y CI), y el coma
 ## Trade-offs aceptados
 
 - **PRs pequeños generan más reviews.** Vale la pena: cada review es rápido (~5 min) y atrapa errores antes de que el usuario los vea.
+- **Autofix gasta runs de CI.** Cada ronda que corrige es un push; se acota con la regla 3.7 (un push por ronda, 3 intentos).
 - **Auto-merge no se usa.** El usuario confirma cada merge: con las verificaciones en verde, `pre-merge-check` devuelve `ask` y el prompt de permiso pide la confirmación (verificado el 2026-10-28 y el 2026-10-29 en auto mode: una regla `allow` no se salta el `ask`; el diálogo se mostró en dos merges, uno por Remote Control y otro en la app de escritorio, y en otro de la misma app se resolvió sin mostrarse, siempre con aprobación previa en la conversación, mecanismo no verificado; sin verificar: `-p`/`dontAsk`, `bypassPermissions`, la app sin aprobación previa; sección "PR y merge" de `~/.claude/CLAUDE.md`). En PRs a `main` aplica además el loop `update-branch + CI wait + merge` por la protection estricta; en `dev` ya no (regla 3.6).
 - **El usuario es el checkpoint final.** Significa fricción mínima entre "listo" y "merged", pero garantiza que nada se mergea sin su mirada.
 - **La combinación post-merge en `dev` se testea después del merge, no antes.** Costo aceptado a cambio de eliminar el re-run de CI por cada PR en cola (regla 3.6).

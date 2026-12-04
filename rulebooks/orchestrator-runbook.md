@@ -110,6 +110,8 @@ gh pr create --base dev --title "<título>" --body "<resumen de lotes + decision
 
 El push corre la suite del proyecto una vez antes de salir (`pre-push-guard`, hasta `PRECOMMIT_TEST_BUDGET` segundos, default 540). Si la suite está roja, el push bloquea: abre un lote de fix, no lo esquives. El push va solo en su llamada Bash (el hook prueba el working tree previo al comando); un re-push del mismo estado no repite la suite. Si el proyecto declara `scripts["test:local"]` en su `package.json`, el hook corre esa suite local y no `test`; `SUITE_FULL=1` fuerza la completa (la barrera completa es CI). Regla completa: `README.md`, fila de `pre-push-guard`, punto (7).
 
+**Activa el autofix del PR apenas exista** (obligatorio en todo PR, sin esperar pedido del usuario): `subscribe_pr_activity` en sesión cloud, `/autofix-pr` desde el branch en CLI local; si ninguna vía está disponible, avísale al usuario. Límites (un push por ronda, 3 intentos, nunca mergea): skill `pr-workflow`, §3.7.
+
 Actualiza `.planning/state.json` con `pr = N` (local, sin commit). El body del PR sale de `.planning/` (BRIEF/DESIGN), los reportes de los devs y el registro del review pre-push: qué se implementó, decisiones ambiguas, veredictos, y `## Self-reflection — pendientes` si algún dev la reportó.
 
 ### Fase 2.8: Monitoreo de CI
