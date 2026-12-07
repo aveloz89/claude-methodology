@@ -1000,6 +1000,36 @@ assert_allowed_cmd "block-force-push: lease con refspec glob refs/tags/* pasa (c
 assert_allowed_cmd "pre-push-guard: refspec glob entre comillas refs/heads/* queda fuera de alcance y pasa (fijado, #119)" \
   "pre-push-guard.sh" "git push origin 'refs/heads/*'" "$PATH" "$SANDBOX_REPO"
 
+# Tokens glob adyacentes (separados por un solo espacio): grep -o no solapa
+# matches y el separador que consume el primero era el que necesitaba el
+# segundo, así que solo se evaluaba el primer token. Reproducido: con
+# refs/tags/*:refs/tags/* primero, el refs/heads/*:refs/heads/* de después
+# pasaba.
+assert_blocked_cmd "pre-push-guard: dos globs, el peligroso en segunda posición (tags primero) bloquea" \
+  "pre-push-guard.sh" 'git push origin refs/tags/*:refs/tags/* refs/heads/*:refs/heads/*' "$PATH" "$SANDBOX_REPO"
+assert_blocked_cmd "pre-push-guard: tres globs, el peligroso en tercera posición bloquea (guarda: ya bloqueaba en dev, no cubre el fix)" \
+  "pre-push-guard.sh" 'git push origin refs/tags/*:refs/tags/* refs/remotes/x/*:refs/remotes/x/* refs/heads/*:refs/heads/*' "$PATH" "$SANDBOX_REPO"
+assert_blocked_cmd "pre-push-guard: tres globs, el peligroso en segunda posición (el del medio) bloquea" \
+  "pre-push-guard.sh" 'git push origin refs/tags/*:refs/tags/* refs/heads/*:refs/heads/* refs/remotes/x/*:refs/remotes/x/*' "$PATH" "$SANDBOX_REPO"
+# Los casos de abajo FALLAN con la lib de dev (verificado): cuatro globs con el
+# peligroso en posición par (2.ª o 4.ª), donde grep -o no solapado lo saltaba.
+assert_blocked_cmd "pre-push-guard: cuatro globs, el peligroso en segunda posición bloquea" \
+  "pre-push-guard.sh" 'git push origin refs/tags/*:refs/tags/* refs/heads/*:refs/heads/* refs/tags/a/*:refs/tags/a/* refs/remotes/x/*:refs/remotes/x/*' "$PATH" "$SANDBOX_REPO"
+assert_blocked_cmd "pre-push-guard: cuatro globs, el peligroso en cuarta posición bloquea" \
+  "pre-push-guard.sh" 'git push origin refs/tags/*:refs/tags/* refs/tags/a/*:refs/tags/a/* refs/remotes/y/*:refs/remotes/y/* refs/heads/*:refs/heads/*' "$PATH" "$SANDBOX_REPO"
+assert_blocked_cmd "block-force-push: lease con cuatro refspecs glob, el peligroso cuarto, no alcanza la excepcion" \
+  "block-force-push.sh" 'git push --force-with-lease origin refs/tags/*:refs/tags/* refs/tags/a/*:refs/tags/a/* refs/remotes/y/*:refs/remotes/y/* refs/heads/*:refs/heads/*' "$PATH" "$SANDBOX_REPO"
+assert_blocked_cmd "pre-push-guard: dos globs separados por tabulador, el peligroso segundo bloquea" \
+  "pre-push-guard.sh" $'git push origin refs/tags/*:refs/tags/*\trefs/heads/*:refs/heads/*' "$PATH" "$SANDBOX_REPO"
+assert_blocked_cmd "block-force-push: lease con dos refspecs glob, el peligroso segundo, no alcanza la excepcion" \
+  "block-force-push.sh" 'git push --force-with-lease origin refs/tags/*:refs/tags/* refs/heads/*:refs/heads/*' "$PATH" "$SANDBOX_REPO"
+assert_blocked_cmd "block-force-push: lease con tres refspecs glob, el peligroso tercero, no alcanza la excepcion (guarda: ya bloqueaba en dev, no cubre el fix)" \
+  "block-force-push.sh" 'git push --force-with-lease origin refs/tags/*:refs/tags/* refs/remotes/x/*:refs/remotes/x/* refs/heads/*:refs/heads/*' "$PATH" "$SANDBOX_REPO"
+assert_allowed_cmd "pre-push-guard: dos globs de tags adyacentes pasan (control)" \
+  "pre-push-guard.sh" 'git push origin refs/tags/*:refs/tags/* refs/remotes/x/*:refs/remotes/x/*' "$PATH" "$SANDBOX_REPO"
+assert_allowed_cmd "block-force-push: lease con dos globs de tags adyacentes pasa (control)" \
+  "block-force-push.sh" 'git push --force-with-lease origin refs/tags/*:refs/tags/* refs/remotes/x/*:refs/remotes/x/*' "$PATH" "$SANDBOX_REPO"
+
 # #120 (ronda 1 de review, preexistente): el shell quita la barra invertida
 # dentro de un token sin comillas (HEAD:ma\in es HEAD:main). El saneo ahora
 # cambia \X por X cuando X es alfanumerico o uno de ._/:+- (no toca \; \& \|).
@@ -6478,9 +6508,11 @@ assert_guard_sanitize_bounded "guard_sanitize: heredoc anidado (nested EOF) se s
   "$(printf 'git commit -m "$(cat <<%sEOF\nhooks: aclarar mensaje\n\nAntes el guard bloqueaba.\nEOF\n)"\n' "'")" \
   "$EXPECTED_NESTED_SANITIZED"
 
-# (b.3) Heredoc con delimiter quoted ('NOTE_EOF' en vez de EOF).
-EXPECTED_QUOTED_DELIM_SANITIZED="cat "
-assert_guard_sanitize_bounded "guard_sanitize: heredoc con delimiter quoted se sanea igual que antes" \
+# (b.3) Heredoc con delimiter quoted ('NOTE_EOF' en vez de EOF). La
+# redirección "> notes.txt" de la línea de apertura es parte del comando real
+# y se conserva (el cuerpo y el terminador se quitan).
+EXPECTED_QUOTED_DELIM_SANITIZED="cat  > notes.txt"
+assert_guard_sanitize_bounded "guard_sanitize: heredoc con delimiter quoted conserva la redirección de la línea de apertura" \
   "$(printf "cat <<'NOTE_EOF' > notes.txt\ngit commit -m reminder\nNOTE_EOF\n")" \
   "$EXPECTED_QUOTED_DELIM_SANITIZED"
 
@@ -6518,6 +6550,183 @@ assert_guard_sanitize_bounded "guard_sanitize [security]: comando real entre dos
 # de verdad importa — el hook tiene que bloquear.
 assert_bam_blocked "block-admin-merge [security]: gh pr merge --admin entre dos heredocs consecutivos se bloquea (regression del fail-open greedy)" \
   "$TWO_HEREDOCS_ADMIN_PAYLOAD"
+
+# (b.5) Resto de la línea de apertura del heredoc: en bash, lo que sigue al
+# delimitador ("<<EOF && cmd", "<<EOF; cmd", "<<EOF | cmd") son comandos
+# reales; solo el cuerpo y el terminador son texto literal. Antes el saneo
+# se comía la línea de apertura entera y un push real tras el operador
+# desaparecía (pre-push-guard salía con 0). Se conserva el resto de la
+# línea; se quitan "<<DELIM", el cuerpo y el terminador.
+HD_PUSH='git push origin HEAD:main'
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-tail]: '<<EOF && cmd' conserva el comando de la línea de apertura" \
+  "$(printf 'cat > /tmp/f <<EOF && %s\ntexto\nEOF\n' "$HD_PUSH")" \
+  "cat > /tmp/f  && $HD_PUSH"
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-tail]: '<<EOF; cmd' conserva el comando de la línea de apertura" \
+  "$(printf 'cat <<EOF; %s\ntexto\nEOF\n' "$HD_PUSH")" \
+  "cat ; $HD_PUSH"
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-tail]: '<<EOF | cmd' conserva el comando de la línea de apertura" \
+  "$(printf 'cat <<EOF | %s\ntexto\nEOF\n' "$HD_PUSH")" \
+  "cat  | $HD_PUSH"
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-tail]: delimitador entre comillas simples conserva el resto de la línea" \
+  "$(printf "cat <<'EOF' && %s\ntexto\nEOF\n" "$HD_PUSH")" \
+  "cat  && $HD_PUSH"
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-tail]: '<<-EOF' con terminador tabulado conserva el resto de la línea" \
+  "$(printf 'cat <<-EOF && %s\n\ttexto\n\tEOF\n' "$HD_PUSH")" \
+  "cat  && $HD_PUSH"
+# Guardas: el cuerpo no se inspecciona y lo que sigue al terminador sí.
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-tail]: el cuerpo con un push como texto se sigue quitando" \
+  "$(printf 'cat > /tmp/f <<EOF && echo hecho\n%s\nEOF\n' "$HD_PUSH")" \
+  "cat > /tmp/f  && echo hecho"
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-tail]: un comando tras el terminador queda visible" \
+  "$(printf 'cat <<EOF\ntexto\nEOF\n%s\n' "$HD_PUSH")" \
+  "cat 
+$HD_PUSH"
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-tail]: dos heredocs en líneas distintas, cada uno con su resto" \
+  "$(printf 'cat <<A && echo uno\na\nA\ncat <<B && echo dos\nb\nB\n')" \
+  "cat  && echo uno
+cat  && echo dos"
+
+# Comentario final de la línea de apertura: se quita solo si lo anterior al
+# "#" no tiene comillas ni backtick. Con la cola entera, el apóstrofe del
+# comentario ("don't") se emparejaba con una comilla posterior y el span
+# intermedio, con el push dentro, pasaba a ser el placeholder (fail-open
+# frente a dev). Si hay comillas antes del "#" no se sabe si está entre
+# comillas, así que la cola queda entera.
+HD_C_SQ=$(printf "cat <<EOF # don't touch\nbody\nEOF\n%s\necho 'ok'\n" "$HD_PUSH")
+HD_C_DQ=$(printf 'cat <<EOF # say "hi\nbody\nEOF\n%s\necho "ok"\n' "$HD_PUSH")
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-comment]: comentario con apóstrofe en la apertura no esconde el push posterior" \
+  "$HD_C_SQ" \
+  "$(printf 'cat  \n%s\necho  \n' "$HD_PUSH")"
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-comment]: comentario con comilla doble impar en la apertura no esconde el push posterior" \
+  "$HD_C_DQ" \
+  "$(printf 'cat  \n%s\necho  \n' "$HD_PUSH")"
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-comment]: '<<EOF # nota' sin más sanea sin el comentario" \
+  "$(printf 'cat <<EOF # nota\nbody\nEOF\n')" \
+  "cat  "
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-comment]: un '#' pegado a una palabra no es comentario (>out#1.txt)" \
+  "$(printf 'cat <<EOF >out#1.txt\nbody\nEOF\n')" \
+  "cat  >out#1.txt"
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-comment]: '#' entre comillas dobles no se corta (guarda anti fail-open)" \
+  "$(printf 'cat <<EOF && echo "a # b" && %s\nbody\nEOF\n' "$HD_PUSH")" \
+  "cat  && echo   && $HD_PUSH"
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-comment]: el push antes del comentario se conserva" \
+  "$(printf 'cat <<EOF && %s # nota\nbody\nEOF\n' "$HD_PUSH")" \
+  "cat  && $HD_PUSH "
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-comment]: '#' pegado al delimitador (<<EOF#; cmd) no es comentario" \
+  "$(printf 'cat <<EOF#; %s\nbody\nEOF\n' "$HD_PUSH")" \
+  "cat #; $HD_PUSH"
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-comment]: '#' dentro de una expansión (\${x/ #/}) no se corta (guarda anti fail-open)" \
+  "$(printf 'cat <<EOF ${x/ #/} && %s\nbody\nEOF\n' "$HD_PUSH")" \
+  "$(printf 'cat  ${x/ #/} && %s' "$HD_PUSH")"
+HD_C_ARITH=$(printf 'cat <<EOF && (( a = 1 #x )) || %s\nbody\nEOF\n' "$HD_PUSH")
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-comment]: ' #' dentro de (( )) no es comentario y no se corta (guarda anti fail-open)" \
+  "$HD_C_ARITH" \
+  "$(printf 'cat  && (( a = 1 #x )) || %s' "$HD_PUSH")"
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-comment]: espacio escapado antes del '#' (a\\ #b && cmd) no es comentario" \
+  "$(printf 'cat <<EOF a\\ #b && %s\nbody\nEOF\n' "$HD_PUSH")" \
+  "$(printf 'cat  a\\ #b && %s' "$HD_PUSH")"
+
+# (b.6) "<<<" (here-string) y "<<" aritmético NO abren un heredoc. Reproducido
+# antes del fix: "cat <<<EOF" y "echo $((1<<EOF))" seguidos de una línea
+# "git push origin HEAD:main" y otra "EOF" borraban el push del texto saneado.
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-tail]: here-string '<<<EOF' no abre heredoc" \
+  "$(printf 'cat <<<EOF\n%s\nEOF\n' "$HD_PUSH")" \
+  "$(printf 'cat <<<EOF\n%s\nEOF\n' "$HD_PUSH")"
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-tail]: here-string '<<< EOF' (con espacio) no abre heredoc" \
+  "$(printf 'cat <<< EOF\n%s\nEOF\n' "$HD_PUSH")" \
+  "$(printf 'cat <<< EOF\n%s\nEOF\n' "$HD_PUSH")"
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-tail]: '<<' aritmético en \$((1<<EOF)) no abre heredoc" \
+  "$(printf 'echo $((1<<EOF))\n%s\nEOF\n' "$HD_PUSH")" \
+  "$(printf 'echo $((1<<EOF))\n%s\nEOF\n' "$HD_PUSH")"
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-tail]: '<<' aritmético en ((x<<EOF)) no abre heredoc" \
+  "$(printf '(( x = a<<EOF ))\n%s\nEOF\n' "$HD_PUSH")" \
+  "$(printf '(( x = a<<EOF ))\n%s\nEOF\n' "$HD_PUSH")"
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-tail]: heredoc real tras una aritmética ya cerrada sigue siendo heredoc" \
+  "$(printf 'echo $((1+2)) && cat <<EOF\ntexto\nEOF\n')" \
+  "echo \$((1+2)) && cat "
+
+# (b.7) Límites documentados ("Fuera de alcance" en hooks/lib/guard-matching.sh):
+# fijan el comportamiento ACTUAL para que un cambio futuro lo note. No son un
+# contrato deseable: ver el header de la lib antes de "arreglarlos".
+assert_guard_sanitize_bounded "guard_sanitize [límite documentado]: dos heredocs en la misma línea, el cuerpo del segundo queda visible" \
+  "$(printf 'cat <<A && cat <<B\na\nA\nb %s\nB\n' "$HD_PUSH")" \
+  "$(printf 'cat  && cat <<B\nb %s\nB' "$HD_PUSH")"
+assert_guard_sanitize_bounded "guard_sanitize [límite documentado]: '\$(( (1)<<EOF ))' se trata como heredoc y borra hasta la línea EOF" \
+  "$(printf 'echo $(( (1)<<EOF ))\n%s\nEOF\n' "$HD_PUSH")" \
+  'echo $(( (1) ))'
+HD_DRAG=$(printf 'echo $((1<<EOF))\ncat <<EOF\ntexto\nEOF\n%s\n' "$HD_PUSH")
+assert_guard_sanitize_bounded "guard_sanitize [límite documentado]: un '<<' aritmético descartado arrastra al heredoc real posterior con el mismo delimitador (cuerpo visible)" \
+  "$HD_DRAG" "$HD_DRAG"
+assert_guard_sanitize_bounded "guard_sanitize [límite documentado]: comentario con comilla impar fuera de un heredoc esconde lo que queda en medio" \
+  "$(printf "true # it's\n%s\necho 'x'\n" "$HD_PUSH")" \
+  "true # it x'"
+assert_guard_sanitize_bounded "guard_sanitize [límite documentado]: '<<EOF' dentro de un string abre un heredoc fantasma y borra hasta la línea EOF" \
+  "$(printf 'echo "<<EOF"\n%s\nEOF\n' "$HD_PUSH")" \
+  'echo "'
+assert_guard_sanitize_bounded "guard_sanitize [límite documentado]: '<<EOF' dentro de [[ ]] abre un heredoc fantasma y borra hasta la línea EOF" \
+  "$(printf '[[ a == <<EOF ]]\n%s\nEOF\n' "$HD_PUSH")" \
+  '[[ a ==  ]]'
+assert_guard_sanitize_bounded "guard_sanitize [límite documentado]: '<<EOF' dentro de un comentario abre un heredoc fantasma y borra hasta la línea EOF" \
+  "$(printf 'echo ok # <<EOF\n%s\nEOF\n' "$HD_PUSH")" \
+  'echo ok # '
+HD_CONT=$(printf 'cat <<EOF # c \\\nEOF\n%s\nEOF\n' "$HD_PUSH")
+assert_guard_sanitize_bounded "guard_sanitize [límite documentado]: comentario de apertura terminado en '\\' desalinea el cierre y el push queda dentro del cuerpo" \
+  "$HD_CONT" "cat  "
+assert_guard_sanitize_bounded "guard_sanitize [límite documentado]: un '((' entre comillas hace que un heredoc real deje su cuerpo visible (falso positivo)" \
+  "$(printf 'echo "((" && cat <<EOF\n%s\nEOF\n' "$HD_PUSH")" \
+  "$(printf 'echo   && cat <<EOF\n%s\nEOF' "$HD_PUSH")"
+
+# De punta a punta con los hooks reales (cwd cualquiera: el bloqueo por
+# destino main ocurre antes de cualquier suite).
+HD_E2E_AND=$(printf 'cat > /tmp/f <<EOF && git push origin HEAD:main\ntexto\nEOF\n')
+HD_E2E_SEMI=$(printf 'cat > /tmp/f <<EOF; git push origin HEAD:main\ntexto\nEOF\n')
+HD_E2E_PIPE=$(printf 'cat <<EOF | git push origin HEAD:main\ntexto\nEOF\n')
+HD_E2E_QUOTED=$(printf "cat > /tmp/f <<'EOF' && git push origin HEAD:main\ntexto\nEOF\n")
+HD_E2E_DASH=$(printf 'cat > /tmp/f <<-EOF && git push origin HEAD:main\n\ttexto\n\tEOF\n')
+HD_E2E_HERESTR=$(printf 'cat <<<EOF\ngit push origin HEAD:main\nEOF\n')
+HD_E2E_ARITH=$(printf 'echo $((1<<EOF))\ngit push origin HEAD:main\nEOF\n')
+HD_E2E_AFTER=$(printf 'cat > /tmp/f <<EOF\ntexto\nEOF\ngit push origin HEAD:main\n')
+HD_E2E_BODY=$(printf 'cat > /tmp/f <<EOF\ngit push origin HEAD:main\nEOF\n')
+HD_E2E_BODY_AND=$(printf 'cat > /tmp/f <<EOF && echo hecho\ngit push origin HEAD:main\nEOF\n')
+assert_blocked_cmd "pre-push-guard [heredoc-tail]: '<<EOF && git push origin HEAD:main' bloquea" \
+  "pre-push-guard.sh" "$HD_E2E_AND" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [heredoc-tail]: '<<EOF; git push origin HEAD:main' bloquea" \
+  "pre-push-guard.sh" "$HD_E2E_SEMI" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [heredoc-tail]: '<<EOF | git push origin HEAD:main' bloquea" \
+  "pre-push-guard.sh" "$HD_E2E_PIPE" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [heredoc-tail]: delimitador comillado '<<'EOF' && git push origin HEAD:main' bloquea" \
+  "pre-push-guard.sh" "$HD_E2E_QUOTED" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [heredoc-tail]: '<<-EOF && git push origin HEAD:main' bloquea" \
+  "pre-push-guard.sh" "$HD_E2E_DASH" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [heredoc-tail]: push real tras el terminador bloquea" \
+  "pre-push-guard.sh" "$HD_E2E_AFTER" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [heredoc-tail]: push real tras una here-string '<<<EOF' no se borra" \
+  "pre-push-guard.sh" "$HD_E2E_HERESTR" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [heredoc-tail]: push real tras \$((1<<EOF)) no se borra" \
+  "pre-push-guard.sh" "$HD_E2E_ARITH" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [heredoc-comment]: comentario con apóstrofe en la apertura y comilla posterior no esconde el push" \
+  "pre-push-guard.sh" "$HD_C_SQ" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [heredoc-comment]: comentario con comilla doble impar en la apertura no esconde el push" \
+  "pre-push-guard.sh" "$HD_C_DQ" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [heredoc-comment]: ' #' dentro de (( )) en la apertura no esconde el push de la rama ||" \
+  "pre-push-guard.sh" "$HD_C_ARITH" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [heredoc-comment]: '<<EOF && echo \"a # b\" && git push origin HEAD:main' bloquea" \
+  "pre-push-guard.sh" "$(printf 'cat <<EOF && echo "a # b" && %s\nbody\nEOF\n' "$HD_PUSH")" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [heredoc-comment]: '<<EOF && git push origin HEAD:main # nota' bloquea" \
+  "pre-push-guard.sh" "$(printf 'cat <<EOF && %s # nota\nbody\nEOF\n' "$HD_PUSH")" "$PATH" "$PWD"
+assert_allowed_cmd "pre-push-guard [heredoc-tail]: el push como texto del cuerpo no bloquea (control)" \
+  "pre-push-guard.sh" "$HD_E2E_BODY" "$PATH" "$PWD"
+assert_allowed_cmd "pre-push-guard [heredoc-tail]: el push como texto del cuerpo con '&& echo' en la apertura no bloquea (control)" \
+  "pre-push-guard.sh" "$HD_E2E_BODY_AND" "$PATH" "$PWD"
+HD_E2E_FORCE_AND=$(printf 'cat > /tmp/f <<EOF && git push --force origin feature/x\ntexto\nEOF\n')
+HD_E2E_FORCE_PIPE=$(printf 'cat <<EOF | git push --force origin feature/x\ntexto\nEOF\n')
+HD_E2E_FORCE_BODY=$(printf 'cat > /tmp/f <<EOF\ngit push --force origin feature/x\nEOF\n')
+assert_blocked_cmd "block-force-push [heredoc-tail]: '<<EOF && git push --force' bloquea" \
+  "block-force-push.sh" "$HD_E2E_FORCE_AND" "$PATH" "$PWD"
+assert_blocked_cmd "block-force-push [heredoc-tail]: '<<EOF | git push --force' bloquea" \
+  "block-force-push.sh" "$HD_E2E_FORCE_PIPE" "$PATH" "$PWD"
+assert_allowed_cmd "block-force-push [heredoc-tail]: el force push como texto del cuerpo no bloquea (control)" \
+  "block-force-push.sh" "$HD_E2E_FORCE_BODY" "$PATH" "$PWD"
 
 # (c) Watchdog interno: si perl encuentra un patológico futuro no
 # anticipado, "BEGIN { alarm 5 }" lo mata en vez de dejarlo colgado. Un
