@@ -20,13 +20,10 @@
 # (4 de 4 en la sesión del 2026-10-28). Se acepta también ".stdout" en la
 # raíz por compatibilidad con un harness que mande la salida así.
 # Árbol de la sesión: el repo (toplevel, branch actual, .planning/state.json)
-# se resuelve con guard_session_dir (hooks/lib/guard-matching.sh), la
-# función que usan pre-push-guard y block-force-push:
-# ".cwd" de la raíz del payload si viene con un valor no vacío, y el cwd
-# del proceso si no viene o viene vacío/null (".cwd // empty", como
-# guard_init). Un ".cwd" no vacío que no es un directorio → CASO B, nunca
-# el árbol del proceso (en ese caso pre-push-guard y block-force-push
-# bloquean). Antes se
+# se resuelve con guard_resolve_session_dir (hooks/lib/guard-matching.sh;
+# la regla de ".cwd" y los motivos de fallo viven ahí). Si no resuelve →
+# CASO B, nunca el árbol del proceso (en ese caso pre-push-guard y
+# block-force-push bloquean). Antes se
 # resolvía siempre desde el cwd del PROCESO del hook (hallazgo fuera de
 # scope del review de #114): en una sesión de worktree de la app de
 # escritorio el proceso del hook corre en el checkout principal y ".cwd"
