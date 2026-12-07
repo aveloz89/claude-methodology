@@ -9180,6 +9180,200 @@ dr_ok=1; echo "$DR_OUT" | grep -qF "Todos los servicios tienen hot reload" && ! 
 dr_report "docker-refresh: package.json de un repo ajeno (GIT_DIR) no dispara --build" "$dr_ok" "salida: $DR_OUT"
 rm -rf "$DR_OUTER"
 
+# Rango de archivos cambiados (#134): lo recién pusheado, no solo el último commit.
+# Los git del fixture no heredan la config del usuario (commit.gpgsign, push.default,
+# core.hooksPath...) y un setup que falla se reporta como FAIL de setup, no como
+# "no pide --build". dr_tgit es del test; no confundir con dr_git del hook.
+DR_SETUP_ERR=""
+dr_tgit() { # <dir> <args de git...>
+  local d="$1" out; shift
+  if ! out=$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$d" -c user.email=t@t -c user.name=t -c commit.gpgsign=false "$@" 2>&1); then
+    DR_SETUP_ERR="${DR_SETUP_ERR:-git $* falló: $out}"
+  fi
+  return 0
+}
+# dr_range_repo <dir> <con remoto 0/1>: repo con commit base (compose.yml) en main
+# y branch feature/x; con remoto, origin es un bare local y main ya está publicado.
+dr_range_repo() {
+  local d="$1"
+  dr_tgit "$(dirname "$d")" init -q -b main "$d"
+  : > "$d/compose.yml"; dr_tgit "$d" add compose.yml
+  dr_tgit "$d" commit -q -m base
+  if [ "$2" = 1 ]; then
+    dr_tgit "$d" init -q --bare -b main "$d.git"
+    dr_tgit "$d" remote add origin "$d.git"
+    dr_tgit "$d" push -q origin main
+  fi
+  dr_tgit "$d" checkout -q -b feature/x
+}
+dr_commit_file() { # <repo> <archivo|"-" para commit vacío> [contenido]
+  if [ "$2" = "-" ]; then dr_tgit "$1" commit -q --allow-empty -m "c-$RANDOM"
+  else mkdir -p "$(dirname "$1/$2")"; printf '%s\n' "${3:-x}" > "$1/$2"; dr_tgit "$1" add "$2"; dr_tgit "$1" commit -q -m "c-$2"; fi
+}
+dr_range_case() { # <nombre> <repo> <build|nobuild> [payload; por defecto el de git push]
+  if [ -n "$DR_SETUP_ERR" ]; then
+    dr_report "$1" 1 "setup falló: $DR_SETUP_ERR"; DR_SETUP_ERR=""; return 0
+  fi
+  DR_OUT=$(dr_run "$2" "${4:-$DR_PUSH_JSON}")
+  dr_ok=1
+  if [ "$3" = build ]; then
+    echo "$DR_OUT" | grep -qF "docker compose up -d --build web" && dr_ok=0
+  else
+    echo "$DR_OUT" | grep -qF "Todos los servicios tienen hot reload" && ! echo "$DR_OUT" | grep -qF -e "--build" && dr_ok=0
+  fi
+  dr_report "$1" "$dr_ok" "salida: $DR_OUT"
+}
+DR_RANGE=$(mktemp -d); DR_RANGE=$(cd "$DR_RANGE" && pwd -P)
+
+# (a) push de 3 commits con package.json en el primero, a un upstream existente.
+dr_range_repo "$DR_RANGE/a" 1; dr_fixture_bind "$DR_RANGE/a"
+dr_tgit "$DR_RANGE/a" push -q -u origin feature/x
+dr_commit_file "$DR_RANGE/a" package.json; dr_commit_file "$DR_RANGE/a" -; dr_commit_file "$DR_RANGE/a" notes.txt
+dr_tgit "$DR_RANGE/a" push -q origin feature/x
+dr_range_case "docker-refresh: push de 3 commits con package.json en el primero pide --build" "$DR_RANGE/a" build
+
+# (b) un push posterior sin dependencias no hereda el package.json del push anterior.
+dr_commit_file "$DR_RANGE/a" -
+dr_tgit "$DR_RANGE/a" push -q origin feature/x
+dr_range_case "docker-refresh: el push siguiente sin dependencias no pide --build (rango = lo recién pusheado)" "$DR_RANGE/a" nobuild
+
+# (c) primer push del branch: sin entrada previa en el reflog, merge-base con origin/main.
+dr_range_repo "$DR_RANGE/c" 1; dr_fixture_bind "$DR_RANGE/c"
+dr_commit_file "$DR_RANGE/c" package.json; dr_commit_file "$DR_RANGE/c" -; dr_commit_file "$DR_RANGE/c" notes.txt
+dr_tgit "$DR_RANGE/c" push -q -u origin feature/x
+dr_range_case "docker-refresh: primer push del branch con package.json fuera del último commit pide --build" "$DR_RANGE/c" build
+
+# (d) sin upstream ni base resoluble: cae a HEAD~1..HEAD (solo el último commit cuenta).
+dr_range_repo "$DR_RANGE/d" 0; dr_fixture_bind "$DR_RANGE/d"
+dr_commit_file "$DR_RANGE/d" package.json; dr_commit_file "$DR_RANGE/d" -; dr_commit_file "$DR_RANGE/d" notes.txt
+dr_range_case "docker-refresh: sin upstream ni base cae a HEAD~1..HEAD (package.json en commit anterior no cuenta)" "$DR_RANGE/d" nobuild
+dr_commit_file "$DR_RANGE/d" package-lock.json
+dr_range_case "docker-refresh: sin upstream ni base, dependencia en el último commit pide --build" "$DR_RANGE/d" build
+
+# (e) push SIN upstream (sin -u): el primer push lleva requirements.txt; el segundo, solo docs.
+dr_range_repo "$DR_RANGE/e" 1; dr_fixture_bind "$DR_RANGE/e"
+dr_commit_file "$DR_RANGE/e" requirements.txt; dr_commit_file "$DR_RANGE/e" notes.txt
+dr_tgit "$DR_RANGE/e" push -q origin feature/x
+dr_range_case "docker-refresh: push sin upstream, primer push con requirements.txt pide --build" "$DR_RANGE/e" build
+dr_commit_file "$DR_RANGE/e" docs/guide.md
+dr_tgit "$DR_RANGE/e" push -q origin feature/x
+dr_range_case "docker-refresh: push sin upstream, segundo push solo con docs no pide --build" "$DR_RANGE/e" nobuild
+
+# (f) origin/HEAD -> main, origin/dev adelantado con pyproject.toml, feature cortado de dev
+# con solo docs: la base correcta es la más cercana (dev), no origin/HEAD.
+dr_range_repo "$DR_RANGE/f" 1; dr_fixture_bind "$DR_RANGE/f"
+dr_tgit "$DR_RANGE/f" remote set-head origin main
+dr_tgit "$DR_RANGE/f" checkout -q -b dev
+dr_commit_file "$DR_RANGE/f" pyproject.toml
+dr_tgit "$DR_RANGE/f" push -q origin dev
+dr_tgit "$DR_RANGE/f" checkout -q -B feature/x dev
+dr_commit_file "$DR_RANGE/f" docs/guide.md
+dr_tgit "$DR_RANGE/f" push -q origin feature/x
+dr_range_case "docker-refresh: feature cortado de origin/dev con solo docs no hereda el pyproject.toml de dev" "$DR_RANGE/f" nobuild
+
+# (g) primer push de un branch que es la propia base (main nuevo): el merge-base con
+# su propia ref remota es HEAD (rango vacío); debe caer a HEAD~1..HEAD.
+dr_tgit "$DR_RANGE" init -q -b main "$DR_RANGE/g"
+dr_tgit "$DR_RANGE/g" init -q --bare -b main "$DR_RANGE/g.git"
+dr_tgit "$DR_RANGE/g" remote add origin "$DR_RANGE/g.git"
+: > "$DR_RANGE/g/compose.yml"; dr_tgit "$DR_RANGE/g" add compose.yml; dr_tgit "$DR_RANGE/g" commit -q -m base
+dr_commit_file "$DR_RANGE/g" Dockerfile
+dr_tgit "$DR_RANGE/g" push -q origin main
+dr_fixture_bind "$DR_RANGE/g"
+dr_range_case "docker-refresh: primer push de main nuevo con Dockerfile en el último commit pide --build" "$DR_RANGE/g" build
+
+# (h) un branch dev nuevo (la propia base, con origin/HEAD apuntando a él) con package.json.
+dr_range_repo "$DR_RANGE/h" 1; dr_fixture_bind "$DR_RANGE/h"
+dr_tgit "$DR_RANGE/h" checkout -q -b dev
+dr_commit_file "$DR_RANGE/h" package.json
+dr_tgit "$DR_RANGE/h" push -q origin dev
+dr_tgit "$DR_RANGE/h" remote set-head origin dev
+dr_range_case "docker-refresh: primer push de dev nuevo con package.json en el último commit pide --build" "$DR_RANGE/h" build
+
+# (i) una estrategia cuyo git diff falla (reflog del branch remoto con un objeto ausente)
+# no deja el rango vacío: se prueba la siguiente (merge-base con origin/main).
+dr_range_repo "$DR_RANGE/i" 1; dr_fixture_bind "$DR_RANGE/i"
+dr_commit_file "$DR_RANGE/i" package.json; dr_commit_file "$DR_RANGE/i" notes.txt
+dr_tgit "$DR_RANGE/i" push -q -u origin feature/x
+DR_HEAD_I=$(git -C "$DR_RANGE/i" rev-parse HEAD)
+mkdir -p "$DR_RANGE/i/.git/logs/refs/remotes/origin"
+printf '%s %s t <t@t> 1 +0000\tfabricado\n%s %s t <t@t> 2 +0000\tfabricado\n' \
+  0000000000000000000000000000000000000000 deadbeefdeadbeefdeadbeefdeadbeefdeadbeef \
+  deadbeefdeadbeefdeadbeefdeadbeefdeadbeef "$DR_HEAD_I" > "$DR_RANGE/i/.git/logs/refs/remotes/origin/feature/x"
+if ! git -C "$DR_RANGE/i" rev-parse -q --verify 'refs/remotes/origin/feature/x@{1}' > /dev/null 2>&1; then
+  DR_SETUP_ERR="${DR_SETUP_ERR:-no se pudo fabricar el reflog con objeto ausente}"
+fi
+if git -C "$DR_RANGE/i" diff --name-only 'refs/remotes/origin/feature/x@{1}..HEAD' > /dev/null 2>&1; then
+  DR_SETUP_ERR="${DR_SETUP_ERR:-el diff fabricado no falla}"
+fi
+dr_range_case "docker-refresh: si el diff de una estrategia falla se prueba la siguiente" "$DR_RANGE/i" build
+
+# (j) package.json movido dentro del rango, con detección de renombres el diff solo
+# nombra el destino: un package.json que se vuelve otro nombre no debe esconder el cambio.
+dr_range_repo "$DR_RANGE/j" 1; dr_fixture_bind "$DR_RANGE/j"
+dr_commit_file "$DR_RANGE/j" package.json '{"name":"app","version":"1.0.0","dependencies":{"a":"1"}}'
+dr_tgit "$DR_RANGE/j" push -q origin feature/x
+dr_tgit "$DR_RANGE/j" mv package.json app-deps.txt
+dr_tgit "$DR_RANGE/j" commit -q -m "mueve deps"
+dr_tgit "$DR_RANGE/j" push -q origin feature/x
+dr_range_case "docker-refresh: package.json renombrado a otro nombre dentro del rango pide --build" "$DR_RANGE/j" build
+
+# (k) package.json movido a un subdirectorio junto con otros cambios.
+dr_range_repo "$DR_RANGE/k" 1; dr_fixture_bind "$DR_RANGE/k"
+dr_commit_file "$DR_RANGE/k" package.json '{"name":"app","version":"1.0.0","dependencies":{"a":"1"}}'
+dr_tgit "$DR_RANGE/k" push -q origin feature/x
+mkdir -p "$DR_RANGE/k/app"; dr_tgit "$DR_RANGE/k" mv package.json app/package.json
+: > "$DR_RANGE/k/notes.txt"; dr_tgit "$DR_RANGE/k" add notes.txt
+dr_tgit "$DR_RANGE/k" commit -q -m "mueve package.json"
+dr_tgit "$DR_RANGE/k" push -q origin feature/x
+dr_range_case "docker-refresh: package.json movido a un subdirectorio dentro del rango pide --build" "$DR_RANGE/k" build
+
+# (l) pull con merge antes del push: otro actor sube package.json a origin/feature/x, el
+# fetch del pull mueve esa ref y el reflog ya la da por pusheada; el package.json solo
+# aparece en HEAD~1..HEAD (el merge contra el primer padre). Debe pedir --build.
+dr_range_repo "$DR_RANGE/l" 1; dr_fixture_bind "$DR_RANGE/l"
+dr_tgit "$DR_RANGE/l" push -q -u origin feature/x
+dr_tgit "$DR_RANGE" clone -q "$DR_RANGE/l.git" "$DR_RANGE/l-otro"
+dr_tgit "$DR_RANGE/l-otro" checkout -q feature/x
+dr_commit_file "$DR_RANGE/l-otro" package.json '{"name":"app"}'
+dr_tgit "$DR_RANGE/l-otro" push -q origin feature/x
+dr_commit_file "$DR_RANGE/l" mine.txt
+dr_tgit "$DR_RANGE/l" pull -q --no-rebase --no-edit origin feature/x
+dr_tgit "$DR_RANGE/l" push -q origin feature/x
+dr_range_case "docker-refresh: pull con merge antes del push no avisa menos que HEAD~1..HEAD (pide --build)" "$DR_RANGE/l" build
+
+# (m) el regex de dependencias va anclado al nombre del archivo: un doc que solo contiene
+# el nombre no pide --build; el archivo real en un subdirectorio sí. Dockerfile con prefijo
+# o sufijo, Pipfile.lock, requirements de pip y uv.lock cuentan; la comparación es sin
+# distinguir mayúsculas y las rutas no ASCII salen sin comillas (core.quotePath=false).
+# Un solo repo sin remoto con un commit por caso: el hook cae a HEAD~1..HEAD (el último
+# commit), así que cada caso se decide solo por su archivo y el fixture es barato.
+dr_range_repo "$DR_RANGE/m" 0; dr_fixture_bind "$DR_RANGE/m"
+for DR_CASE in "docs/dockerfile-guide.md|nobuild" "notes/my-package.json.md|nobuild" "docs/requirements.txt.bak|nobuild" \
+               "package.json.bak|nobuild" "Dockerfile.d/x.sh|nobuild" "dockerfiles/api/run.sh|nobuild" "docs/requirements.md|nobuild" \
+               "services/api/Dockerfile|build" "app/package.json|build" "Dockerfile.dev|build" "sub/.dockerignore|build" "DOCKERFILE|build" \
+               "Pipfile.lock|build" "Dockerfile-prod|build" "Dockerfile_prod|build" "api.Dockerfile|build" "dev-requirements.txt|build" \
+               "requirements-dev.txt|build" "requirements/base.txt|build" "uv.lock|build" "diseño/Dockerfile|build"; do
+  DR_F="${DR_CASE%|*}"
+  dr_commit_file "$DR_RANGE/m" "$DR_F"
+  dr_range_case "docker-refresh: regex anclado, rango con $DR_F → ${DR_CASE#*|}" "$DR_RANGE/m" "${DR_CASE#*|}"
+done
+
+# (n) gh pr create tras un push con package.json pide --build (payload de gh, no de push).
+dr_range_repo "$DR_RANGE/n" 1; dr_fixture_bind "$DR_RANGE/n"
+dr_commit_file "$DR_RANGE/n" package.json
+dr_tgit "$DR_RANGE/n" push -q -u origin feature/x
+dr_range_case "docker-refresh: gh pr create tras un push con package.json pide --build" "$DR_RANGE/n" build \
+  '{"tool_input":{"command":"gh pr create --base dev --title t"}}'
+
+# (o) HEAD detached: sin branch no hay ref propia; usa merge-base con la base y no revienta.
+dr_range_repo "$DR_RANGE/o" 1; dr_fixture_bind "$DR_RANGE/o"
+dr_commit_file "$DR_RANGE/o" package.json; dr_commit_file "$DR_RANGE/o" notes.txt
+dr_tgit "$DR_RANGE/o" push -q -u origin feature/x
+dr_tgit "$DR_RANGE/o" checkout -q --detach
+dr_range_case "docker-refresh: HEAD detached usa el merge-base con la base (pide --build)" "$DR_RANGE/o" build
+rm -rf "$DR_RANGE"
+
 # Una sola invocación de jq para la regla de hot reload con 3 servicios, y cada
 # servicio con su propio veredicto. jq falso: registra las invocaciones con
 # "--arg root" (la regla) y delega en el real.
