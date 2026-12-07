@@ -16,8 +16,8 @@
 #   SANITIZED=$(guard_sanitize "$COMMAND")
 #   if echo "$SANITIZED" | grep -qE "${GUARD_ANCHOR}gh\s+pr\s+merge\b"; then ...
 #
-# Limitación aceptada: es saneo heurístico de texto, no un parser de shell
-# real — un wrapper como bash -c "..." no se detecta porque el comando real
+# Limitación aceptada: es saneo heurístico de texto (un escáner con contexto
+# léxico, no un parser de shell completo) — un wrapper como bash -c "..." no se detecta porque el comando real
 # queda dentro de una string que este helper sanitiza. Aceptable: los guards
 # protegen errores honestos del orchestrator, no evasión adversarial.
 #
@@ -33,31 +33,23 @@
 # así por decisión:
 #   - comillas partidas o escapadas que rompen el emparejamiento del
 #     saneo: echo \'; gh pr merge 5; echo \', $'it\'s' && gh pr merge 5;
-#   - heredoc con delimitador comillado a medias (<<E"OF"), delimitador
-#     con caracteres fuera de [A-Za-z0-9_-], o una línea del cuerpo que
-#     termina en \ justo antes del terminador;
-#   - heredoc: varios heredocs abiertos en la MISMA línea (cat <<A && cat <<B):
-#     solo el primero se quita y el cuerpo del segundo queda visible (falso
-#     positivo posible, dirección segura); un "<<" aritmético tras un "((" con
-#     un ")" intermedio ($(( (1)<<EOF )) ) se trata como heredoc y puede borrar
-#     comandos hasta una línea EOF; un "<<" aritmético que se descarta
-#     arrastra a un heredoc real posterior con el mismo delimitador (su cuerpo
-#     queda visible, también falso positivo). El saneo de heredocs es una
-#     heurística de línea y no se reescribe con un parser; sus límites
-#     preexistentes: (a) un comentario "#" con comilla impar FUERA de un
-#     heredoc ("true # it's", un push y otra comilla más abajo) esconde lo que
-#     queda en medio; (b) un "<<PALABRA" dentro de un string, de "[[ ]]" o de
-#     un comentario abre un heredoc fantasma y borra hasta una línea igual a
-#     PALABRA; (c) la heurística del "((" corre antes de quitar comillas: un
-#     "((" entre comillas o de un subshell en la misma línea deja visible el
-#     cuerpo de un heredoc real (falso positivo, dirección segura). El
-#     comentario final de la línea de apertura solo se quita si no hay
-#     comillas, backtick, "$" ni "((" antes del "#" (ver guard_sanitize); (d) un
-#     comentario de la línea de apertura que termina en "\" ("<<EOF # c \" + línea
-#     EOF + push + línea EOF): bash no continúa la línea dentro de un
-#     comentario y el primer EOF cierra el heredoc, pero el saneo une "\" +
-#     newline antes de la regla de heredoc, el cierre se desalinea al segundo
-#     EOF y el push queda dentro del "cuerpo";
+#   - heredoc: el saneo lee el contexto léxico (comillas, "#", "[[ ]]", "(( ))",
+#     "$(( ))", "${ }", backticks), no solo líneas (#150). Comentarios "#",
+#     "<<" en posición de operador, aritmética y varios heredocs por línea se
+#     tratan como el shell. Lo que NO cubre, verificado ejecutando, queda
+#     visible (falso positivo, dirección segura), salvo lo indicado:
+#     un delimitador con "$" o backtick sin comillas simples, o con "$", "\" o
+#     backtick dentro de comillas dobles (<<$X, <<"E$F") no se reconoce como
+#     heredoc: su cuerpo queda visible; un heredoc con "\"+newline en una línea
+#     del cuerpo justo antes del terminador (bash une las líneas y sigue
+#     leyendo; el saneo cierra en el primer terminador y deja visible lo que
+#     sigue); un heredoc dentro de backticks, tras un "[[" o un "((" sin cerrar,
+#     o abierto en un contexto más interno que el salto de línea que sigue; un
+#     ")" de patrón de "case" dentro de "$( )" que cierra el contexto antes de
+#     tiempo. Un "#" tras ")" ("(cmd)#x") o pegado a ">"/"<" no cuenta como
+#     comentario (el texto queda visible). El segundo pase (comillas) sigue
+#     siendo plano: no entiende comillas anidadas en "$( )" dentro de "..."
+#     (ver la primera viñeta);
 #   - la flag o el subcomando en una variable (F=--force; git push $F),
 #     eval, bash -c '...'/sh -c, alias y funciones de git/gh definidas en
 #     el mismo comando o en uno anterior (w() { gh "$@"; }; w pr merge 5
@@ -329,70 +321,207 @@ GUARD_GH_PR_MERGE_RE='gh\s+(\S+\s+){0,2}pr\s+(\S+\s+){0,2}merge'
 # posibles (texto quoted que menciona la frase vigilada), pero nunca un
 # falso negativo silencioso por dependencia ausente. Se anuncia por stderr
 # para que el modo degradado sea visible en vez de un fallback silencioso.
+# _guard_sanitize_perl: imprime el programa perl de guard_sanitize. Vive en un
+# heredoc con delimitador entre comillas para no pelear con el quoting de bash
+# (el programa usa comillas simples y dobles por todos lados).
+_guard_sanitize_perl() {
+  cat <<'PERL'
+BEGIN { alarm 5 }
+# Pasada 1: escaneo con contexto léxico (ver el comentario de guard_sanitize).
+my $s = $_;
+my $n = length $s;
+my (@out, @pend, %nofound);
+my @st = (['N', 0]);
+my ($pos, $prev, $bt, $db) = (0, "\n", 0, 0);
+while ($pos < $n) {
+  my $t = $st[-1][0];
+  pos($s) = $pos;
+  if ($t eq 'S') {
+    $s =~ /\G[^\x27]*+\x27?/gc;
+    my $m = substr($s, $pos, pos($s) - $pos);
+    push @out, $m; $pos = pos($s); $prev = 'x';
+    pop @st if substr($m, -1) eq "\x27";
+    next;
+  }
+  if ($t eq 'C') {
+    $s =~ /\G((?:[^\x27\\]++|\\.)*+)(\x27?)/gcs;
+    push @out, $1 . $2; $pos = pos($s); $prev = 'x';
+    pop @st if $2 ne '';
+    next;
+  }
+  if ($t eq 'D') {
+    if ($s =~ /\G([^"\\\$]++)/gc) { push @out, $1; $pos = pos($s); $prev = 'x'; next; }
+    my $ch = substr($s, $pos, 1);
+    if ($ch eq '"') { push @out, $ch; $pos++; pop @st; }
+    elsif ($ch eq "\\") {
+      my $nx = substr($s, $pos + 1, 1);
+      push @out, $ch . $nx if $nx ne "\n";
+      $pos += 2;
+    }
+    elsif (substr($s, $pos, 3) eq '$((') { push @out, '$(('; $pos += 3; push @st, ['A', 2]; }
+    elsif (substr($s, $pos, 2) eq '$(') { push @out, '$('; $pos += 2; push @st, ['P', 0]; }
+    elsif (substr($s, $pos, 2) eq '${') { push @out, '${'; $pos += 2; push @st, ['B', 0]; }
+    else { push @out, $ch; $pos++; }
+    $prev = 'x';
+    next;
+  }
+  # Contextos N (comando), P ($( )), A (aritmética) y B (${ }).
+  if ($s =~ /\G([^\\\x27"\x60\$#<\[\]()\n{}]++)/gc) { push @out, $1; $pos = pos($s); $prev = substr($1, -1); next; }
+  my $ch = substr($s, $pos, 1);
+  if ($ch eq "\\") {
+    my $nx = substr($s, $pos + 1, 1);
+    if ($nx eq "\n") { $pos += 2; next; }
+    push @out, $ch . $nx; $pos += 2; $prev = 'x';
+  }
+  elsif ($ch eq "\x27") { push @out, $ch; $pos++; push @st, ['S']; $prev = 'x'; }
+  elsif ($ch eq '"') { push @out, $ch; $pos++; push @st, ['D']; $prev = 'x'; }
+  elsif ($ch eq "\x60") { push @out, $ch; $pos++; $bt ^= 1; $prev = 'x'; }
+  elsif ($ch eq '$') {
+    my $nx = substr($s, $pos + 1, 1);
+    $prev = 'x';
+    if ($nx eq "\x27") { push @out, '$' . $nx; $pos += 2; push @st, ['C']; }
+    elsif ($nx eq '"') { push @out, '$' . $nx; $pos += 2; push @st, ['D']; }
+    elsif (substr($s, $pos, 3) eq '$((') { push @out, '$(('; $pos += 3; push @st, ['A', 2]; }
+    elsif ($nx eq '(') { push @out, '$('; $pos += 2; push @st, ['P', 0]; $prev = '('; }
+    elsif ($nx eq '{') { push @out, '${'; $pos += 2; push @st, ['B', 0]; }
+    elsif ($nx ne '' && index('#?!$-@*', $nx) >= 0) { push @out, '$' . $nx; $pos += 2; }
+    else { push @out, '$'; $pos++; }
+  }
+  elsif ($ch eq '#') {
+    if (($t eq 'N' || $t eq 'P') && !$bt && $prev =~ /\A[\s;&|(]\z/) {
+      my $e = index($s, "\n", $pos);
+      $pos = $e < 0 ? $n : $e;
+    } else { push @out, $ch; $pos++; $prev = 'x'; }
+  }
+  elsif ($ch eq '<') {
+    if (substr($s, $pos, 3) eq '<<<') { push @out, '<<<'; $pos += 3; $prev = 'x'; next; }
+    if (substr($s, $pos, 2) ne '<<') { push @out, $ch; $pos++; $prev = 'x'; next; }
+    my ($wp, $delim, $ok) = ($pos + 2, '', 0);
+    if (($t eq 'N' || $t eq 'P') && !$bt && !$db && ($pos == 0 || substr($s, $pos - 1, 1) ne '<')) {
+      $wp++ if substr($s, $wp, 1) eq '-';
+      pos($s) = $wp; $s =~ /\G[ \t]*+/gc; $wp = pos($s);
+      while ($wp < $n) {
+        pos($s) = $wp;
+        if ($s =~ /\G([^\s;&|()<>\x27"\\\$\x60]++)/gc) { $delim .= $1; }
+        elsif ($s =~ /\G\x27([^\x27\n]*+)\x27/gc) { $delim .= $1; }
+        elsif ($s =~ /\G"([^"\n\\\$\x60]*+)"/gc) { $delim .= $1; }
+        elsif ($s =~ /\G\\([^\n])/gc) { $delim .= $1; }
+        elsif ($s =~ /\G\$(?=[\x27"])/gc) { }
+        else { last; }
+        $wp = pos($s);
+      }
+      $ok = $delim ne '' && ($wp >= $n || substr($s, $wp, 1) =~ /\A[\s;&|()<>]\z/);
+    }
+    if ($ok) {
+      push @out, ''; 
+      push @pend, { slot => $#out, delim => $delim, text => substr($s, $pos, $wp - $pos), depth => scalar(@st) };
+      $pos = $wp; $prev = ' ';
+    } else { push @out, '<<'; $pos += 2; $prev = 'x'; }
+  }
+  elsif ($ch eq '[') {
+    if (($t eq 'N' || $t eq 'P') && substr($s, $pos, 2) eq '[[' && substr($s, $pos + 2, 1) =~ /\A[ \t]\z/ && $prev =~ /\A[\s;&|(]\z/) {
+      push @out, '[['; $pos += 2; $db = 1;
+    } else { push @out, $ch; $pos++; }
+    $prev = 'x';
+  }
+  elsif ($ch eq ']') {
+    if ($db && substr($s, $pos, 2) eq ']]' && $prev =~ /\A\s\z/) { push @out, ']]'; $pos += 2; $db = 0; }
+    else { push @out, $ch; $pos++; }
+    $prev = 'x';
+  }
+  elsif ($ch eq '(') {
+    if ($t eq 'A') { $st[-1][1]++; push @out, $ch; $pos++; }
+    elsif (substr($s, $pos, 2) eq '((') { push @out, '(('; $pos += 2; push @st, ['A', 2]; }
+    else { $st[-1][1]++ if $t eq 'P'; push @out, $ch; $pos++; }
+    $prev = '(';
+  }
+  elsif ($ch eq ')') {
+    push @out, $ch; $pos++; $prev = 'x';
+    if ($t eq 'A') { pop @st if --$st[-1][1] <= 0; }
+    elsif ($t eq 'P') { if ($st[-1][1] > 0) { $st[-1][1]--; } else { pop @st; } }
+  }
+  elsif ($ch eq '}') { push @out, $ch; $pos++; $prev = 'x'; pop @st if $t eq 'B'; }
+  elsif ($ch eq '{') { push @out, $ch; $pos++; $prev = 'x'; }
+  else {
+    # Salto de línea: aquí empiezan los cuerpos de los heredocs abiertos a este
+    # nivel (los abiertos en un contexto más externo esperan).
+    push @out, $ch; $pos++; $prev = "\n";
+    if (@pend && ($t eq 'N' || $t eq 'P')) {
+      my (@keep, $cur);
+      $cur = scalar @st;
+      for my $h (@pend) {
+        if ($h->{depth} < $cur) { push @keep, $h; next; }
+        my $d = $h->{delim};
+        my $found = 0;
+        if (!defined $nofound{$d} || $pos < $nofound{$d}) {
+          pos($s) = $pos;
+          if ($s =~ /\G(?:(?![ \t]*\Q$d\E[ \t]*(?:\n|\z))[^\n]*+\n)*+[ \t]*\Q$d\E[ \t]*(?:\n|\z)/gc) { $pos = pos($s); $found = 1; }
+          else { $nofound{$d} = $pos; }
+        }
+        $out[$h->{slot}] = $h->{text} unless $found;
+      }
+      @pend = @keep;
+    }
+  }
+}
+$out[$_->{slot}] = $_->{text} for @pend;
+$_ = join '', @out;
+s/\\\z//;
+s{((?:\$?\x27[^\x27]*\x27|\$?"(?:[^"\\]|\\.)*")+)}{
+  my ($run, $ph, $d) = ($1, $ENV{GUARD_SANITIZE_PH}, q{[\s;&|(){}<>\x60]});
+  my $pre = $-[0] > 0 ? substr($_, $-[0] - 1, 1) : q{};
+  my $post = $+[0] < length($_) ? substr($_, $+[0], 1) : q{};
+  my $attached = ($pre ne q{} && $pre !~ m{$d}) || ($post ne q{} && $post !~ m{$d}) || $run =~ m{\A\$};
+  my $text = join q{}, map { my $t = $_; $t =~ s/\A\$//; substr($t, 1, length($t) - 2) } ($run =~ m{\$?\x27[^\x27]*\x27|\$?"(?:[^"\\]|\\.)*"}g);
+  ($attached && $text =~ m{\A[A-Za-z0-9._/:+=@%,-]*\z}) ? $text : $ph;
+}ge;
+s{\\([^;&|\x27"<>()\$\x60\s\\])}{$1}g;
+PERL
+}
+
 guard_sanitize() {
   if command -v perl > /dev/null 2>&1; then
-    # Orden importa: primero unir continuaciones de línea (backslash-
-    # newline) — un comando real partido en dos líneas (ej. "gh pr merge 5
-    # \" + "  --admin") no debe evadir el match por quedar partido antes de
-    # que corra cualquier otra regla. Los spans single-quoted y double-quoted
-    # se sanean en UNA sola pasada con alternancia (no dos reglas
-    # secuenciales): el span que abre primero consume el texto hasta su
-    # propio cierre, sin importar qué tipo de comilla sea — así es como el
-    # shell realmente parsea. Una secuencia de dos reglas separadas rompe
-    # esto en ambas direcciones: sanear "..." antes que '...' hace que dos
-    # apóstrofes en spans double-quoted DISTINTOS (ej. "it's fine" ...
-    # "that's all") se emparejen entre sí; sanear '...' antes que "..." hace
-    # lo mismo con comillas dobles sueltas dentro de spans single-quoted
-    # DISTINTOS (ej. 'quote the " char' ... 'end " here'). Ambos casos se
-    # tragan el comando real de en medio como si fuera contenido quoted.
-    # La regla de heredocs consume el cuerpo línea por línea con
-    # "(?:(?!^[ \t]*\1[ \t]*$)[^\n]*\n)*?" — dos propiedades DISTINTAS,
-    # cada una resolviendo un problema distinto de la versión anterior
-    # (".*\n?", con /s, "." matchea salto de línea):
+    # Dos pasadas dentro de perl (programa en _guard_sanitize_perl).
     #
-    #   1. [^\n] en vez de "." elimina la AMBIGÜEDAD DE PARTICIÓN: cada
-    #      iteración avanza exactamente un salto de línea, sin poder
-    #      solaparse con el "\n" que la cierra, así que el motor nunca
-    #      tiene más de una forma de repartir el texto entre iteraciones.
-    #      Es lo que garantiza TERMINACIÓN en tiempo lineal — sin esto,
-    #      ".*\n?" dejaba que cada iteración consumiera un número variable
-    #      de líneas, y sin terminador real el motor probaba todas las
-    #      formas de partir el texto: backtracking catastrófico (con 8
-    #      líneas de relleno sin cerrar, >3s; crece sin cota visible).
-    #   2. El cuantificador no-greedy ("*?" en vez de "*") elige CUÁL
-    #      terminador cierra el heredoc cuando hay más de uno disponible
-    #      con el mismo nombre de delimitador: el PRIMERO, igual que bash
-    #      de verdad. La versión greedy elegía el ÚLTIMO — dos heredocs
-    #      bien formados con el mismo delimitador (ambos "<<EOF") y un
-    #      comando real en el medio hacían que el greedy se tragara TODO
-    #      lo de en medio (incluido el comando real y el terminador
-    #      legítimo del primer heredoc) en un solo span reemplazado por un
-    #      salto de línea — un fail-open real y explotable sin necesidad
-    #      de colgar nada (ver test [security] en test-hooks.sh). Esto es
-    #      independiente de la propiedad 1: un futuro refactor podría
-    #      volver a poner "*" greedy creyendo que solo afecta performance,
-    #      sin tocar [^\n], y reintroduciría la evasión sin reintroducir
-    #      el ReDoS.
-    # Qué se quita y qué se conserva de un heredoc: "<<DELIM" (con "-", espacios
-    # y comillas del delimitador), el cuerpo y el terminador. El RESTO de la
-    # línea de apertura se conserva, porque en bash son comandos reales
-    # ("cat <<EOF && git push origin HEAD:main", "<<EOF; cmd", "<<EOF | cmd");
-    # antes el saneo se lo comía y el push no se veía. "<<<" (here-string) no
-    # abre heredoc ("(?<!<)<<(?!<)"): "cat <<<EOF" seguido de una línea EOF
-    # borraba los comandos de en medio. Tampoco abre heredoc un "<<" que cae
-    # tras un "((" sin ")" posterior en su línea (aritmética: "$((1<<EOF))",
-    # "(( x = a<<EOF ))"); en ese caso el texto queda como estaba. Es una
-    # heurística de línea, no un parser: ver "Fuera de alcance".
-    # Comentario final de la línea de apertura ("<<EOF # don't touch"): se
-    # quita de la cola solo si el primer "#" precedido de espacio/tab (y no de
-    # "\ ") tiene antes SOLO texto sin comillas, backtick, "$" ni "((" (en "${x/ #/}" y en
-    # "(( a = 1 #x )) || cmd" el "#" no abre comentario). Un "#" pegado a una
-    # palabra (">out#1.txt", "<<EOF#") no es comentario. Con comillas antes no
-    # se sabe si el "#" está dentro de ellas ("echo "a # b" && cmd"): cortar ahí
-    # borraría comandos reales (fail-open), así que la cola queda entera. Sin
-    # quitarlo, el apóstrofe del comentario se emparejaba con una comilla de
-    # una línea posterior y el span intermedio (con el push) pasaba al
-    # placeholder.
+    # Pasada 1: un escáner carácter a carácter con una pila de contextos
+    # léxicos (comando, comilla simple, comilla doble, $'...', "$( )", "${ }",
+    # aritmética "(( ))"/"$(( ))"). Sabe en qué contexto está cada "#" y cada
+    # "<<", y hace tres cosas:
+    #   - une "\" + newline como el shell (fuera de comillas simples y de
+    #     comentarios: bash no continúa la línea dentro de un comentario);
+    #   - quita los comentarios: un "#" que abre comentario (inicio de palabra
+    #     tras espacio, ";", "&", "|" o "(", fuera de comillas, de "${ }", de
+    #     aritmética y de backticks) descarta hasta el fin de línea ANTES de
+    #     emparejar comillas. "$#", "${#x}", "${x#y}", "a#b", "\#", "$((16#ff))",
+    #     "\"a # b\"" y "'a # b'" no son comentarios;
+    #   - quita los heredocs: "<<PALABRA" solo abre heredoc en posición de
+    #     operador (no dentro de comillas, de "[[ ]]", de un comentario, de una
+    #     aritmética ni de backticks, y no "<<<"). El delimitador se lee como lo
+    #     lee el shell (comillas y "\" quitadas: <<E"OF", <<\EOF, <<EOF#). El
+    #     cuerpo empieza tras el primer salto de línea al mismo nivel de
+    #     anidamiento y llega hasta la primera línea igual al delimitador (con
+    #     espacios/tabs alrededor tolerados: más permisivo que bash, lo que deja
+    #     VISIBLE de más, nunca de menos). Con varios heredocs en la línea se
+    #     quitan en orden. El resto de la línea de apertura se conserva, porque
+    #     son comandos reales ("cat <<EOF && git push origin HEAD:main"). Un
+    #     heredoc sin terminador no quita nada (el "<<PALABRA" y el cuerpo
+    #     quedan como estaban).
+    # Todo lo que el escáner no reconoce con certeza queda visible: ante la
+    # duda el texto llega a los guards (falso positivo = dirección segura).
+    # La búsqueda del terminador usa "[^\n]*+\n" por línea con un lookahead
+    # negativo: cada iteración avanza exactamente un salto de línea (terminación
+    # lineal, sin backtracking catastrófico) y se detiene en el PRIMER
+    # terminador, como bash. %nofound recuerda desde qué posición no hay
+    # terminador para un delimitador, para no re-escanear hasta el final en cada
+    # heredoc sin cerrar.
+    #
+    # Pasada 2 (regex, sin contexto): los spans single-quoted y double-quoted
+    # se sanean en UNA sola pasada con alternancia (no dos reglas secuenciales):
+    # el span que abre primero consume el texto hasta su propio cierre, sin
+    # importar qué tipo de comilla sea — así es como el shell realmente parsea.
+    # Dos reglas separadas rompen esto en ambas direcciones (dos apóstrofes en
+    # spans double-quoted distintos se emparejarían entre sí, y al revés) y se
+    # tragan el comando real de en medio como si fuera contenido quoted.
     # Cada span quoted se reemplaza por $2 (por defecto un espacio). Los
     # guards de git pasan "Q" vía guard_init (#120): un placeholder PEGADO, sin
     # espacios alrededor, que sigue siendo UN token. Con el span vacío, "git -c
@@ -421,9 +550,7 @@ guard_sanitize() {
     # Un "$" pegado delante de un span ($'main', $"main") es la forma ANSI-C /
     # localizada del mismo span: se acepta y se descarta al unir, y una racha
     # que empieza por "$" cuenta siempre como pegada a texto (git $'commit' es
-    # git commit). Una barra invertida seguida de newline se quita sin dejar
-    # espacio (el shell une las dos líneas: HEAD:ma\<nl>in es HEAD:main) y una
-    # barra final se descarta (#118, ronda de cierre).
+    # git commit). Una barra invertida final se descarta (#118).
     # Después de las comillas, la barra invertida SIN comillas se quita como
     # hace el shell: \X pasa a X para cualquier X salvo los caracteres que
     # cambian el parseo (; & | ' " < > ( ) $, backtick, espacio, barra,
@@ -432,29 +559,7 @@ guard_sanitize() {
     # (documentados en "Fuera de alcance"). Los guards de gh lo reciben igual:
     # g\h pr merge --admin ahora bloquea, como en el shell.
     local sanitized status placeholder="${2:- }"
-    sanitized=$(printf '%s' "$1" | GUARD_SANITIZE_PH="$placeholder" perl -0777 -pe '
-      BEGIN { alarm 5 }
-      s/(?<!\\)((?:\\\\)*)\\\n/$1/g;
-      s/\\\z//;
-      s{(?<!<)<<(?!<)-?[ \t]*[\x27"]?([A-Za-z0-9_-]+)[\x27"]?([^\n]*)\n(?:(?!^[ \t]*\1[ \t]*$)[^\n]*\n)*?[ \t]*\1(?:\n|$)}{
-        my ($whole, $tail, $line) = ($&, $2, substr($_, 0, $-[0]));
-        $line =~ s/\A.*\n//s;
-        if ($line =~ m{\(\([^)]*\z}) { $whole }
-        else {
-          if ($tail =~ m{(?<!\\)[ \t]#}) { my $pre = substr($tail, 0, $+[0] - 1); $tail = $pre if $pre !~ m{[\x27"\x60\$]|\(\(}; }
-          "$tail\n";
-        }
-      }gsme;
-      s{((?:\$?\x27[^\x27]*\x27|\$?"(?:[^"\\]|\\.)*")+)}{
-        my ($run, $ph, $d) = ($1, $ENV{GUARD_SANITIZE_PH}, q{[\s;&|(){}<>\x60]});
-        my $pre = $-[0] > 0 ? substr($_, $-[0] - 1, 1) : q{};
-        my $post = $+[0] < length($_) ? substr($_, $+[0], 1) : q{};
-        my $attached = ($pre ne q{} && $pre !~ m{$d}) || ($post ne q{} && $post !~ m{$d}) || $run =~ m{\A\$};
-        my $text = join q{}, map { my $t = $_; $t =~ s/\A\$//; substr($t, 1, length($t) - 2) } ($run =~ m{\$?\x27[^\x27]*\x27|\$?"(?:[^"\\]|\\.)*"}g);
-        ($attached && $text =~ m{\A[A-Za-z0-9._/:+=@%,-]*\z}) ? $text : $ph;
-      }ge;
-      s{\\([^;&|\x27"<>()\$\x60\s\\])}{$1}g;
-    ')
+    sanitized=$(printf '%s' "$1" | GUARD_SANITIZE_PH="$placeholder" perl -0777 -pe "$(_guard_sanitize_perl)")
     status=$?
     # Red de seguridad para cualquier patológico futuro no anticipado por
     # el fix de arriba: si perl no vuelve a tiempo, alarm(5) lo mata (sin

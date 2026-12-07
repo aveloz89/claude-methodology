@@ -6637,8 +6637,8 @@ assert_guard_sanitize_bounded "guard_sanitize [heredoc-comment]: el push antes d
   "$(printf 'cat <<EOF && %s # nota\nbody\nEOF\n' "$HD_PUSH")" \
   "cat  && $HD_PUSH "
 assert_guard_sanitize_bounded "guard_sanitize [heredoc-comment]: '#' pegado al delimitador (<<EOF#; cmd) no es comentario" \
-  "$(printf 'cat <<EOF#; %s\nbody\nEOF\n' "$HD_PUSH")" \
-  "cat #; $HD_PUSH"
+  "$(printf 'cat <<EOF#; %s\nbody\nEOF#\n' "$HD_PUSH")" \
+  "cat ; $HD_PUSH"
 assert_guard_sanitize_bounded "guard_sanitize [heredoc-comment]: '#' dentro de una expansión (\${x/ #/}) no se corta (guarda anti fail-open)" \
   "$(printf 'cat <<EOF ${x/ #/} && %s\nbody\nEOF\n' "$HD_PUSH")" \
   "$(printf 'cat  ${x/ #/} && %s' "$HD_PUSH")"
@@ -6669,36 +6669,77 @@ assert_guard_sanitize_bounded "guard_sanitize [heredoc-tail]: heredoc real tras 
   "$(printf 'echo $((1+2)) && cat <<EOF\ntexto\nEOF\n')" \
   "echo \$((1+2)) && cat "
 
-# (b.7) Límites documentados ("Fuera de alcance" en hooks/lib/guard-matching.sh):
-# fijan el comportamiento ACTUAL para que un cambio futuro lo note. No son un
-# contrato deseable: ver el header de la lib antes de "arreglarlos".
-assert_guard_sanitize_bounded "guard_sanitize [límite documentado]: dos heredocs en la misma línea, el cuerpo del segundo queda visible" \
+# (b.7) Contexto léxico (antes eran límites documentados): el saneo sabe si un
+# "#" abre comentario, si un "<<" está en posición de operador (fuera de
+# comillas, de "[[ ]]", de un comentario y de una aritmética) y quita el cuerpo
+# de CADA heredoc de la línea. Ante la duda el texto queda visible.
+assert_guard_sanitize_bounded "guard_sanitize [contexto]: dos heredocs en la misma línea, se quitan ambos cuerpos y la apertura queda visible" \
   "$(printf 'cat <<A && cat <<B\na\nA\nb %s\nB\n' "$HD_PUSH")" \
-  "$(printf 'cat  && cat <<B\nb %s\nB' "$HD_PUSH")"
-assert_guard_sanitize_bounded "guard_sanitize [límite documentado]: '\$(( (1)<<EOF ))' se trata como heredoc y borra hasta la línea EOF" \
+  "cat  && cat "
+assert_guard_sanitize_bounded "guard_sanitize [contexto]: dos heredocs en la misma línea, el comando tras el segundo sigue visible" \
+  "$(printf 'cat <<A && cat <<B && %s\na\nA\nb\nB\n' "$HD_PUSH")" \
+  "cat  && cat  && $HD_PUSH"
+assert_guard_sanitize_bounded "guard_sanitize [contexto]: dos heredocs, un comando real tras el cierre de ambos sigue visible" \
+  "$(printf 'cat <<A && cat <<B\na\nA\nb\nB\n%s\n' "$HD_PUSH")" \
+  "$(printf 'cat  && cat \n%s' "$HD_PUSH")"
+assert_guard_sanitize_bounded "guard_sanitize [contexto]: '\$(( (1)<<EOF ))' no abre heredoc y el texto queda visible" \
   "$(printf 'echo $(( (1)<<EOF ))\n%s\nEOF\n' "$HD_PUSH")" \
-  'echo $(( (1) ))'
-HD_DRAG=$(printf 'echo $((1<<EOF))\ncat <<EOF\ntexto\nEOF\n%s\n' "$HD_PUSH")
-assert_guard_sanitize_bounded "guard_sanitize [límite documentado]: un '<<' aritmético descartado arrastra al heredoc real posterior con el mismo delimitador (cuerpo visible)" \
-  "$HD_DRAG" "$HD_DRAG"
-assert_guard_sanitize_bounded "guard_sanitize [límite documentado]: comentario con comilla impar fuera de un heredoc esconde lo que queda en medio" \
+  "$(printf 'echo $(( (1)<<EOF ))\n%s\nEOF' "$HD_PUSH")"
+assert_guard_sanitize_bounded "guard_sanitize [contexto]: un '<<' aritmético no arrastra al heredoc real posterior con el mismo delimitador" \
+  "$(printf 'echo $((1<<EOF))\ncat <<EOF\ntexto\nEOF\n%s\n' "$HD_PUSH")" \
+  "$(printf 'echo $((1<<EOF))\ncat \n%s' "$HD_PUSH")"
+assert_guard_sanitize_bounded "guard_sanitize [contexto]: comentario con comilla impar fuera de un heredoc no esconde lo que queda en medio" \
   "$(printf "true # it's\n%s\necho 'x'\n" "$HD_PUSH")" \
-  "true # it x'"
-assert_guard_sanitize_bounded "guard_sanitize [límite documentado]: '<<EOF' dentro de un string abre un heredoc fantasma y borra hasta la línea EOF" \
+  "$(printf 'true \n%s\necho  ' "$HD_PUSH")"
+assert_guard_sanitize_bounded "guard_sanitize [contexto]: '<<EOF' dentro de un string no abre heredoc" \
   "$(printf 'echo "<<EOF"\n%s\nEOF\n' "$HD_PUSH")" \
-  'echo "'
-assert_guard_sanitize_bounded "guard_sanitize [límite documentado]: '<<EOF' dentro de [[ ]] abre un heredoc fantasma y borra hasta la línea EOF" \
+  "$(printf 'echo  \n%s\nEOF' "$HD_PUSH")"
+assert_guard_sanitize_bounded "guard_sanitize [contexto]: '<<EOF' dentro de [[ ]] no abre heredoc" \
   "$(printf '[[ a == <<EOF ]]\n%s\nEOF\n' "$HD_PUSH")" \
-  '[[ a ==  ]]'
-assert_guard_sanitize_bounded "guard_sanitize [límite documentado]: '<<EOF' dentro de un comentario abre un heredoc fantasma y borra hasta la línea EOF" \
+  "$(printf '[[ a == <<EOF ]]\n%s\nEOF' "$HD_PUSH")"
+assert_guard_sanitize_bounded "guard_sanitize [contexto]: '<<EOF' dentro de un comentario no abre heredoc" \
   "$(printf 'echo ok # <<EOF\n%s\nEOF\n' "$HD_PUSH")" \
-  'echo ok # '
+  "$(printf 'echo ok \n%s\nEOF' "$HD_PUSH")"
 HD_CONT=$(printf 'cat <<EOF # c \\\nEOF\n%s\nEOF\n' "$HD_PUSH")
-assert_guard_sanitize_bounded "guard_sanitize [límite documentado]: comentario de apertura terminado en '\\' desalinea el cierre y el push queda dentro del cuerpo" \
-  "$HD_CONT" "cat  "
-assert_guard_sanitize_bounded "guard_sanitize [límite documentado]: un '((' entre comillas hace que un heredoc real deje su cuerpo visible (falso positivo)" \
+assert_guard_sanitize_bounded "guard_sanitize [contexto]: comentario de apertura terminado en '\\' no continúa la línea: el primer EOF cierra" \
+  "$HD_CONT" "$(printf 'cat  \n%s\nEOF' "$HD_PUSH")"
+assert_guard_sanitize_bounded "guard_sanitize [contexto]: un '((' entre comillas no impide quitar el cuerpo de un heredoc real" \
   "$(printf 'echo "((" && cat <<EOF\n%s\nEOF\n' "$HD_PUSH")" \
-  "$(printf 'echo   && cat <<EOF\n%s\nEOF' "$HD_PUSH")"
+  "echo   && cat "
+# "#" que NO abre comentario: el texto posterior sigue visible.
+assert_guard_sanitize_bounded "guard_sanitize [contexto]: '\$#' no es comentario" \
+  "echo \$# && $HD_PUSH" "echo \$# && $HD_PUSH"
+assert_guard_sanitize_bounded "guard_sanitize [contexto]: '\${#x}' no es comentario" \
+  "echo \${#x} && $HD_PUSH" "echo \${#x} && $HD_PUSH"
+assert_guard_sanitize_bounded "guard_sanitize [contexto]: '\${x#y}' no es comentario" \
+  "echo \${x#y} && $HD_PUSH" "echo \${x#y} && $HD_PUSH"
+assert_guard_sanitize_bounded "guard_sanitize [contexto]: 'a#b' no es comentario" \
+  "echo a#b && $HD_PUSH" "echo a#b && $HD_PUSH"
+assert_guard_sanitize_bounded "guard_sanitize [contexto]: '\"a # b\"' no es comentario" \
+  "echo \"a # b\" && $HD_PUSH" "echo   && $HD_PUSH"
+assert_guard_sanitize_bounded "guard_sanitize [contexto]: \"'a # b'\" no es comentario" \
+  "echo 'a # b' && $HD_PUSH" "echo   && $HD_PUSH"
+assert_guard_sanitize_bounded "guard_sanitize [contexto]: '\$((16#ff))' no es comentario" \
+  "echo \$((16#ff)) && $HD_PUSH" "echo \$((16#ff)) && $HD_PUSH"
+assert_guard_sanitize_bounded "guard_sanitize [contexto]: '#' dentro de un backtick no se corta (guarda anti fail-open)" \
+  "echo \`date # x\` && $HD_PUSH" "echo \`date # x\` && $HD_PUSH"
+assert_guard_sanitize_bounded "guard_sanitize [contexto]: un comentario real al final se quita" \
+  "echo ok && $HD_PUSH # nota" "echo ok && $HD_PUSH "
+assert_guard_sanitize_bounded "guard_sanitize [contexto]: '<<' en un comentario tras un heredoc real no abre otro" \
+  "$(printf 'cat <<A # <<B\nx\nA\n%s\nB\n' "$HD_PUSH")" \
+  "$(printf 'cat  \n%s\nB' "$HD_PUSH")"
+assert_guard_sanitize_bounded "guard_sanitize [contexto]: heredoc dentro de \$( ) en un string (cuerpo con apóstrofe) se quita" \
+  "$(printf 'git commit -m "$(cat <<'"'"'EOF'"'"'\nit'"'"'s a body\nEOF\n)" && %s\n' "$HD_PUSH")" \
+  "git commit -m   && $HD_PUSH"
+assert_guard_sanitize_bounded "guard_sanitize [contexto]: delimitador entrecomillado a medias (<<E\"OF\") se quita con delimitador EOF" \
+  "$(printf 'cat <<E"OF"\nbody\nEOF\n%s\n' "$HD_PUSH")" \
+  "$(printf 'cat \n%s' "$HD_PUSH")"
+assert_guard_sanitize_bounded "guard_sanitize [contexto]: delimitador 'EOF#' (con '#') cierra solo con una línea EOF#" \
+  "$(printf 'cat <<EOF#\nEOF\n%s\nEOF#\n' "$HD_PUSH")" \
+  "cat "
+assert_guard_sanitize_bounded "guard_sanitize [contexto]: heredoc sin terminador no quita nada" \
+  "$(printf 'cat <<EOF\n%s\n' "$HD_PUSH")" \
+  "$(printf 'cat <<EOF\n%s' "$HD_PUSH")"
 
 # De punta a punta con los hooks reales (cwd cualquiera: el bloqueo por
 # destino main ocurre antes de cualquier suite).
@@ -6751,6 +6792,42 @@ assert_blocked_cmd "block-force-push [heredoc-tail]: '<<EOF | git push --force' 
   "block-force-push.sh" "$HD_E2E_FORCE_PIPE" "$PATH" "$PWD"
 assert_allowed_cmd "block-force-push [heredoc-tail]: el force push como texto del cuerpo no bloquea (control)" \
   "block-force-push.sh" "$HD_E2E_FORCE_BODY" "$PATH" "$PWD"
+
+# De punta a punta, contexto léxico (b.7): cada clase contra pre-push-guard
+# (rc 2 = el push quedó visible; rc 0 = el push solo está donde no se inspecciona).
+HD_X_PUSH='git push origin HEAD:main'
+assert_blocked_cmd "pre-push-guard [contexto]: comentario con comilla impar, push y otra comilla más abajo bloquea" \
+  "pre-push-guard.sh" "$(printf "true # it's\n%s\necho 'x'\n" "$HD_X_PUSH")" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [contexto]: comentario de apertura terminado en '\\', el primer EOF cierra y el push bloquea" \
+  "pre-push-guard.sh" "$(printf 'cat <<EOF # c \\\nEOF\n%s\nEOF\n' "$HD_X_PUSH")" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [contexto]: '<<EOF' dentro de un string no oculta el push" \
+  "pre-push-guard.sh" "$(printf 'echo "<<EOF"\n%s\nEOF\n' "$HD_X_PUSH")" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [contexto]: '<<EOF' dentro de [[ ]] no oculta el push" \
+  "pre-push-guard.sh" "$(printf '[[ a == <<EOF ]]\n%s\nEOF\n' "$HD_X_PUSH")" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [contexto]: '<<EOF' dentro de un comentario no oculta el push" \
+  "pre-push-guard.sh" "$(printf 'echo ok # <<EOF\n%s\nEOF\n' "$HD_X_PUSH")" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [contexto]: '\$(( (1)<<EOF ))' no oculta el push" \
+  "pre-push-guard.sh" "$(printf 'echo $(( (1)<<EOF ))\n%s\nEOF\n' "$HD_X_PUSH")" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [contexto]: '<<' aritmético seguido de un heredoc real: el push posterior bloquea" \
+  "pre-push-guard.sh" "$(printf 'echo $((1<<EOF))\ncat <<EOF\ntexto\nEOF\n%s\n' "$HD_X_PUSH")" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [contexto]: dos heredocs en la línea, el push posterior a ambos bloquea" \
+  "pre-push-guard.sh" "$(printf 'cat <<A && cat <<B\na\nA\nb\nB\n%s\n' "$HD_X_PUSH")" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [contexto]: dos heredocs en la línea, el push en la línea de apertura bloquea" \
+  "pre-push-guard.sh" "$(printf 'cat <<A && cat <<B && %s\na\nA\nb\nB\n' "$HD_X_PUSH")" "$PATH" "$PWD"
+assert_allowed_cmd "pre-push-guard [contexto]: dos heredocs en la línea, el push solo en el cuerpo del segundo no bloquea (control)" \
+  "pre-push-guard.sh" "$(printf 'cat <<A && cat <<B\na\nA\n%s\nB\n' "$HD_X_PUSH")" "$PATH" "$PWD"
+assert_allowed_cmd "pre-push-guard [contexto]: '((' entre comillas, el push solo en el cuerpo del heredoc real no bloquea (control)" \
+  "pre-push-guard.sh" "$(printf 'echo "((" && cat <<EOF\n%s\nEOF\n' "$HD_X_PUSH")" "$PATH" "$PWD"
+assert_allowed_cmd "pre-push-guard [contexto]: el push solo dentro de un comentario no bloquea (control)" \
+  "pre-push-guard.sh" "echo ok # $HD_X_PUSH" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [contexto]: '#' pegado a una palabra no oculta el push (a#b && push)" \
+  "pre-push-guard.sh" "echo a#b && $HD_X_PUSH" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [contexto]: '\$#' no oculta el push" \
+  "pre-push-guard.sh" "echo \$# && $HD_X_PUSH" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [contexto]: '#' en un string no oculta el push" \
+  "pre-push-guard.sh" "echo \"a # b\" && $HD_X_PUSH" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [contexto]: '#' dentro de backticks no oculta el push" \
+  "pre-push-guard.sh" "echo \`date # x\` && $HD_X_PUSH" "$PATH" "$PWD"
 
 # (c) Watchdog interno: si perl encuentra un patológico futuro no
 # anticipado, "BEGIN { alarm 5 }" lo mata en vez de dejarlo colgado. Un
