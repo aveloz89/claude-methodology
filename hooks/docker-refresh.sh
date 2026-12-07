@@ -84,31 +84,56 @@ if [ -z "$SERVICE_FLAGS" ]; then
 fi
 
 # Archivos cambiados por lo recién pusheado, en el repo de la sesión (ROOT) y sin
-# GIT_DIR/GIT_WORK_TREE heredados, que apuntarían a otro repo. Rango, en orden:
-#   1. reflog del upstream: tras el push, @{u} ya es HEAD y @{u}@{1} es el valor
-#      previo a ese push, así que @{u}@{1}..HEAD es lo recién pusheado. Si el push
-#      falló o no hubo (reflog sin cambio) el rango es el del último push exitoso:
-#      resultado razonable, solo puede sobreavisar. Un push a un remoto distinto
-#      del upstream no mueve esa ref y cae en el rango del push anterior.
-#   2. sin entrada previa (primer push del branch, o gh pr create sin push):
-#      merge-base de HEAD con la base (origin/HEAD, origin/dev, origin/main,
-#      origin/master: la primera que exista).
-#   3. último recurso: HEAD~1..HEAD.
-# Los nombres de ref salen de una lista fija; nada del payload entra a git.
+# GIT_DIR/GIT_WORK_TREE heredados, que apuntarían a otro repo. Se prueban rangos
+# candidatos en orden y se usa el primero cuyo "git diff --name-only --no-renames"
+# termina con éxito (uno que falla, p. ej. por un objeto ausente en el reflog, pasa
+# al siguiente en vez de dejar la lista vacía; un diff vacío pero exitoso sí vale):
+#   1. refs/remotes/origin/<branch actual>@{1}..HEAD: tras el push esa ref ya es
+#      HEAD y @{1} es su valor previo, o sea lo recién pusheado. Es la ref remota
+#      del branch, no @{u}: sin "push -u" @{u} no existe, y si el branch se creó con
+#      "checkout -b f origin/dev" @{u} es la base. HEAD detached salta esta
+#      estrategia. Un push a otro remoto no mueve esa ref.
+#   2. sin entrada previa (primer push del branch, o gh pr create sin push): merge-base
+#      con la base MÁS CERCANA entre origin/HEAD, origin/dev, origin/main y
+#      origin/master (la que deja menos commits en <mb>..HEAD), sin contar la ref
+#      remota del propio branch ni un merge-base igual a HEAD (rango vacío).
+#   3. último recurso: HEAD~1..HEAD (cubre el primer push de un branch que es su
+#      propia base). Sin padre (commit raíz) el diff falla y la lista queda vacía.
+# Tras un fetch/pull, o un gh pr create sin push nuevo, el rango puede sobreavisar
+# (cuenta lo del último movimiento de la ref); nunca subavisa. El nombre del branch
+# sale de git, nunca del payload, y va entre comillas como un solo argumento; nada
+# del payload llega a git. CHANGED_FILES nunca se imprime.
 dr_git() { env -u GIT_DIR -u GIT_WORK_TREE git -C "$ROOT" "$@"; }
-RANGE=""
-if PREV=$(dr_git rev-parse -q --verify '@{u}@{1}' 2>/dev/null) && [ -n "$PREV" ]; then
-  RANGE="$PREV..HEAD"
-else
+CHANGED_FILES=""
+RANGE_OK=false
+dr_try_range() { # <rango>
+  CHANGED_FILES=$(dr_git diff --name-only --no-renames "$1" -- 2>/dev/null) && RANGE_OK=true
+}
+BRANCH=$(dr_git symbolic-ref --short -q HEAD 2>/dev/null)
+OWN_REF=""
+if [ -n "$BRANCH" ]; then
+  OWN_REF="refs/remotes/origin/$BRANCH"
+  dr_try_range "$OWN_REF@{1}..HEAD"
+fi
+if ! $RANGE_OK; then
+  HEAD_SHA=$(dr_git rev-parse -q --verify HEAD 2>/dev/null)
+  BEST_RANGE=""
+  BEST_N=""
   for BASE_REF in origin/HEAD origin/dev origin/main origin/master; do
-    if dr_git rev-parse -q --verify "$BASE_REF" > /dev/null 2>&1 && MB=$(dr_git merge-base HEAD "$BASE_REF" 2>/dev/null) && [ -n "$MB" ]; then
-      RANGE="$MB..HEAD"
-      break
+    BASE_NAME="$BASE_REF"
+    [ "$BASE_REF" = origin/HEAD ] && BASE_NAME=$(dr_git rev-parse --abbrev-ref "$BASE_REF" 2>/dev/null)
+    [ "refs/remotes/$BASE_NAME" != "$OWN_REF" ] || continue
+    MB=$(dr_git merge-base HEAD "$BASE_REF" 2>/dev/null) && [ -n "$MB" ] && [ "$MB" != "$HEAD_SHA" ] || continue
+    N=$(dr_git rev-list --count "$MB..HEAD" 2>/dev/null) && [ -n "$N" ] || continue
+    if [ -z "$BEST_N" ] || [ "$N" -lt "$BEST_N" ]; then
+      BEST_N="$N"
+      BEST_RANGE="$MB..HEAD"
     fi
   done
+  [ -z "$BEST_RANGE" ] || dr_try_range "$BEST_RANGE"
 fi
-[ -n "$RANGE" ] || RANGE="HEAD~1..HEAD"
-CHANGED_FILES=$(dr_git diff --name-only "$RANGE" 2>/dev/null || echo "")
+$RANGE_OK || dr_try_range "HEAD~1..HEAD"
+$RANGE_OK || CHANGED_FILES=""
 
 # Detect if dependency/infra files changed (needs full rebuild)
 REBUILD_NEEDED=false
