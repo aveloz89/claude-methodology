@@ -99,11 +99,18 @@ fi
 #      remota del propio branch ni un merge-base igual a HEAD (rango vacío).
 #   3. último recurso: HEAD~1..HEAD (cubre el primer push de un branch que es su
 #      propia base). Sin padre (commit raíz) el diff falla y la lista queda vacía.
-# Tras un fetch/pull, o un gh pr create sin push nuevo, el rango puede sobreavisar
-# (cuenta lo del último movimiento de la ref); nunca subavisa. El nombre del branch
-# sale de git, nunca del payload, y va entre comillas como un solo argumento; nada
-# del payload llega a git. CHANGED_FILES nunca se imprime.
-dr_git() { env -u GIT_DIR -u GIT_WORK_TREE git -C "$ROOT" "$@"; }
+# Al resultado se le suma HEAD~1..HEAD (si ese diff también termina bien y no fue ya el
+# rango elegido): un merge de pull trae el package.json ajeno en HEAD~1..HEAD aunque el
+# reflog ya lo dé por pusheado. Así no avisa menos que HEAD~1..HEAD.
+# Puede sobreavisar: tras un fetch/pull, un gh pr create sin push nuevo, o con un remoto
+# que no se llama origin (cae siempre a merge-base y repite el aviso en cada push).
+# Límites conocidos, no cerrados aquí: el rango sale del branch en checkout, no de la ref
+# pusheada (git push origin dev parado en feature/x), y un commit raíz sin padre deja la
+# lista vacía. El nombre del branch sale de git, nunca del payload, y va entre comillas
+# como un solo argumento; nada del payload llega a git. CHANGED_FILES nunca se imprime.
+# GIT_NO_LAZY_FETCH=1 (git >= 2.45; antes se ignora) evita que un clon parcial vaya a la
+# red dentro de los 15 s del hook; no verificado contra un clon parcial real.
+dr_git() { env -u GIT_DIR -u GIT_WORK_TREE GIT_NO_LAZY_FETCH=1 git -C "$ROOT" "$@"; }
 CHANGED_FILES=""
 RANGE_OK=false
 dr_try_range() { # <rango>
@@ -132,12 +139,15 @@ if ! $RANGE_OK; then
   done
   [ -z "$BEST_RANGE" ] || dr_try_range "$BEST_RANGE"
 fi
-$RANGE_OK || dr_try_range "HEAD~1..HEAD"
-$RANGE_OK || CHANGED_FILES=""
+if ! $RANGE_OK; then
+  dr_try_range "HEAD~1..HEAD" || CHANGED_FILES=""
+elif PREV_FILES=$(dr_git diff --name-only --no-renames "HEAD~1..HEAD" -- 2>/dev/null); then
+  CHANGED_FILES="$CHANGED_FILES"$'\n'"$PREV_FILES"
+fi
 
 # Detect if dependency/infra files changed (needs full rebuild)
 REBUILD_NEEDED=false
-if echo "$CHANGED_FILES" | grep -qiE '(package\.json|pnpm-lock\.yaml|yarn\.lock|package-lock\.json|requirements\.txt|Pipfile|poetry\.lock|pyproject\.toml|Dockerfile|\.dockerignore)'; then
+if echo "$CHANGED_FILES" | grep -qiE '(^|/)(package\.json|pnpm-lock\.yaml|yarn\.lock|package-lock\.json|requirements\.txt|Pipfile|poetry\.lock|pyproject\.toml|Dockerfile(\.[^/]+)?|\.dockerignore)$'; then
   REBUILD_NEEDED=true
 fi
 
