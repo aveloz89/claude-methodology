@@ -6500,8 +6500,10 @@ assert_guard_sanitize_bounded "guard_sanitize: heredoc anidado (nested EOF) se s
   "$(printf 'git commit -m "$(cat <<%sEOF\nhooks: aclarar mensaje\n\nAntes el guard bloqueaba.\nEOF\n)"\n' "'")" \
   "$EXPECTED_NESTED_SANITIZED"
 
-# (b.3) Heredoc con delimiter quoted ('NOTE_EOF' en vez de EOF).
-EXPECTED_QUOTED_DELIM_SANITIZED="cat "
+# (b.3) Heredoc con delimiter quoted ('NOTE_EOF' en vez de EOF). La
+# redirección "> notes.txt" de la línea de apertura es parte del comando real
+# y se conserva (el cuerpo y el terminador se quitan).
+EXPECTED_QUOTED_DELIM_SANITIZED="cat  > notes.txt"
 assert_guard_sanitize_bounded "guard_sanitize: heredoc con delimiter quoted se sanea igual que antes" \
   "$(printf "cat <<'NOTE_EOF' > notes.txt\ngit commit -m reminder\nNOTE_EOF\n")" \
   "$EXPECTED_QUOTED_DELIM_SANITIZED"
@@ -6593,7 +6595,7 @@ assert_guard_sanitize_bounded "guard_sanitize [heredoc-tail]: '<<' aritmético e
   "$(printf '(( x = a<<EOF ))\n%s\nEOF\n' "$HD_PUSH")"
 assert_guard_sanitize_bounded "guard_sanitize [heredoc-tail]: heredoc real tras una aritmética ya cerrada sigue siendo heredoc" \
   "$(printf 'echo $((1+2)) && cat <<EOF\ntexto\nEOF\n')" \
-  "echo \$((1+2)) && cat"
+  "echo \$((1+2)) && cat "
 
 # De punta a punta con los hooks reales (cwd cualquiera: el bloqueo por
 # destino main ocurre antes de cualquier suite).

@@ -36,6 +36,13 @@
 #   - heredoc con delimitador comillado a medias (<<E"OF"), delimitador
 #     con caracteres fuera de [A-Za-z0-9_-], o una línea del cuerpo que
 #     termina en \ justo antes del terminador;
+#   - heredoc: varios heredocs abiertos en la MISMA línea (cat <<A && cat <<B):
+#     solo el primero se quita y el cuerpo del segundo queda visible (falso
+#     positivo posible, dirección segura); un "<<" aritmético tras un "((" con
+#     un ")" intermedio ($(( (1)<<EOF )) ) se trata como heredoc y puede borrar
+#     comandos hasta una línea EOF; un "<<" aritmético que se descarta
+#     arrastra a un heredoc real posterior con el mismo delimitador (su cuerpo
+#     queda visible, también falso positivo);
 #   - la flag o el subcomando en una variable (F=--force; git push $F),
 #     eval, bash -c '...'/sh -c, alias y funciones de git/gh definidas en
 #     el mismo comando o en uno anterior (w() { gh "$@"; }; w pr merge 5
@@ -345,6 +352,16 @@ guard_sanitize() {
     #      volver a poner "*" greedy creyendo que solo afecta performance,
     #      sin tocar [^\n], y reintroduciría la evasión sin reintroducir
     #      el ReDoS.
+    # Qué se quita y qué se conserva de un heredoc: "<<DELIM" (con "-", espacios
+    # y comillas del delimitador), el cuerpo y el terminador. El RESTO de la
+    # línea de apertura se conserva, porque en bash son comandos reales
+    # ("cat <<EOF && git push origin HEAD:main", "<<EOF; cmd", "<<EOF | cmd");
+    # antes el saneo se lo comía y el push no se veía. "<<<" (here-string) no
+    # abre heredoc ("(?<!<)<<(?!<)"): "cat <<<EOF" seguido de una línea EOF
+    # borraba los comandos de en medio. Tampoco abre heredoc un "<<" que cae
+    # tras un "((" sin ")" posterior en su línea (aritmética: "$((1<<EOF))",
+    # "(( x = a<<EOF ))"); en ese caso el texto queda como estaba. Es una
+    # heurística de línea, no un parser: ver "Fuera de alcance".
     # Cada span quoted se reemplaza por $2 (por defecto un espacio). Los
     # guards de git pasan "Q" vía guard_init (#120): un placeholder PEGADO, sin
     # espacios alrededor, que sigue siendo UN token. Con el span vacío, "git -c
@@ -388,7 +405,11 @@ guard_sanitize() {
       BEGIN { alarm 5 }
       s/(?<!\\)((?:\\\\)*)\\\n/$1/g;
       s/\\\z//;
-      s/<<-?[ \t]*[\x27"]?([A-Za-z0-9_-]+)[\x27"]?[^\n]*\n(?:(?!^[ \t]*\1[ \t]*$)[^\n]*\n)*?[ \t]*\1(?:\n|$)/\n/gsm;
+      s{(?<!<)<<(?!<)-?[ \t]*[\x27"]?([A-Za-z0-9_-]+)[\x27"]?([^\n]*)\n(?:(?!^[ \t]*\1[ \t]*$)[^\n]*\n)*?[ \t]*\1(?:\n|$)}{
+        my ($whole, $tail, $line) = ($&, $2, substr($_, 0, $-[0]));
+        $line =~ s/\A.*\n//s;
+        ($line =~ m{\(\([^)]*\z}) ? $whole : "$tail\n";
+      }gsme;
       s{((?:\$?\x27[^\x27]*\x27|\$?"(?:[^"\\]|\\.)*")+)}{
         my ($run, $ph, $d) = ($1, $ENV{GUARD_SANITIZE_PH}, q{[\s;&|(){}<>\x60]});
         my $pre = $-[0] > 0 ? substr($_, $-[0] - 1, 1) : q{};
