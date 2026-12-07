@@ -6618,6 +6618,10 @@ assert_guard_sanitize_bounded "guard_sanitize [heredoc-comment]: '#' pegado al d
 assert_guard_sanitize_bounded "guard_sanitize [heredoc-comment]: '#' dentro de una expansión (\${x/ #/}) no se corta (guarda anti fail-open)" \
   "$(printf 'cat <<EOF ${x/ #/} && %s\nbody\nEOF\n' "$HD_PUSH")" \
   "$(printf 'cat  ${x/ #/} && %s' "$HD_PUSH")"
+HD_C_ARITH=$(printf 'cat <<EOF && (( a = 1 #x )) || %s\nbody\nEOF\n' "$HD_PUSH")
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-comment]: ' #' dentro de (( )) no es comentario y no se corta (guarda anti fail-open)" \
+  "$HD_C_ARITH" \
+  "$(printf 'cat  && (( a = 1 #x )) || %s' "$HD_PUSH")"
 assert_guard_sanitize_bounded "guard_sanitize [heredoc-comment]: espacio escapado antes del '#' (a\\ #b && cmd) no es comentario" \
   "$(printf 'cat <<EOF a\\ #b && %s\nbody\nEOF\n' "$HD_PUSH")" \
   "$(printf 'cat  a\\ #b && %s' "$HD_PUSH")"
@@ -6665,6 +6669,9 @@ assert_guard_sanitize_bounded "guard_sanitize [límite documentado]: '<<EOF' den
 assert_guard_sanitize_bounded "guard_sanitize [límite documentado]: '<<EOF' dentro de un comentario abre un heredoc fantasma y borra hasta la línea EOF" \
   "$(printf 'echo ok # <<EOF\n%s\nEOF\n' "$HD_PUSH")" \
   'echo ok # '
+HD_CONT=$(printf 'cat <<EOF # c \\\nEOF\n%s\nEOF\n' "$HD_PUSH")
+assert_guard_sanitize_bounded "guard_sanitize [límite documentado]: comentario de apertura terminado en '\\' desalinea el cierre y el push queda dentro del cuerpo" \
+  "$HD_CONT" "cat  "
 assert_guard_sanitize_bounded "guard_sanitize [límite documentado]: un '((' entre comillas hace que un heredoc real deje su cuerpo visible (falso positivo)" \
   "$(printf 'echo "((" && cat <<EOF\n%s\nEOF\n' "$HD_PUSH")" \
   "$(printf 'echo   && cat <<EOF\n%s\nEOF' "$HD_PUSH")"
@@ -6701,6 +6708,8 @@ assert_blocked_cmd "pre-push-guard [heredoc-comment]: comentario con apóstrofe 
   "pre-push-guard.sh" "$HD_C_SQ" "$PATH" "$PWD"
 assert_blocked_cmd "pre-push-guard [heredoc-comment]: comentario con comilla doble impar en la apertura no esconde el push" \
   "pre-push-guard.sh" "$HD_C_DQ" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [heredoc-comment]: ' #' dentro de (( )) en la apertura no esconde el push de la rama ||" \
+  "pre-push-guard.sh" "$HD_C_ARITH" "$PATH" "$PWD"
 assert_blocked_cmd "pre-push-guard [heredoc-comment]: '<<EOF && echo \"a # b\" && git push origin HEAD:main' bloquea" \
   "pre-push-guard.sh" "$(printf 'cat <<EOF && echo "a # b" && %s\nbody\nEOF\n' "$HD_PUSH")" "$PATH" "$PWD"
 assert_blocked_cmd "pre-push-guard [heredoc-comment]: '<<EOF && git push origin HEAD:main # nota' bloquea" \
