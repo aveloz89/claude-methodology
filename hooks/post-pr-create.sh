@@ -20,13 +20,10 @@
 # (4 de 4 en la sesión del 2026-10-28). Se acepta también ".stdout" en la
 # raíz por compatibilidad con un harness que mande la salida así.
 # Árbol de la sesión: el repo (toplevel, branch actual, .planning/state.json)
-# se resuelve con guard_session_dir (hooks/lib/guard-matching.sh), la
-# función que usan pre-push-guard y block-force-push:
-# ".cwd" de la raíz del payload si viene con un valor no vacío, y el cwd
-# del proceso si no viene o viene vacío/null (".cwd // empty", como
-# guard_init). Un ".cwd" no vacío que no es un directorio → CASO B, nunca
-# el árbol del proceso (en ese caso pre-push-guard y block-force-push
-# bloquean). Antes se
+# se resuelve con guard_resolve_session_dir (hooks/lib/guard-matching.sh;
+# la regla de ".cwd" y los motivos de fallo viven ahí). Si no resuelve →
+# CASO B, nunca el árbol del proceso (en ese caso pre-push-guard y
+# block-force-push bloquean). Antes se
 # resolvía siempre desde el cwd del PROCESO del hook (hallazgo fuera de
 # scope del review de #114): en una sesión de worktree de la app de
 # escritorio el proceso del hook corre en el checkout principal y ".cwd"
@@ -105,11 +102,11 @@ AUTOFIX_MSG="AUTOFIX: activa el autofix de este PR ahora (sesión cloud: subscri
 if [ -n "$PR_URL" ]; then
   # La lib y ".cwd" se cargan acá y no junto a COMMAND: el hook corre en
   # CADA PostToolUse de Bash y solo los necesita cuando hay un PR que
-  # evaluar. guard_session_dir toma INPUT_CWD (la misma variable que deja
-  # guard_init en los guards) y devuelve 1 sin imprimir si vino y no es un
-  # directorio. Cuando el árbol no se puede resolver — lib ausente, lib sin
-  # la función, ".cwd" que no es un directorio, directorio fuera de un repo
-  # git — el checkpoint cae a CASO B con un diagnóstico que nombra la
+  # evaluar. La regla de ".cwd" y sus motivos viven en
+  # guard_resolve_session_dir (hooks/lib/guard-matching.sh). Cuando el árbol
+  # no se puede resolver — lib ausente, lib sin la función, ".cwd" que no es
+  # un directorio o no se puede entrar, directorio fuera de un repo git — el
+  # checkpoint cae a CASO B con un diagnóstico que nombra la
   # causa: el genérico "no hay evidencia de review" mandaría al orchestrator
   # a buscar una evidencia que el hook nunca miró. Cada git lleva -C
   # explícito sobre una ruta ya resuelta y no vacía: con la ruta vacía,
@@ -151,18 +148,15 @@ if [ -n "$PR_URL" ]; then
       fi
     fi
   fi
-  # shellcheck disable=SC2034 # la lee guard_session_dir (lib sourceada arriba)
-  INPUT_CWD=$(echo "$INPUT" | jq -r '.cwd // empty')
   SESSION_DIR=""
   TOPLEVEL=""
   CURRENT_BRANCH=""
-  if ! type guard_session_dir > /dev/null 2>&1; then
-    # Lib legible pero sin la función: lib anterior a guard_session_dir, no
-    # un archivo ausente (ese caso ya dejó su diagnóstico arriba).
-    [ -r "$LIB" ] && CASO_B_DIAG="No se pudo resolver el árbol de la sesión (hooks/lib/guard-matching.sh no define guard_session_dir: lib desactualizada) — se trata como PR fuera del flujo."
-  elif ! SESSION_DIR=$(guard_session_dir 2>/dev/null) || [ -z "$SESSION_DIR" ]; then
-    SESSION_DIR=""
-    CASO_B_DIAG="No se pudo resolver el árbol de la sesión (el .cwd del payload no es un directorio) — se trata como PR fuera del flujo."
+  if ! type guard_resolve_session_dir > /dev/null 2>&1; then
+    # Lib legible pero sin la función: lib anterior a guard_resolve_session_dir,
+    # no un archivo ausente (ese caso ya dejó su diagnóstico arriba).
+    [ -r "$LIB" ] && CASO_B_DIAG="No se pudo resolver el árbol de la sesión (hooks/lib/guard-matching.sh no define guard_resolve_session_dir: lib desactualizada) — se trata como PR fuera del flujo."
+  elif ! guard_resolve_session_dir "$INPUT"; then
+    CASO_B_DIAG="No se pudo resolver el árbol de la sesión ($GUARD_SESSION_DIR_REASON) — se trata como PR fuera del flujo."
   elif ! TOPLEVEL=$(git -C "$SESSION_DIR" rev-parse --show-toplevel 2>/dev/null) || [ -z "$TOPLEVEL" ]; then
     TOPLEVEL=""
     CASO_B_DIAG="No se pudo resolver el árbol de la sesión (el directorio no está dentro de un repo git) — se trata como PR fuera del flujo."

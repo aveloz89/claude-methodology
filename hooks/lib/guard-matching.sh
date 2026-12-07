@@ -482,3 +482,38 @@ guard_session_dir() {
     pwd -P
   fi
 }
+
+# guard_resolve_session_dir <payload-json>: árbol de la sesión para los hooks
+# no-bloqueantes (pre-compact-snapshot, subagent-stop-log, post-pr-create,
+# docker-refresh). Lee ".cwd" del payload (vacío, null o ausente = no viene),
+# lo deja en INPUT_CWD y resuelve con guard_session_dir: ".cwd" si viene (en
+# una sesión de worktree de la app de escritorio el proceso corre en el
+# checkout principal y ".cwd" es el worktree), el cwd del proceso si no.
+# Devuelve 0 con SESSION_DIR resuelto (ruta física, no vacía). Devuelve 1
+# con SESSION_DIR vacío y el motivo exacto en GUARD_SESSION_DIR_REASON:
+#   - "el .cwd del payload no es un directorio"
+#   - "no se pudo entrar al .cwd del payload" (es directorio, el cd falla)
+#   - "no se pudo resolver el directorio del proceso" (sin .cwd y pwd -P falla)
+# Nunca imprime, y el valor de ".cwd" no entra al motivo. El caller arma su
+# mensaje con el motivo y nunca cae al árbol del proceso tras un fallo: sería
+# actuar sobre el repo equivocado. Setea INPUT_CWD, SESSION_DIR y
+# GUARD_SESSION_DIR_REASON en el shell del caller (no la llames en subshell).
+guard_resolve_session_dir() {
+  INPUT_CWD=$(echo "$1" | jq -r '.cwd // empty' 2> /dev/null)
+  SESSION_DIR=""
+  GUARD_SESSION_DIR_REASON=""
+  if [ -n "$INPUT_CWD" ] && [ ! -d "$INPUT_CWD" ]; then
+    GUARD_SESSION_DIR_REASON="el .cwd del payload no es un directorio"
+    return 1
+  fi
+  if SESSION_DIR=$(guard_session_dir 2> /dev/null) && [ -n "$SESSION_DIR" ]; then
+    return 0
+  fi
+  SESSION_DIR=""
+  if [ -n "$INPUT_CWD" ]; then
+    GUARD_SESSION_DIR_REASON="no se pudo entrar al .cwd del payload"
+  else
+    GUARD_SESSION_DIR_REASON="no se pudo resolver el directorio del proceso"
+  fi
+  return 1
+}
