@@ -9343,16 +9343,20 @@ dr_tgit "$DR_RANGE/l" push -q origin feature/x
 dr_range_case "docker-refresh: pull con merge antes del push no avisa menos que HEAD~1..HEAD (pide --build)" "$DR_RANGE/l" build
 
 # (m) el regex de dependencias va anclado al nombre del archivo: un doc que solo contiene
-# el nombre no pide --build; el archivo real en un subdirectorio sí. Dockerfile.* cuenta
-# (Dockerfile.dev es un Dockerfile) y la comparación es sin distinguir mayúsculas.
-DR_I=0
+# el nombre no pide --build; el archivo real en un subdirectorio sí. Dockerfile con prefijo
+# o sufijo, Pipfile.lock, requirements de pip y uv.lock cuentan; la comparación es sin
+# distinguir mayúsculas y las rutas no ASCII salen sin comillas (core.quotePath=false).
+# Un solo repo sin remoto con un commit por caso: el hook cae a HEAD~1..HEAD (el último
+# commit), así que cada caso se decide solo por su archivo y el fixture es barato.
+dr_range_repo "$DR_RANGE/m" 0; dr_fixture_bind "$DR_RANGE/m"
 for DR_CASE in "docs/dockerfile-guide.md|nobuild" "notes/my-package.json.md|nobuild" "docs/requirements.txt.bak|nobuild" \
-               "services/api/Dockerfile|build" "app/package.json|build" "Dockerfile.dev|build" "sub/.dockerignore|build" "DOCKERFILE|build"; do
-  DR_I=$((DR_I + 1)); DR_F="${DR_CASE%|*}"
-  dr_range_repo "$DR_RANGE/m$DR_I" 1; dr_fixture_bind "$DR_RANGE/m$DR_I"
-  dr_commit_file "$DR_RANGE/m$DR_I" "$DR_F"
-  dr_tgit "$DR_RANGE/m$DR_I" push -q -u origin feature/x
-  dr_range_case "docker-refresh: regex anclado, rango con $DR_F → ${DR_CASE#*|}" "$DR_RANGE/m$DR_I" "${DR_CASE#*|}"
+               "package.json.bak|nobuild" "Dockerfile.d/x.sh|nobuild" "dockerfiles/api/run.sh|nobuild" "docs/requirements.md|nobuild" \
+               "services/api/Dockerfile|build" "app/package.json|build" "Dockerfile.dev|build" "sub/.dockerignore|build" "DOCKERFILE|build" \
+               "Pipfile.lock|build" "Dockerfile-prod|build" "Dockerfile_prod|build" "api.Dockerfile|build" "dev-requirements.txt|build" \
+               "requirements-dev.txt|build" "requirements/base.txt|build" "uv.lock|build" "diseño/Dockerfile|build"; do
+  DR_F="${DR_CASE%|*}"
+  dr_commit_file "$DR_RANGE/m" "$DR_F"
+  dr_range_case "docker-refresh: regex anclado, rango con $DR_F → ${DR_CASE#*|}" "$DR_RANGE/m" "${DR_CASE#*|}"
 done
 
 # (n) gh pr create tras un push con package.json pide --build (payload de gh, no de push).
