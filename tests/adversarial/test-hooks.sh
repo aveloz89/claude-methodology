@@ -6919,6 +6919,13 @@ rm -f "$GUARD_SESSION_DIR_MISSING_OUT"
 # root (root entra igual). Lo limpia el final del archivo (GS_NOPERM_PARENT).
 GS_NOPERM_PARENT=$(mktemp -d)
 GS_NOPERM_DIR="$GS_NOPERM_PARENT/secreto-cerrado"
+# El trap EXIT restaura el permiso si la suite aborta (set -e) o se interrumpe:
+# un directorio en modo 000 no se puede borrar con rm -rf.
+gs_cleanup_noperm() {
+  chmod 755 "$GS_NOPERM_DIR" 2> /dev/null || true
+  rm -rf "$GS_NOPERM_PARENT"
+}
+trap gs_cleanup_noperm EXIT
 mkdir "$GS_NOPERM_DIR" && chmod 000 "$GS_NOPERM_DIR"
 GS_CAN_LOCK=true
 if [ "$(id -u)" -eq 0 ] || (cd "$GS_NOPERM_DIR" 2> /dev/null); then
@@ -6958,8 +6965,10 @@ for GS_PAYLOAD in '{}' '{"cwd":""}' '{"cwd":null}'; do
   rm -f "$GS_ERR"
 done
 
+# REPO_ROOT es lógico (pwd): bajo un symlink difiere de la ruta física que devuelve el helper.
+GS_REPO_PHYS=$(cd "$REPO_ROOT" && pwd -P)
 gs_resolve "$(jq -n --arg c "$REPO_ROOT" '{cwd:$c}')"
-gs_ok=1; [ "$GS_OUT" = "0|$REPO_ROOT|" ] && gs_ok=0
+gs_ok=1; [ "$GS_OUT" = "0|$GS_REPO_PHYS|" ] && gs_ok=0
 gs_report "guard_resolve_session_dir: .cwd directorio válido → su ruta física, sin motivo" "$gs_ok" "got: $GS_OUT"
 rm -f "$GS_ERR"
 
@@ -8737,21 +8746,25 @@ fi
 # (anterior al helper) → CASO B con diagnóstico de lib desactualizada.
 POSTPR_OLD_HOOKS_DIR=$(mktemp -d)
 cp -R "$HOOKS_DIR/." "$POSTPR_OLD_HOOKS_DIR/"
-{ cat "$HOOKS_DIR/lib/guard-matching.sh" | sed '/^guard_resolve_session_dir()/,/^}/d'; } > "$POSTPR_OLD_HOOKS_DIR/lib/guard-matching.sh"
+sed '/^guard_resolve_session_dir()/,/^}/d' "$HOOKS_DIR/lib/guard-matching.sh" > "$POSTPR_OLD_HOOKS_DIR/lib/guard-matching.sh"
 sandbox_create
 (cd "$SANDBOX_REPO" && git checkout -q -b feature/checkpoint-flow) > /dev/null 2>&1
 postpr_seed_state "done" "feature/checkpoint-flow" "checkpoint-flow" "$(cd "$SANDBOX_REPO" && git rev-parse HEAD)"
+POSTPR_EXIT_OLD=0
 POSTPR_OUTPUT_OLD=$(cd "$SANDBOX_REPO" && printf '%s' "$(postpr_input "gh pr create --base dev --title 'feat: checkpoint'" "$POSTPR_URL")" \
-  | bash "$POSTPR_OLD_HOOKS_DIR/post-pr-create.sh" 2>&1) || true
+  | bash "$POSTPR_OLD_HOOKS_DIR/post-pr-create.sh" 2>&1) || POSTPR_EXIT_OLD=$?
 sandbox_cleanup
 rm -rf "$POSTPR_OLD_HOOKS_DIR"
 TOTAL=$((TOTAL + 1))
-if echo "$POSTPR_OUTPUT_OLD" | grep -qF "No se pudo resolver el árbol de la sesión (hooks/lib/guard-matching.sh no define guard_resolve_session_dir: lib desactualizada) — se trata como PR fuera del flujo." \
+if [ "$POSTPR_EXIT_OLD" -eq 0 ] \
+  && echo "$POSTPR_OUTPUT_OLD" | grep -qF "No se pudo resolver el árbol de la sesión (hooks/lib/guard-matching.sh no define guard_resolve_session_dir: lib desactualizada) — se trata como PR fuera del flujo." \
+  && echo "$POSTPR_OUTPUT_OLD" | grep -qF "ACCIÓN REQUERIDA: Revisa este PR: $POSTPR_URL" \
+  && echo "$POSTPR_OUTPUT_OLD" | grep -qF "AUTOFIX:" \
   && ! echo "$POSTPR_OUTPUT_OLD" | grep -qF "Review dual pre-push verificado"; then
   echo -e "${GREEN}PASS${NC}: post-pr-create modo degradado: lib con guard_session_dir pero sin guard_resolve_session_dir → CASO B con diagnóstico de lib desactualizada"
   PASS=$((PASS + 1))
 else
-  echo -e "${RED}FAIL${NC}: post-pr-create modo degradado: lib con guard_session_dir pero sin guard_resolve_session_dir → CASO B con diagnóstico de lib desactualizada (output: $POSTPR_OUTPUT_OLD)"
+  echo -e "${RED}FAIL${NC}: post-pr-create modo degradado: lib con guard_session_dir pero sin guard_resolve_session_dir → CASO B con diagnóstico de lib desactualizada (exit: $POSTPR_EXIT_OLD, output: $POSTPR_OUTPUT_OLD)"
   FAIL=$((FAIL + 1))
 fi
 
@@ -9614,9 +9627,10 @@ DR_STALE=$(mktemp -d)
 mkdir "$DR_STALE/lib"
 cp "$HOOKS_DIR/docker-refresh.sh" "$DR_STALE/docker-refresh.sh"
 printf 'guard_session_dir() { pwd -P; }\n' > "$DR_STALE/lib/guard-matching.sh"
-DR_OUT=$(cd "$SANDBOX_REPO" && printf '%s' "$DR_PUSH_JSON" | DR_FAKE_JSON="$DR_FIXTURE" DR_PWD_LOG="$DR_PWD_LOG" PATH="$DR_FAKE_BIN:$PATH" bash "$DR_STALE/docker-refresh.sh" 2>"$DR_STDERR")
-dr_ok=1; [ -z "$DR_OUT" ] && grep -qF "no define guard_resolve_session_dir" "$DR_STDERR" && dr_ok=0
-dr_report "docker-refresh: lib sin guard_resolve_session_dir degrada con aviso en stderr" "$dr_ok" "salida: $DR_OUT, stderr: $(cat "$DR_STDERR")"
+DR_RC=0
+DR_OUT=$(cd "$SANDBOX_REPO" && printf '%s' "$DR_PUSH_JSON" | DR_FAKE_JSON="$DR_FIXTURE" DR_PWD_LOG="$DR_PWD_LOG" PATH="$DR_FAKE_BIN:$PATH" bash "$DR_STALE/docker-refresh.sh" 2>"$DR_STDERR") || DR_RC=$?
+dr_ok=1; [ "$DR_RC" -eq 0 ] && [ -z "$DR_OUT" ] && [ "$(cat "$DR_STDERR")" = "docker-refresh: sin aviso de Docker: no se pudo resolver el árbol de la sesión (hooks/lib/guard-matching.sh falta o no define guard_resolve_session_dir)" ] && dr_ok=0
+dr_report "docker-refresh: lib sin guard_resolve_session_dir degrada con aviso en stderr" "$dr_ok" "rc=$DR_RC salida: $DR_OUT, stderr: $(cat "$DR_STDERR")"
 rm -rf "$DR_STALE"
 
 # Sin lib: degradación visible, sin aviso.
@@ -9773,8 +9787,7 @@ fi
 echo ""
 
 # --- Resumen ---
-chmod 755 "$GS_NOPERM_DIR" 2> /dev/null || true
-rm -rf "$GS_NOPERM_PARENT"
+gs_cleanup_noperm
 echo "=== Results ==="
 echo -e "Total: $TOTAL | ${GREEN}Pass: $PASS${NC} | ${RED}Fail: $FAIL${NC}"
 
