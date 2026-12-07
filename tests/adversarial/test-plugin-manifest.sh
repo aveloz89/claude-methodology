@@ -2078,8 +2078,11 @@ assert_contains "$REPO_ROOT/skills/orchestrator/SKILL.md" 'Fase 5, tras el merge
 assert_contains "$REPO_ROOT/skills/orchestrator/SKILL.md" 'el usuario solo ve esta síntesis' "orchestrator §8: reportes de subagentes son insumo"
 
 # --- Timeout de la suite en primer plano (#139) ---
-assert_contains "$REPO_ROOT/rulebooks/dev-common.md" 'timeout: 600000' "dev-common §7: la suite corre con timeout: 600000"
-assert_contains "$REPO_ROOT/rulebooks/orchestrator-runbook.md" 'timeout: 600000' "runbook: el template de handoff pide timeout: 600000"
+DEVCOMMON_BG=$(grep -F '**Nada en segundo plano al reportar.**' "$REPO_ROOT/rulebooks/dev-common.md")
+RUNBOOK_HANDOFF=$(extract_section "$REPO_ROOT/rulebooks/orchestrator-runbook.md" "## Template del prompt de handoff a devs")
+assert_section_contains "$DEVCOMMON_BG" 'timeout: 600000' "dev-common §7 (Nada en segundo plano al reportar): la suite corre con timeout: 600000"
+assert_section_contains "$DEVCOMMON_BG" '180 s' "dev-common §7 (Nada en segundo plano al reportar): menciona el tope de 180 s del subagente"
+assert_section_contains "$RUNBOOK_HANDOFF" 'timeout: 600000' "runbook, template de handoff: pide timeout: 600000"
 
 # --- /code-sweep tests ---
 
