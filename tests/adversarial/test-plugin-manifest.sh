@@ -2083,6 +2083,11 @@ RUNBOOK_HANDOFF=$(extract_section "$REPO_ROOT/rulebooks/orchestrator-runbook.md"
 assert_section_contains "$DEVCOMMON_BG" 'timeout: 600000' "dev-common §7 (Nada en segundo plano al reportar): la suite corre con timeout: 600000"
 assert_section_contains "$DEVCOMMON_BG" '180 s' "dev-common §7 (Nada en segundo plano al reportar): menciona el tope de 180 s del subagente"
 assert_section_contains "$RUNBOOK_HANDOFF" 'timeout: 600000' "runbook, template de handoff: pide timeout: 600000"
+assert_section_contains "$DEVCOMMON_BG" 'Nunca se reporta con una tarea viva' "dev-common §7 (Nada en segundo plano al reportar): prohíbe reportar con una tarea viva"
+assert_section_contains "$DEVCOMMON_BG" 'repórtalo como blocker diciendo qué quedó corriendo' "dev-common §7 (Nada en segundo plano al reportar): sin resultado, blocker con lo que quedó corriendo"
+assert_section_contains "$DEVCOMMON_BG" 'llamadas cortas de Bash' "dev-common §7 (Nada en segundo plano al reportar): espera con llamadas cortas, sin cerrar el turno"
+RUNBOOK_BGREPORT=$(grep -F '**Si el reporte llega con el dev aún trabajando en segundo plano**' "$REPO_ROOT/rulebooks/orchestrator-runbook.md")
+assert_section_contains "$RUNBOOK_BGREPORT" 'rulebooks/dev-common.md` §7' "runbook (reporte con el dev en segundo plano): remite a dev-common §7"
 
 # --- /code-sweep tests ---
 
