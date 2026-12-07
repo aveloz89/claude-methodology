@@ -6602,7 +6602,7 @@ assert_guard_sanitize_bounded "guard_sanitize [heredoc-comment]: comentario con 
   "$(printf 'cat  \n%s\necho  \n' "$HD_PUSH")"
 assert_guard_sanitize_bounded "guard_sanitize [heredoc-comment]: '<<EOF # nota' sin más sanea sin el comentario" \
   "$(printf 'cat <<EOF # nota\nbody\nEOF\n')" \
-  "cat "
+  "cat  "
 assert_guard_sanitize_bounded "guard_sanitize [heredoc-comment]: un '#' pegado a una palabra no es comentario (>out#1.txt)" \
   "$(printf 'cat <<EOF >out#1.txt\nbody\nEOF\n')" \
   "cat  >out#1.txt"
@@ -6615,6 +6615,9 @@ assert_guard_sanitize_bounded "guard_sanitize [heredoc-comment]: el push antes d
 assert_guard_sanitize_bounded "guard_sanitize [heredoc-comment]: '#' pegado al delimitador (<<EOF#; cmd) no es comentario" \
   "$(printf 'cat <<EOF#; %s\nbody\nEOF\n' "$HD_PUSH")" \
   "cat #; $HD_PUSH"
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-comment]: '#' dentro de una expansión (\${x/ #/}) no se corta (guarda anti fail-open)" \
+  "$(printf 'cat <<EOF ${x/ #/} && %s\nbody\nEOF\n' "$HD_PUSH")" \
+  "$(printf 'cat  ${x/ #/} && %s' "$HD_PUSH")"
 assert_guard_sanitize_bounded "guard_sanitize [heredoc-comment]: espacio escapado antes del '#' (a\\ #b && cmd) no es comentario" \
   "$(printf 'cat <<EOF a\\ #b && %s\nbody\nEOF\n' "$HD_PUSH")" \
   "$(printf 'cat  a\\ #b && %s' "$HD_PUSH")"

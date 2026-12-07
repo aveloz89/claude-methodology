@@ -42,7 +42,17 @@
 #     un ")" intermedio ($(( (1)<<EOF )) ) se trata como heredoc y puede borrar
 #     comandos hasta una línea EOF; un "<<" aritmético que se descarta
 #     arrastra a un heredoc real posterior con el mismo delimitador (su cuerpo
-#     queda visible, también falso positivo);
+#     queda visible, también falso positivo). El saneo de heredocs es una
+#     heurística de línea y no se reescribe con un parser; sus límites
+#     preexistentes: (a) un comentario "#" con comilla impar FUERA de un
+#     heredoc ("true # it's", un push y otra comilla más abajo) esconde lo que
+#     queda en medio; (b) un "<<PALABRA" dentro de un string, de "[[ ]]" o de
+#     un comentario abre un heredoc fantasma y borra hasta una línea igual a
+#     PALABRA; (c) la heurística del "((" corre antes de quitar comillas: un
+#     "((" entre comillas o de un subshell en la misma línea deja visible el
+#     cuerpo de un heredoc real (falso positivo, dirección segura). El
+#     comentario final de la línea de apertura solo se quita si no hay
+#     comillas, backtick ni "$" antes del "#" (ver guard_sanitize);
 #   - la flag o el subcomando en una variable (F=--force; git push $F),
 #     eval, bash -c '...'/sh -c, alias y funciones de git/gh definidas en
 #     el mismo comando o en uno anterior (w() { gh "$@"; }; w pr merge 5
@@ -368,6 +378,16 @@ guard_sanitize() {
     # tras un "((" sin ")" posterior en su línea (aritmética: "$((1<<EOF))",
     # "(( x = a<<EOF ))"); en ese caso el texto queda como estaba. Es una
     # heurística de línea, no un parser: ver "Fuera de alcance".
+    # Comentario final de la línea de apertura ("<<EOF # don't touch"): se
+    # quita de la cola solo si el primer "#" precedido de espacio/tab (y no de
+    # "\ ") tiene antes SOLO texto sin comillas, backtick ni "$" (en "${x/ #/}" el "#"
+    # no abre comentario). Un "#" pegado a una
+    # palabra (">out#1.txt", "<<EOF#") no es comentario. Con comillas antes no
+    # se sabe si el "#" está dentro de ellas ("echo "a # b" && cmd"): cortar ahí
+    # borraría comandos reales (fail-open), así que la cola queda entera. Sin
+    # quitarlo, el apóstrofe del comentario se emparejaba con una comilla de
+    # una línea posterior y el span intermedio (con el push) pasaba al
+    # placeholder.
     # Cada span quoted se reemplaza por $2 (por defecto un espacio). Los
     # guards de git pasan "Q" vía guard_init (#120): un placeholder PEGADO, sin
     # espacios alrededor, que sigue siendo UN token. Con el span vacío, "git -c
@@ -414,7 +434,11 @@ guard_sanitize() {
       s{(?<!<)<<(?!<)-?[ \t]*[\x27"]?([A-Za-z0-9_-]+)[\x27"]?([^\n]*)\n(?:(?!^[ \t]*\1[ \t]*$)[^\n]*\n)*?[ \t]*\1(?:\n|$)}{
         my ($whole, $tail, $line) = ($&, $2, substr($_, 0, $-[0]));
         $line =~ s/\A.*\n//s;
-        ($line =~ m{\(\([^)]*\z}) ? $whole : "$tail\n";
+        if ($line =~ m{\(\([^)]*\z}) { $whole }
+        else {
+          if ($tail =~ m{(?<!\\)[ \t]#}) { my $pre = substr($tail, 0, $+[0] - 1); $tail = $pre if $pre !~ m{[\x27"\x60\$]}; }
+          "$tail\n";
+        }
       }gsme;
       s{((?:\$?\x27[^\x27]*\x27|\$?"(?:[^"\\]|\\.)*")+)}{
         my ($run, $ph, $d) = ($1, $ENV{GUARD_SANITIZE_PH}, q{[\s;&|(){}<>\x60]});
