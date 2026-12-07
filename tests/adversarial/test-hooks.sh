@@ -1000,6 +1000,36 @@ assert_allowed_cmd "block-force-push: lease con refspec glob refs/tags/* pasa (c
 assert_allowed_cmd "pre-push-guard: refspec glob entre comillas refs/heads/* queda fuera de alcance y pasa (fijado, #119)" \
   "pre-push-guard.sh" "git push origin 'refs/heads/*'" "$PATH" "$SANDBOX_REPO"
 
+# Tokens glob adyacentes (separados por un solo espacio): grep -o no solapa
+# matches y el separador que consume el primero era el que necesitaba el
+# segundo, así que solo se evaluaba el primer token. Reproducido: con
+# refs/tags/*:refs/tags/* primero, el refs/heads/*:refs/heads/* de después
+# pasaba.
+assert_blocked_cmd "pre-push-guard: dos globs, el peligroso en segunda posición (tags primero) bloquea" \
+  "pre-push-guard.sh" 'git push origin refs/tags/*:refs/tags/* refs/heads/*:refs/heads/*' "$PATH" "$SANDBOX_REPO"
+assert_blocked_cmd "pre-push-guard: tres globs, el peligroso en tercera posición bloquea (guarda: ya bloqueaba en dev, no cubre el fix)" \
+  "pre-push-guard.sh" 'git push origin refs/tags/*:refs/tags/* refs/remotes/x/*:refs/remotes/x/* refs/heads/*:refs/heads/*' "$PATH" "$SANDBOX_REPO"
+assert_blocked_cmd "pre-push-guard: tres globs, el peligroso en segunda posición (el del medio) bloquea" \
+  "pre-push-guard.sh" 'git push origin refs/tags/*:refs/tags/* refs/heads/*:refs/heads/* refs/remotes/x/*:refs/remotes/x/*' "$PATH" "$SANDBOX_REPO"
+# Los casos de abajo FALLAN con la lib de dev (verificado): cuatro globs con el
+# peligroso en posición par (2.ª o 4.ª), donde grep -o no solapado lo saltaba.
+assert_blocked_cmd "pre-push-guard: cuatro globs, el peligroso en segunda posición bloquea" \
+  "pre-push-guard.sh" 'git push origin refs/tags/*:refs/tags/* refs/heads/*:refs/heads/* refs/tags/a/*:refs/tags/a/* refs/remotes/x/*:refs/remotes/x/*' "$PATH" "$SANDBOX_REPO"
+assert_blocked_cmd "pre-push-guard: cuatro globs, el peligroso en cuarta posición bloquea" \
+  "pre-push-guard.sh" 'git push origin refs/tags/*:refs/tags/* refs/tags/a/*:refs/tags/a/* refs/remotes/y/*:refs/remotes/y/* refs/heads/*:refs/heads/*' "$PATH" "$SANDBOX_REPO"
+assert_blocked_cmd "block-force-push: lease con cuatro refspecs glob, el peligroso cuarto, no alcanza la excepcion" \
+  "block-force-push.sh" 'git push --force-with-lease origin refs/tags/*:refs/tags/* refs/tags/a/*:refs/tags/a/* refs/remotes/y/*:refs/remotes/y/* refs/heads/*:refs/heads/*' "$PATH" "$SANDBOX_REPO"
+assert_blocked_cmd "pre-push-guard: dos globs separados por tabulador, el peligroso segundo bloquea" \
+  "pre-push-guard.sh" $'git push origin refs/tags/*:refs/tags/*\trefs/heads/*:refs/heads/*' "$PATH" "$SANDBOX_REPO"
+assert_blocked_cmd "block-force-push: lease con dos refspecs glob, el peligroso segundo, no alcanza la excepcion" \
+  "block-force-push.sh" 'git push --force-with-lease origin refs/tags/*:refs/tags/* refs/heads/*:refs/heads/*' "$PATH" "$SANDBOX_REPO"
+assert_blocked_cmd "block-force-push: lease con tres refspecs glob, el peligroso tercero, no alcanza la excepcion (guarda: ya bloqueaba en dev, no cubre el fix)" \
+  "block-force-push.sh" 'git push --force-with-lease origin refs/tags/*:refs/tags/* refs/remotes/x/*:refs/remotes/x/* refs/heads/*:refs/heads/*' "$PATH" "$SANDBOX_REPO"
+assert_allowed_cmd "pre-push-guard: dos globs de tags adyacentes pasan (control)" \
+  "pre-push-guard.sh" 'git push origin refs/tags/*:refs/tags/* refs/remotes/x/*:refs/remotes/x/*' "$PATH" "$SANDBOX_REPO"
+assert_allowed_cmd "block-force-push: lease con dos globs de tags adyacentes pasa (control)" \
+  "block-force-push.sh" 'git push --force-with-lease origin refs/tags/*:refs/tags/* refs/remotes/x/*:refs/remotes/x/*' "$PATH" "$SANDBOX_REPO"
+
 # #120 (ronda 1 de review, preexistente): el shell quita la barra invertida
 # dentro de un token sin comillas (HEAD:ma\in es HEAD:main). El saneo ahora
 # cambia \X por X cuando X es alfanumerico o uno de ._/:+- (no toca \; \& \|).
@@ -6478,9 +6508,11 @@ assert_guard_sanitize_bounded "guard_sanitize: heredoc anidado (nested EOF) se s
   "$(printf 'git commit -m "$(cat <<%sEOF\nhooks: aclarar mensaje\n\nAntes el guard bloqueaba.\nEOF\n)"\n' "'")" \
   "$EXPECTED_NESTED_SANITIZED"
 
-# (b.3) Heredoc con delimiter quoted ('NOTE_EOF' en vez de EOF).
-EXPECTED_QUOTED_DELIM_SANITIZED="cat "
-assert_guard_sanitize_bounded "guard_sanitize: heredoc con delimiter quoted se sanea igual que antes" \
+# (b.3) Heredoc con delimiter quoted ('NOTE_EOF' en vez de EOF). La
+# redirección "> notes.txt" de la línea de apertura es parte del comando real
+# y se conserva (el cuerpo y el terminador se quitan).
+EXPECTED_QUOTED_DELIM_SANITIZED="cat  > notes.txt"
+assert_guard_sanitize_bounded "guard_sanitize: heredoc con delimiter quoted conserva la redirección de la línea de apertura" \
   "$(printf "cat <<'NOTE_EOF' > notes.txt\ngit commit -m reminder\nNOTE_EOF\n")" \
   "$EXPECTED_QUOTED_DELIM_SANITIZED"
 
@@ -6518,6 +6550,183 @@ assert_guard_sanitize_bounded "guard_sanitize [security]: comando real entre dos
 # de verdad importa — el hook tiene que bloquear.
 assert_bam_blocked "block-admin-merge [security]: gh pr merge --admin entre dos heredocs consecutivos se bloquea (regression del fail-open greedy)" \
   "$TWO_HEREDOCS_ADMIN_PAYLOAD"
+
+# (b.5) Resto de la línea de apertura del heredoc: en bash, lo que sigue al
+# delimitador ("<<EOF && cmd", "<<EOF; cmd", "<<EOF | cmd") son comandos
+# reales; solo el cuerpo y el terminador son texto literal. Antes el saneo
+# se comía la línea de apertura entera y un push real tras el operador
+# desaparecía (pre-push-guard salía con 0). Se conserva el resto de la
+# línea; se quitan "<<DELIM", el cuerpo y el terminador.
+HD_PUSH='git push origin HEAD:main'
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-tail]: '<<EOF && cmd' conserva el comando de la línea de apertura" \
+  "$(printf 'cat > /tmp/f <<EOF && %s\ntexto\nEOF\n' "$HD_PUSH")" \
+  "cat > /tmp/f  && $HD_PUSH"
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-tail]: '<<EOF; cmd' conserva el comando de la línea de apertura" \
+  "$(printf 'cat <<EOF; %s\ntexto\nEOF\n' "$HD_PUSH")" \
+  "cat ; $HD_PUSH"
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-tail]: '<<EOF | cmd' conserva el comando de la línea de apertura" \
+  "$(printf 'cat <<EOF | %s\ntexto\nEOF\n' "$HD_PUSH")" \
+  "cat  | $HD_PUSH"
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-tail]: delimitador entre comillas simples conserva el resto de la línea" \
+  "$(printf "cat <<'EOF' && %s\ntexto\nEOF\n" "$HD_PUSH")" \
+  "cat  && $HD_PUSH"
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-tail]: '<<-EOF' con terminador tabulado conserva el resto de la línea" \
+  "$(printf 'cat <<-EOF && %s\n\ttexto\n\tEOF\n' "$HD_PUSH")" \
+  "cat  && $HD_PUSH"
+# Guardas: el cuerpo no se inspecciona y lo que sigue al terminador sí.
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-tail]: el cuerpo con un push como texto se sigue quitando" \
+  "$(printf 'cat > /tmp/f <<EOF && echo hecho\n%s\nEOF\n' "$HD_PUSH")" \
+  "cat > /tmp/f  && echo hecho"
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-tail]: un comando tras el terminador queda visible" \
+  "$(printf 'cat <<EOF\ntexto\nEOF\n%s\n' "$HD_PUSH")" \
+  "cat 
+$HD_PUSH"
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-tail]: dos heredocs en líneas distintas, cada uno con su resto" \
+  "$(printf 'cat <<A && echo uno\na\nA\ncat <<B && echo dos\nb\nB\n')" \
+  "cat  && echo uno
+cat  && echo dos"
+
+# Comentario final de la línea de apertura: se quita solo si lo anterior al
+# "#" no tiene comillas ni backtick. Con la cola entera, el apóstrofe del
+# comentario ("don't") se emparejaba con una comilla posterior y el span
+# intermedio, con el push dentro, pasaba a ser el placeholder (fail-open
+# frente a dev). Si hay comillas antes del "#" no se sabe si está entre
+# comillas, así que la cola queda entera.
+HD_C_SQ=$(printf "cat <<EOF # don't touch\nbody\nEOF\n%s\necho 'ok'\n" "$HD_PUSH")
+HD_C_DQ=$(printf 'cat <<EOF # say "hi\nbody\nEOF\n%s\necho "ok"\n' "$HD_PUSH")
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-comment]: comentario con apóstrofe en la apertura no esconde el push posterior" \
+  "$HD_C_SQ" \
+  "$(printf 'cat  \n%s\necho  \n' "$HD_PUSH")"
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-comment]: comentario con comilla doble impar en la apertura no esconde el push posterior" \
+  "$HD_C_DQ" \
+  "$(printf 'cat  \n%s\necho  \n' "$HD_PUSH")"
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-comment]: '<<EOF # nota' sin más sanea sin el comentario" \
+  "$(printf 'cat <<EOF # nota\nbody\nEOF\n')" \
+  "cat  "
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-comment]: un '#' pegado a una palabra no es comentario (>out#1.txt)" \
+  "$(printf 'cat <<EOF >out#1.txt\nbody\nEOF\n')" \
+  "cat  >out#1.txt"
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-comment]: '#' entre comillas dobles no se corta (guarda anti fail-open)" \
+  "$(printf 'cat <<EOF && echo "a # b" && %s\nbody\nEOF\n' "$HD_PUSH")" \
+  "cat  && echo   && $HD_PUSH"
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-comment]: el push antes del comentario se conserva" \
+  "$(printf 'cat <<EOF && %s # nota\nbody\nEOF\n' "$HD_PUSH")" \
+  "cat  && $HD_PUSH "
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-comment]: '#' pegado al delimitador (<<EOF#; cmd) no es comentario" \
+  "$(printf 'cat <<EOF#; %s\nbody\nEOF\n' "$HD_PUSH")" \
+  "cat #; $HD_PUSH"
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-comment]: '#' dentro de una expansión (\${x/ #/}) no se corta (guarda anti fail-open)" \
+  "$(printf 'cat <<EOF ${x/ #/} && %s\nbody\nEOF\n' "$HD_PUSH")" \
+  "$(printf 'cat  ${x/ #/} && %s' "$HD_PUSH")"
+HD_C_ARITH=$(printf 'cat <<EOF && (( a = 1 #x )) || %s\nbody\nEOF\n' "$HD_PUSH")
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-comment]: ' #' dentro de (( )) no es comentario y no se corta (guarda anti fail-open)" \
+  "$HD_C_ARITH" \
+  "$(printf 'cat  && (( a = 1 #x )) || %s' "$HD_PUSH")"
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-comment]: espacio escapado antes del '#' (a\\ #b && cmd) no es comentario" \
+  "$(printf 'cat <<EOF a\\ #b && %s\nbody\nEOF\n' "$HD_PUSH")" \
+  "$(printf 'cat  a\\ #b && %s' "$HD_PUSH")"
+
+# (b.6) "<<<" (here-string) y "<<" aritmético NO abren un heredoc. Reproducido
+# antes del fix: "cat <<<EOF" y "echo $((1<<EOF))" seguidos de una línea
+# "git push origin HEAD:main" y otra "EOF" borraban el push del texto saneado.
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-tail]: here-string '<<<EOF' no abre heredoc" \
+  "$(printf 'cat <<<EOF\n%s\nEOF\n' "$HD_PUSH")" \
+  "$(printf 'cat <<<EOF\n%s\nEOF\n' "$HD_PUSH")"
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-tail]: here-string '<<< EOF' (con espacio) no abre heredoc" \
+  "$(printf 'cat <<< EOF\n%s\nEOF\n' "$HD_PUSH")" \
+  "$(printf 'cat <<< EOF\n%s\nEOF\n' "$HD_PUSH")"
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-tail]: '<<' aritmético en \$((1<<EOF)) no abre heredoc" \
+  "$(printf 'echo $((1<<EOF))\n%s\nEOF\n' "$HD_PUSH")" \
+  "$(printf 'echo $((1<<EOF))\n%s\nEOF\n' "$HD_PUSH")"
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-tail]: '<<' aritmético en ((x<<EOF)) no abre heredoc" \
+  "$(printf '(( x = a<<EOF ))\n%s\nEOF\n' "$HD_PUSH")" \
+  "$(printf '(( x = a<<EOF ))\n%s\nEOF\n' "$HD_PUSH")"
+assert_guard_sanitize_bounded "guard_sanitize [heredoc-tail]: heredoc real tras una aritmética ya cerrada sigue siendo heredoc" \
+  "$(printf 'echo $((1+2)) && cat <<EOF\ntexto\nEOF\n')" \
+  "echo \$((1+2)) && cat "
+
+# (b.7) Límites documentados ("Fuera de alcance" en hooks/lib/guard-matching.sh):
+# fijan el comportamiento ACTUAL para que un cambio futuro lo note. No son un
+# contrato deseable: ver el header de la lib antes de "arreglarlos".
+assert_guard_sanitize_bounded "guard_sanitize [límite documentado]: dos heredocs en la misma línea, el cuerpo del segundo queda visible" \
+  "$(printf 'cat <<A && cat <<B\na\nA\nb %s\nB\n' "$HD_PUSH")" \
+  "$(printf 'cat  && cat <<B\nb %s\nB' "$HD_PUSH")"
+assert_guard_sanitize_bounded "guard_sanitize [límite documentado]: '\$(( (1)<<EOF ))' se trata como heredoc y borra hasta la línea EOF" \
+  "$(printf 'echo $(( (1)<<EOF ))\n%s\nEOF\n' "$HD_PUSH")" \
+  'echo $(( (1) ))'
+HD_DRAG=$(printf 'echo $((1<<EOF))\ncat <<EOF\ntexto\nEOF\n%s\n' "$HD_PUSH")
+assert_guard_sanitize_bounded "guard_sanitize [límite documentado]: un '<<' aritmético descartado arrastra al heredoc real posterior con el mismo delimitador (cuerpo visible)" \
+  "$HD_DRAG" "$HD_DRAG"
+assert_guard_sanitize_bounded "guard_sanitize [límite documentado]: comentario con comilla impar fuera de un heredoc esconde lo que queda en medio" \
+  "$(printf "true # it's\n%s\necho 'x'\n" "$HD_PUSH")" \
+  "true # it x'"
+assert_guard_sanitize_bounded "guard_sanitize [límite documentado]: '<<EOF' dentro de un string abre un heredoc fantasma y borra hasta la línea EOF" \
+  "$(printf 'echo "<<EOF"\n%s\nEOF\n' "$HD_PUSH")" \
+  'echo "'
+assert_guard_sanitize_bounded "guard_sanitize [límite documentado]: '<<EOF' dentro de [[ ]] abre un heredoc fantasma y borra hasta la línea EOF" \
+  "$(printf '[[ a == <<EOF ]]\n%s\nEOF\n' "$HD_PUSH")" \
+  '[[ a ==  ]]'
+assert_guard_sanitize_bounded "guard_sanitize [límite documentado]: '<<EOF' dentro de un comentario abre un heredoc fantasma y borra hasta la línea EOF" \
+  "$(printf 'echo ok # <<EOF\n%s\nEOF\n' "$HD_PUSH")" \
+  'echo ok # '
+HD_CONT=$(printf 'cat <<EOF # c \\\nEOF\n%s\nEOF\n' "$HD_PUSH")
+assert_guard_sanitize_bounded "guard_sanitize [límite documentado]: comentario de apertura terminado en '\\' desalinea el cierre y el push queda dentro del cuerpo" \
+  "$HD_CONT" "cat  "
+assert_guard_sanitize_bounded "guard_sanitize [límite documentado]: un '((' entre comillas hace que un heredoc real deje su cuerpo visible (falso positivo)" \
+  "$(printf 'echo "((" && cat <<EOF\n%s\nEOF\n' "$HD_PUSH")" \
+  "$(printf 'echo   && cat <<EOF\n%s\nEOF' "$HD_PUSH")"
+
+# De punta a punta con los hooks reales (cwd cualquiera: el bloqueo por
+# destino main ocurre antes de cualquier suite).
+HD_E2E_AND=$(printf 'cat > /tmp/f <<EOF && git push origin HEAD:main\ntexto\nEOF\n')
+HD_E2E_SEMI=$(printf 'cat > /tmp/f <<EOF; git push origin HEAD:main\ntexto\nEOF\n')
+HD_E2E_PIPE=$(printf 'cat <<EOF | git push origin HEAD:main\ntexto\nEOF\n')
+HD_E2E_QUOTED=$(printf "cat > /tmp/f <<'EOF' && git push origin HEAD:main\ntexto\nEOF\n")
+HD_E2E_DASH=$(printf 'cat > /tmp/f <<-EOF && git push origin HEAD:main\n\ttexto\n\tEOF\n')
+HD_E2E_HERESTR=$(printf 'cat <<<EOF\ngit push origin HEAD:main\nEOF\n')
+HD_E2E_ARITH=$(printf 'echo $((1<<EOF))\ngit push origin HEAD:main\nEOF\n')
+HD_E2E_AFTER=$(printf 'cat > /tmp/f <<EOF\ntexto\nEOF\ngit push origin HEAD:main\n')
+HD_E2E_BODY=$(printf 'cat > /tmp/f <<EOF\ngit push origin HEAD:main\nEOF\n')
+HD_E2E_BODY_AND=$(printf 'cat > /tmp/f <<EOF && echo hecho\ngit push origin HEAD:main\nEOF\n')
+assert_blocked_cmd "pre-push-guard [heredoc-tail]: '<<EOF && git push origin HEAD:main' bloquea" \
+  "pre-push-guard.sh" "$HD_E2E_AND" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [heredoc-tail]: '<<EOF; git push origin HEAD:main' bloquea" \
+  "pre-push-guard.sh" "$HD_E2E_SEMI" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [heredoc-tail]: '<<EOF | git push origin HEAD:main' bloquea" \
+  "pre-push-guard.sh" "$HD_E2E_PIPE" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [heredoc-tail]: delimitador comillado '<<'EOF' && git push origin HEAD:main' bloquea" \
+  "pre-push-guard.sh" "$HD_E2E_QUOTED" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [heredoc-tail]: '<<-EOF && git push origin HEAD:main' bloquea" \
+  "pre-push-guard.sh" "$HD_E2E_DASH" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [heredoc-tail]: push real tras el terminador bloquea" \
+  "pre-push-guard.sh" "$HD_E2E_AFTER" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [heredoc-tail]: push real tras una here-string '<<<EOF' no se borra" \
+  "pre-push-guard.sh" "$HD_E2E_HERESTR" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [heredoc-tail]: push real tras \$((1<<EOF)) no se borra" \
+  "pre-push-guard.sh" "$HD_E2E_ARITH" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [heredoc-comment]: comentario con apóstrofe en la apertura y comilla posterior no esconde el push" \
+  "pre-push-guard.sh" "$HD_C_SQ" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [heredoc-comment]: comentario con comilla doble impar en la apertura no esconde el push" \
+  "pre-push-guard.sh" "$HD_C_DQ" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [heredoc-comment]: ' #' dentro de (( )) en la apertura no esconde el push de la rama ||" \
+  "pre-push-guard.sh" "$HD_C_ARITH" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [heredoc-comment]: '<<EOF && echo \"a # b\" && git push origin HEAD:main' bloquea" \
+  "pre-push-guard.sh" "$(printf 'cat <<EOF && echo "a # b" && %s\nbody\nEOF\n' "$HD_PUSH")" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [heredoc-comment]: '<<EOF && git push origin HEAD:main # nota' bloquea" \
+  "pre-push-guard.sh" "$(printf 'cat <<EOF && %s # nota\nbody\nEOF\n' "$HD_PUSH")" "$PATH" "$PWD"
+assert_allowed_cmd "pre-push-guard [heredoc-tail]: el push como texto del cuerpo no bloquea (control)" \
+  "pre-push-guard.sh" "$HD_E2E_BODY" "$PATH" "$PWD"
+assert_allowed_cmd "pre-push-guard [heredoc-tail]: el push como texto del cuerpo con '&& echo' en la apertura no bloquea (control)" \
+  "pre-push-guard.sh" "$HD_E2E_BODY_AND" "$PATH" "$PWD"
+HD_E2E_FORCE_AND=$(printf 'cat > /tmp/f <<EOF && git push --force origin feature/x\ntexto\nEOF\n')
+HD_E2E_FORCE_PIPE=$(printf 'cat <<EOF | git push --force origin feature/x\ntexto\nEOF\n')
+HD_E2E_FORCE_BODY=$(printf 'cat > /tmp/f <<EOF\ngit push --force origin feature/x\nEOF\n')
+assert_blocked_cmd "block-force-push [heredoc-tail]: '<<EOF && git push --force' bloquea" \
+  "block-force-push.sh" "$HD_E2E_FORCE_AND" "$PATH" "$PWD"
+assert_blocked_cmd "block-force-push [heredoc-tail]: '<<EOF | git push --force' bloquea" \
+  "block-force-push.sh" "$HD_E2E_FORCE_PIPE" "$PATH" "$PWD"
+assert_allowed_cmd "block-force-push [heredoc-tail]: el force push como texto del cuerpo no bloquea (control)" \
+  "block-force-push.sh" "$HD_E2E_FORCE_BODY" "$PATH" "$PWD"
 
 # (c) Watchdog interno: si perl encuentra un patológico futuro no
 # anticipado, "BEGIN { alarm 5 }" lo mata en vez de dejarlo colgado. Un
@@ -6911,6 +7120,82 @@ else
   FAIL=$((FAIL + 1))
 fi
 rm -f "$GUARD_SESSION_DIR_MISSING_OUT"
+
+# --- guard_resolve_session_dir <payload>: resuelve el árbol de la sesión desde
+# el JSON y deja SESSION_DIR o el motivo exacto en GUARD_SESSION_DIR_REASON ---
+
+# Directorio sin permiso de entrada: "-d" pasa y "cd" falla. Se salta como
+# root (root entra igual). Lo limpia el final del archivo (GS_NOPERM_PARENT).
+GS_NOPERM_PARENT=$(mktemp -d)
+GS_NOPERM_DIR="$GS_NOPERM_PARENT/secreto-cerrado"
+# El trap EXIT restaura el permiso si la suite aborta (set -e) o se interrumpe:
+# un directorio en modo 000 no se puede borrar con rm -rf.
+gs_cleanup_noperm() {
+  chmod 755 "$GS_NOPERM_DIR" 2> /dev/null || true
+  rm -rf "$GS_NOPERM_PARENT"
+}
+trap gs_cleanup_noperm EXIT
+mkdir "$GS_NOPERM_DIR" && chmod 000 "$GS_NOPERM_DIR"
+GS_CAN_LOCK=true
+if [ "$(id -u)" -eq 0 ] || (cd "$GS_NOPERM_DIR" 2> /dev/null); then
+  GS_CAN_LOCK=false
+  echo -e "SKIP: los casos con .cwd sin permiso de entrada no corren (root o el SO deja entrar a un directorio chmod 000)"
+fi
+
+# gs_resolve <payload>: corre el helper en un bash limpio y deja en
+# GS_OUT "<exit>|<SESSION_DIR>|<REASON>" y en GS_ERR el stderr.
+gs_resolve() {
+  GS_ERR=$(mktemp)
+  GS_OUT=$(cd "$SCRIPT_DIR" && bash -c '
+    source "'"$HOOKS_DIR"'/lib/guard-matching.sh"
+    guard_resolve_session_dir "$1"
+    rc=$?
+    printf "%s|%s|%s" "$rc" "$SESSION_DIR" "$GUARD_SESSION_DIR_REASON"
+  ' _ "$1" 2> "$GS_ERR")
+}
+gs_report() { # <nombre> <ok 0/1> <detalle>
+  TOTAL=$((TOTAL + 1))
+  if [ "$2" -eq 0 ]; then
+    echo -e "${GREEN}PASS${NC}: $1"
+    PASS=$((PASS + 1))
+  else
+    echo -e "${RED}FAIL${NC}: $1 ($3)"
+    FAIL=$((FAIL + 1))
+  fi
+}
+GS_NOTDIR_REASON="el .cwd del payload no es un directorio"
+GS_NOENTER_REASON="no se pudo entrar al .cwd del payload"
+
+GS_PROC_DIR=$(cd "$SCRIPT_DIR" && pwd -P)
+for GS_PAYLOAD in '{}' '{"cwd":""}' '{"cwd":null}'; do
+  gs_resolve "$GS_PAYLOAD"
+  gs_ok=1; [ "$GS_OUT" = "0|$GS_PROC_DIR|" ] && gs_ok=0
+  gs_report "guard_resolve_session_dir: .cwd ausente/vacío/null ($GS_PAYLOAD) → directorio del proceso, sin motivo" "$gs_ok" "got: $GS_OUT"
+  rm -f "$GS_ERR"
+done
+
+# REPO_ROOT es lógico (pwd): bajo un symlink difiere de la ruta física que devuelve el helper.
+GS_REPO_PHYS=$(cd "$REPO_ROOT" && pwd -P)
+gs_resolve "$(jq -n --arg c "$REPO_ROOT" '{cwd:$c}')"
+gs_ok=1; [ "$GS_OUT" = "0|$GS_REPO_PHYS|" ] && gs_ok=0
+gs_report "guard_resolve_session_dir: .cwd directorio válido → su ruta física, sin motivo" "$gs_ok" "got: $GS_OUT"
+rm -f "$GS_ERR"
+
+gs_resolve '{"cwd":"/no/existe/secreto"}'
+gs_ok=1; [ "$GS_OUT" = "1||$GS_NOTDIR_REASON" ] && gs_ok=0
+gs_report "guard_resolve_session_dir: .cwd que no es directorio → falla con motivo 'no es un directorio' y SESSION_DIR vacío" "$gs_ok" "got: $GS_OUT"
+gs_leak=1; ! grep -qF "secreto" "$GS_ERR" && ! printf '%s' "$GS_OUT" | grep -qF "secreto" && gs_leak=0
+gs_report "guard_resolve_session_dir: el valor de .cwd no aparece en el motivo ni en stderr (no es directorio)" "$gs_leak" "out: $GS_OUT, stderr: $(cat "$GS_ERR")"
+rm -f "$GS_ERR"
+
+if [ "$GS_CAN_LOCK" = true ]; then
+  gs_resolve "$(jq -n --arg c "$GS_NOPERM_DIR" '{cwd:$c}')"
+  gs_ok=1; [ "$GS_OUT" = "1||$GS_NOENTER_REASON" ] && gs_ok=0
+  gs_report "guard_resolve_session_dir: .cwd directorio sin permiso de entrada → falla con motivo distinto 'no se pudo entrar'" "$gs_ok" "got: $GS_OUT"
+  gs_leak=1; ! grep -qF "secreto-cerrado" "$GS_ERR" && ! printf '%s' "$GS_OUT" | grep -qF "secreto-cerrado" && gs_leak=0
+  gs_report "guard_resolve_session_dir: el valor de .cwd no aparece en el motivo ni en stderr (sin permiso)" "$gs_leak" "out: $GS_OUT, stderr: $(cat "$GS_ERR")"
+  rm -f "$GS_ERR"
+fi
 
 echo ""
 
@@ -7311,7 +7596,8 @@ pc_report() {
 }
 
 PC_MSG_NOTDIR="pre-compact-snapshot: sin snapshot: no se pudo resolver el árbol de la sesión (el .cwd del payload no es un directorio)"
-PC_MSG_NOLIB="pre-compact-snapshot: sin snapshot: no se pudo resolver el árbol de la sesión (hooks/lib/guard-matching.sh falta o no define guard_session_dir)"
+PC_MSG_NOENTER="pre-compact-snapshot: sin snapshot: no se pudo resolver el árbol de la sesión (no se pudo entrar al .cwd del payload)"
+PC_MSG_NOLIB="pre-compact-snapshot: sin snapshot: no se pudo resolver el árbol de la sesión (hooks/lib/guard-matching.sh falta o no define guard_resolve_session_dir)"
 
 # PC-1: proceso en repo A, .cwd = repo B → snapshot de B, nada de A.
 sandbox_create
@@ -7383,6 +7669,30 @@ for PC_EMPTY in '""' 'null'; do
     pc_report "PreCompact árbol de la sesión: .cwd $PC_EMPTY equivale a ausente → snapshot del árbol del proceso" fail "rc=$PC_RC dir=$DIR out=$PC_OUT"
   fi
 done
+
+# PC-4b: .cwd directorio sin permiso de entrada → sin snapshot + motivo exacto "no se pudo entrar".
+if [ "$GS_CAN_LOCK" = true ]; then
+  rm -rf "$SANDBOX_HOME/.claude"
+  pc_run "$(jq -n --arg c "$GS_NOPERM_DIR" '{trigger:"auto", cwd:$c}')" "$SANDBOX_HOME" "$SANDBOX_REPO"
+  if [ "$PC_RC" -eq 0 ] && [ ! -e "$SANDBOX_HOME/.claude" ] && [ "$PC_OUT" = "$PC_MSG_NOENTER" ]; then
+    pc_report "PreCompact árbol de la sesión: .cwd sin permiso de entrada → sin snapshot, motivo 'no se pudo entrar' exacto en stderr" ok
+  else
+    pc_report "PreCompact árbol de la sesión: .cwd sin permiso de entrada → sin snapshot, motivo 'no se pudo entrar' exacto en stderr" fail "rc=$PC_RC out=$PC_OUT"
+  fi
+fi
+
+# PC-6b: lib anterior al helper (solo guard_session_dir) → sin snapshot + mensaje de degradación visible.
+PC_OLD_HOOKS=$(mktemp -d)
+cp -R "$HOOKS_DIR/." "$PC_OLD_HOOKS/"
+printf 'guard_session_dir() { pwd -P; }\n' > "$PC_OLD_HOOKS/lib/guard-matching.sh"
+rm -rf "$SANDBOX_HOME/.claude"
+pc_run '{"trigger":"auto"}' "$SANDBOX_HOME" "$SANDBOX_REPO" "$PC_OLD_HOOKS"
+if [ "$PC_RC" -eq 0 ] && [ ! -e "$SANDBOX_HOME/.claude" ] && [ "$PC_OUT" = "$PC_MSG_NOLIB" ]; then
+  pc_report "PreCompact con lib sin guard_resolve_session_dir → sin snapshot, mensaje exacto en stderr, exit 0" ok
+else
+  pc_report "PreCompact con lib sin guard_resolve_session_dir → sin snapshot, mensaje exacto en stderr, exit 0" fail "rc=$PC_RC out=$PC_OUT"
+fi
+rm -rf "$PC_OLD_HOOKS"
 
 # PC-6: lib/guard-matching.sh ausente → sin snapshot + mensaje exacto.
 PC_NOLIB_HOOKS=$(mktemp -d)
@@ -7637,7 +7947,8 @@ ss_report() {
 }
 
 SS_MSG_NOTDIR="subagent-stop-log: repo y branch en null: no se pudo resolver el árbol de la sesión (el .cwd del payload no es un directorio)"
-SS_MSG_NOLIB="subagent-stop-log: repo y branch en null: no se pudo resolver el árbol de la sesión (hooks/lib/guard-matching.sh falta o no define guard_session_dir)"
+SS_MSG_NOENTER="subagent-stop-log: repo y branch en null: no se pudo resolver el árbol de la sesión (no se pudo entrar al .cwd del payload)"
+SS_MSG_NOLIB="subagent-stop-log: repo y branch en null: no se pudo resolver el árbol de la sesión (hooks/lib/guard-matching.sh falta o no define guard_resolve_session_dir)"
 
 # ss_line_is: la última línea del log tiene agent/session intactos y el
 # repo/branch esperados ("null" = JSON null).
@@ -7698,6 +8009,30 @@ for SS_EMPTY in '""' 'null'; do
     ss_report "SubagentStop árbol de la sesión: .cwd $SS_EMPTY equivale a ausente → repo/branch del proceso" fail "rc=$SS_RC out=$SS_OUT"
   fi
 done
+
+# SS-3b: .cwd directorio sin permiso de entrada → null/null + motivo exacto "no se pudo entrar".
+if [ "$GS_CAN_LOCK" = true ]; then
+  rm -rf "$SANDBOX_HOME/.claude"
+  ss_run "$(jq -c --arg c "$GS_NOPERM_DIR" '{agent_type:"backend-dev", session_id:"sess-ss", cwd:$c}' <<< '{}')" "$SANDBOX_HOME" "$SANDBOX_REPO"
+  if [ "$SS_RC" -eq 0 ] && [ "$SS_OUT" = "$SS_MSG_NOENTER" ] && ss_line_is "$SANDBOX_HOME" null null; then
+    ss_report "SubagentStop árbol de la sesión: .cwd sin permiso de entrada → repo/branch null, motivo 'no se pudo entrar' exacto en stderr" ok
+  else
+    ss_report "SubagentStop árbol de la sesión: .cwd sin permiso de entrada → repo/branch null, motivo 'no se pudo entrar' exacto en stderr" fail "rc=$SS_RC out=$SS_OUT"
+  fi
+fi
+
+# SS-5b: lib anterior al helper (solo guard_session_dir) → null/null + mensaje de degradación visible.
+SS_OLD_HOOKS=$(mktemp -d)
+cp -R "$HOOKS_DIR/." "$SS_OLD_HOOKS/"
+printf 'guard_session_dir() { pwd -P; }\n' > "$SS_OLD_HOOKS/lib/guard-matching.sh"
+rm -rf "$SANDBOX_HOME/.claude"
+ss_run "$SS_PAYLOAD_BASE" "$SANDBOX_HOME" "$SANDBOX_REPO" "$SS_OLD_HOOKS"
+if [ "$SS_RC" -eq 0 ] && [ "$SS_OUT" = "$SS_MSG_NOLIB" ] && ss_line_is "$SANDBOX_HOME" null null; then
+  ss_report "SubagentStop con lib sin guard_resolve_session_dir → línea con repo/branch null, mensaje exacto en stderr, exit 0" ok
+else
+  ss_report "SubagentStop con lib sin guard_resolve_session_dir → línea con repo/branch null, mensaje exacto en stderr, exit 0" fail "rc=$SS_RC out=$SS_OUT"
+fi
+rm -rf "$SS_OLD_HOOKS"
 
 # SS-5: lib/guard-matching.sh ausente → línea con null/null + mensaje exacto.
 SS_NOLIB_HOOKS=$(mktemp -d)
@@ -8603,6 +8938,45 @@ assert_postpr_caso_b "post-pr-create árbol de la sesión: .cwd presente pero in
   "No se pudo resolver el árbol de la sesión (el .cwd del payload no es un directorio) — se trata como PR fuera del flujo."
 sandbox_cleanup
 
+# Caso: ".cwd" es un directorio SIN permiso de entrada ("-d" pasa, "cd" falla)
+# → CASO B con el diagnóstico exacto "no se pudo entrar", no "no es un
+# directorio" (inexacto aquí).
+if [ "$GS_CAN_LOCK" = true ]; then
+  sandbox_create
+  (cd "$SANDBOX_REPO" && git checkout -q -b feature/checkpoint-flow) > /dev/null 2>&1
+  postpr_seed_state "done" "feature/checkpoint-flow" "checkpoint-flow" "$(cd "$SANDBOX_REPO" && git rev-parse HEAD)"
+  assert_postpr_caso_b "post-pr-create árbol de la sesión: .cwd sin permiso de entrada → CASO B con diagnóstico 'no se pudo entrar'" \
+    "$(postpr_input "gh pr create --base dev --title 'feat: checkpoint'" "$POSTPR_URL" "$GS_NOPERM_DIR")" \
+    "No se pudo resolver el árbol de la sesión (no se pudo entrar al .cwd del payload) — se trata como PR fuera del flujo."
+  sandbox_cleanup
+fi
+
+# Caso: lib que define guard_session_dir pero no guard_resolve_session_dir
+# (anterior al helper) → CASO B con diagnóstico de lib desactualizada.
+POSTPR_OLD_HOOKS_DIR=$(mktemp -d)
+cp -R "$HOOKS_DIR/." "$POSTPR_OLD_HOOKS_DIR/"
+sed '/^guard_resolve_session_dir()/,/^}/d' "$HOOKS_DIR/lib/guard-matching.sh" > "$POSTPR_OLD_HOOKS_DIR/lib/guard-matching.sh"
+sandbox_create
+(cd "$SANDBOX_REPO" && git checkout -q -b feature/checkpoint-flow) > /dev/null 2>&1
+postpr_seed_state "done" "feature/checkpoint-flow" "checkpoint-flow" "$(cd "$SANDBOX_REPO" && git rev-parse HEAD)"
+POSTPR_EXIT_OLD=0
+POSTPR_OUTPUT_OLD=$(cd "$SANDBOX_REPO" && printf '%s' "$(postpr_input "gh pr create --base dev --title 'feat: checkpoint'" "$POSTPR_URL")" \
+  | bash "$POSTPR_OLD_HOOKS_DIR/post-pr-create.sh" 2>&1) || POSTPR_EXIT_OLD=$?
+sandbox_cleanup
+rm -rf "$POSTPR_OLD_HOOKS_DIR"
+TOTAL=$((TOTAL + 1))
+if [ "$POSTPR_EXIT_OLD" -eq 0 ] \
+  && echo "$POSTPR_OUTPUT_OLD" | grep -qF "No se pudo resolver el árbol de la sesión (hooks/lib/guard-matching.sh no define guard_resolve_session_dir: lib desactualizada) — se trata como PR fuera del flujo." \
+  && echo "$POSTPR_OUTPUT_OLD" | grep -qF "ACCIÓN REQUERIDA: Revisa este PR: $POSTPR_URL" \
+  && echo "$POSTPR_OUTPUT_OLD" | grep -qF "AUTOFIX:" \
+  && ! echo "$POSTPR_OUTPUT_OLD" | grep -qF "Review dual pre-push verificado"; then
+  echo -e "${GREEN}PASS${NC}: post-pr-create modo degradado: lib con guard_session_dir pero sin guard_resolve_session_dir → CASO B con diagnóstico de lib desactualizada"
+  PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: post-pr-create modo degradado: lib con guard_session_dir pero sin guard_resolve_session_dir → CASO B con diagnóstico de lib desactualizada (exit: $POSTPR_EXIT_OLD, output: $POSTPR_OUTPUT_OLD)"
+  FAIL=$((FAIL + 1))
+fi
+
 # Caso: ".cwd" es un directorio válido que NO es un repo git (mktemp -d) con
 # el proceso en un repo con CASO A válido → CASO B: el "-d" pasa, pero
 # "git -C" no resuelve toplevel ahí; nada cae al árbol del proceso y el
@@ -8700,7 +9074,7 @@ sandbox_cleanup
 rm -rf "$POSTPR_STALE_HOOKS_DIR"
 TOTAL=$((TOTAL + 1))
 if [ "$POSTPR_EXIT_STALE" -eq 0 ] \
-  && echo "$POSTPR_OUTPUT_STALE" | grep -qF "No se pudo resolver el árbol de la sesión (hooks/lib/guard-matching.sh no define guard_session_dir: lib desactualizada) — se trata como PR fuera del flujo." \
+  && echo "$POSTPR_OUTPUT_STALE" | grep -qF "No se pudo resolver el árbol de la sesión (hooks/lib/guard-matching.sh no define guard_resolve_session_dir: lib desactualizada) — se trata como PR fuera del flujo." \
   && echo "$POSTPR_OUTPUT_STALE" | grep -qF "ACCIÓN REQUERIDA: Revisa este PR: $POSTPR_URL" \
   && ! echo "$POSTPR_OUTPUT_STALE" | grep -qF "falta hooks/lib/guard-matching.sh" \
   && ! echo "$POSTPR_OUTPUT_STALE" | grep -qF "Review dual pre-push verificado" \
@@ -9180,6 +9554,200 @@ dr_ok=1; echo "$DR_OUT" | grep -qF "Todos los servicios tienen hot reload" && ! 
 dr_report "docker-refresh: package.json de un repo ajeno (GIT_DIR) no dispara --build" "$dr_ok" "salida: $DR_OUT"
 rm -rf "$DR_OUTER"
 
+# Rango de archivos cambiados (#134): lo recién pusheado, no solo el último commit.
+# Los git del fixture no heredan la config del usuario (commit.gpgsign, push.default,
+# core.hooksPath...) y un setup que falla se reporta como FAIL de setup, no como
+# "no pide --build". dr_tgit es del test; no confundir con dr_git del hook.
+DR_SETUP_ERR=""
+dr_tgit() { # <dir> <args de git...>
+  local d="$1" out; shift
+  if ! out=$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$d" -c user.email=t@t -c user.name=t -c commit.gpgsign=false "$@" 2>&1); then
+    DR_SETUP_ERR="${DR_SETUP_ERR:-git $* falló: $out}"
+  fi
+  return 0
+}
+# dr_range_repo <dir> <con remoto 0/1>: repo con commit base (compose.yml) en main
+# y branch feature/x; con remoto, origin es un bare local y main ya está publicado.
+dr_range_repo() {
+  local d="$1"
+  dr_tgit "$(dirname "$d")" init -q -b main "$d"
+  : > "$d/compose.yml"; dr_tgit "$d" add compose.yml
+  dr_tgit "$d" commit -q -m base
+  if [ "$2" = 1 ]; then
+    dr_tgit "$d" init -q --bare -b main "$d.git"
+    dr_tgit "$d" remote add origin "$d.git"
+    dr_tgit "$d" push -q origin main
+  fi
+  dr_tgit "$d" checkout -q -b feature/x
+}
+dr_commit_file() { # <repo> <archivo|"-" para commit vacío> [contenido]
+  if [ "$2" = "-" ]; then dr_tgit "$1" commit -q --allow-empty -m "c-$RANDOM"
+  else mkdir -p "$(dirname "$1/$2")"; printf '%s\n' "${3:-x}" > "$1/$2"; dr_tgit "$1" add "$2"; dr_tgit "$1" commit -q -m "c-$2"; fi
+}
+dr_range_case() { # <nombre> <repo> <build|nobuild> [payload; por defecto el de git push]
+  if [ -n "$DR_SETUP_ERR" ]; then
+    dr_report "$1" 1 "setup falló: $DR_SETUP_ERR"; DR_SETUP_ERR=""; return 0
+  fi
+  DR_OUT=$(dr_run "$2" "${4:-$DR_PUSH_JSON}")
+  dr_ok=1
+  if [ "$3" = build ]; then
+    echo "$DR_OUT" | grep -qF "docker compose up -d --build web" && dr_ok=0
+  else
+    echo "$DR_OUT" | grep -qF "Todos los servicios tienen hot reload" && ! echo "$DR_OUT" | grep -qF -e "--build" && dr_ok=0
+  fi
+  dr_report "$1" "$dr_ok" "salida: $DR_OUT"
+}
+DR_RANGE=$(mktemp -d); DR_RANGE=$(cd "$DR_RANGE" && pwd -P)
+
+# (a) push de 3 commits con package.json en el primero, a un upstream existente.
+dr_range_repo "$DR_RANGE/a" 1; dr_fixture_bind "$DR_RANGE/a"
+dr_tgit "$DR_RANGE/a" push -q -u origin feature/x
+dr_commit_file "$DR_RANGE/a" package.json; dr_commit_file "$DR_RANGE/a" -; dr_commit_file "$DR_RANGE/a" notes.txt
+dr_tgit "$DR_RANGE/a" push -q origin feature/x
+dr_range_case "docker-refresh: push de 3 commits con package.json en el primero pide --build" "$DR_RANGE/a" build
+
+# (b) un push posterior sin dependencias no hereda el package.json del push anterior.
+dr_commit_file "$DR_RANGE/a" -
+dr_tgit "$DR_RANGE/a" push -q origin feature/x
+dr_range_case "docker-refresh: el push siguiente sin dependencias no pide --build (rango = lo recién pusheado)" "$DR_RANGE/a" nobuild
+
+# (c) primer push del branch: sin entrada previa en el reflog, merge-base con origin/main.
+dr_range_repo "$DR_RANGE/c" 1; dr_fixture_bind "$DR_RANGE/c"
+dr_commit_file "$DR_RANGE/c" package.json; dr_commit_file "$DR_RANGE/c" -; dr_commit_file "$DR_RANGE/c" notes.txt
+dr_tgit "$DR_RANGE/c" push -q -u origin feature/x
+dr_range_case "docker-refresh: primer push del branch con package.json fuera del último commit pide --build" "$DR_RANGE/c" build
+
+# (d) sin upstream ni base resoluble: cae a HEAD~1..HEAD (solo el último commit cuenta).
+dr_range_repo "$DR_RANGE/d" 0; dr_fixture_bind "$DR_RANGE/d"
+dr_commit_file "$DR_RANGE/d" package.json; dr_commit_file "$DR_RANGE/d" -; dr_commit_file "$DR_RANGE/d" notes.txt
+dr_range_case "docker-refresh: sin upstream ni base cae a HEAD~1..HEAD (package.json en commit anterior no cuenta)" "$DR_RANGE/d" nobuild
+dr_commit_file "$DR_RANGE/d" package-lock.json
+dr_range_case "docker-refresh: sin upstream ni base, dependencia en el último commit pide --build" "$DR_RANGE/d" build
+
+# (e) push SIN upstream (sin -u): el primer push lleva requirements.txt; el segundo, solo docs.
+dr_range_repo "$DR_RANGE/e" 1; dr_fixture_bind "$DR_RANGE/e"
+dr_commit_file "$DR_RANGE/e" requirements.txt; dr_commit_file "$DR_RANGE/e" notes.txt
+dr_tgit "$DR_RANGE/e" push -q origin feature/x
+dr_range_case "docker-refresh: push sin upstream, primer push con requirements.txt pide --build" "$DR_RANGE/e" build
+dr_commit_file "$DR_RANGE/e" docs/guide.md
+dr_tgit "$DR_RANGE/e" push -q origin feature/x
+dr_range_case "docker-refresh: push sin upstream, segundo push solo con docs no pide --build" "$DR_RANGE/e" nobuild
+
+# (f) origin/HEAD -> main, origin/dev adelantado con pyproject.toml, feature cortado de dev
+# con solo docs: la base correcta es la más cercana (dev), no origin/HEAD.
+dr_range_repo "$DR_RANGE/f" 1; dr_fixture_bind "$DR_RANGE/f"
+dr_tgit "$DR_RANGE/f" remote set-head origin main
+dr_tgit "$DR_RANGE/f" checkout -q -b dev
+dr_commit_file "$DR_RANGE/f" pyproject.toml
+dr_tgit "$DR_RANGE/f" push -q origin dev
+dr_tgit "$DR_RANGE/f" checkout -q -B feature/x dev
+dr_commit_file "$DR_RANGE/f" docs/guide.md
+dr_tgit "$DR_RANGE/f" push -q origin feature/x
+dr_range_case "docker-refresh: feature cortado de origin/dev con solo docs no hereda el pyproject.toml de dev" "$DR_RANGE/f" nobuild
+
+# (g) primer push de un branch que es la propia base (main nuevo): el merge-base con
+# su propia ref remota es HEAD (rango vacío); debe caer a HEAD~1..HEAD.
+dr_tgit "$DR_RANGE" init -q -b main "$DR_RANGE/g"
+dr_tgit "$DR_RANGE/g" init -q --bare -b main "$DR_RANGE/g.git"
+dr_tgit "$DR_RANGE/g" remote add origin "$DR_RANGE/g.git"
+: > "$DR_RANGE/g/compose.yml"; dr_tgit "$DR_RANGE/g" add compose.yml; dr_tgit "$DR_RANGE/g" commit -q -m base
+dr_commit_file "$DR_RANGE/g" Dockerfile
+dr_tgit "$DR_RANGE/g" push -q origin main
+dr_fixture_bind "$DR_RANGE/g"
+dr_range_case "docker-refresh: primer push de main nuevo con Dockerfile en el último commit pide --build" "$DR_RANGE/g" build
+
+# (h) un branch dev nuevo (la propia base, con origin/HEAD apuntando a él) con package.json.
+dr_range_repo "$DR_RANGE/h" 1; dr_fixture_bind "$DR_RANGE/h"
+dr_tgit "$DR_RANGE/h" checkout -q -b dev
+dr_commit_file "$DR_RANGE/h" package.json
+dr_tgit "$DR_RANGE/h" push -q origin dev
+dr_tgit "$DR_RANGE/h" remote set-head origin dev
+dr_range_case "docker-refresh: primer push de dev nuevo con package.json en el último commit pide --build" "$DR_RANGE/h" build
+
+# (i) una estrategia cuyo git diff falla (reflog del branch remoto con un objeto ausente)
+# no deja el rango vacío: se prueba la siguiente (merge-base con origin/main).
+dr_range_repo "$DR_RANGE/i" 1; dr_fixture_bind "$DR_RANGE/i"
+dr_commit_file "$DR_RANGE/i" package.json; dr_commit_file "$DR_RANGE/i" notes.txt
+dr_tgit "$DR_RANGE/i" push -q -u origin feature/x
+DR_HEAD_I=$(git -C "$DR_RANGE/i" rev-parse HEAD)
+mkdir -p "$DR_RANGE/i/.git/logs/refs/remotes/origin"
+printf '%s %s t <t@t> 1 +0000\tfabricado\n%s %s t <t@t> 2 +0000\tfabricado\n' \
+  0000000000000000000000000000000000000000 deadbeefdeadbeefdeadbeefdeadbeefdeadbeef \
+  deadbeefdeadbeefdeadbeefdeadbeefdeadbeef "$DR_HEAD_I" > "$DR_RANGE/i/.git/logs/refs/remotes/origin/feature/x"
+if ! git -C "$DR_RANGE/i" rev-parse -q --verify 'refs/remotes/origin/feature/x@{1}' > /dev/null 2>&1; then
+  DR_SETUP_ERR="${DR_SETUP_ERR:-no se pudo fabricar el reflog con objeto ausente}"
+fi
+if git -C "$DR_RANGE/i" diff --name-only 'refs/remotes/origin/feature/x@{1}..HEAD' > /dev/null 2>&1; then
+  DR_SETUP_ERR="${DR_SETUP_ERR:-el diff fabricado no falla}"
+fi
+dr_range_case "docker-refresh: si el diff de una estrategia falla se prueba la siguiente" "$DR_RANGE/i" build
+
+# (j) package.json movido dentro del rango, con detección de renombres el diff solo
+# nombra el destino: un package.json que se vuelve otro nombre no debe esconder el cambio.
+dr_range_repo "$DR_RANGE/j" 1; dr_fixture_bind "$DR_RANGE/j"
+dr_commit_file "$DR_RANGE/j" package.json '{"name":"app","version":"1.0.0","dependencies":{"a":"1"}}'
+dr_tgit "$DR_RANGE/j" push -q origin feature/x
+dr_tgit "$DR_RANGE/j" mv package.json app-deps.txt
+dr_tgit "$DR_RANGE/j" commit -q -m "mueve deps"
+dr_tgit "$DR_RANGE/j" push -q origin feature/x
+dr_range_case "docker-refresh: package.json renombrado a otro nombre dentro del rango pide --build" "$DR_RANGE/j" build
+
+# (k) package.json movido a un subdirectorio junto con otros cambios.
+dr_range_repo "$DR_RANGE/k" 1; dr_fixture_bind "$DR_RANGE/k"
+dr_commit_file "$DR_RANGE/k" package.json '{"name":"app","version":"1.0.0","dependencies":{"a":"1"}}'
+dr_tgit "$DR_RANGE/k" push -q origin feature/x
+mkdir -p "$DR_RANGE/k/app"; dr_tgit "$DR_RANGE/k" mv package.json app/package.json
+: > "$DR_RANGE/k/notes.txt"; dr_tgit "$DR_RANGE/k" add notes.txt
+dr_tgit "$DR_RANGE/k" commit -q -m "mueve package.json"
+dr_tgit "$DR_RANGE/k" push -q origin feature/x
+dr_range_case "docker-refresh: package.json movido a un subdirectorio dentro del rango pide --build" "$DR_RANGE/k" build
+
+# (l) pull con merge antes del push: otro actor sube package.json a origin/feature/x, el
+# fetch del pull mueve esa ref y el reflog ya la da por pusheada; el package.json solo
+# aparece en HEAD~1..HEAD (el merge contra el primer padre). Debe pedir --build.
+dr_range_repo "$DR_RANGE/l" 1; dr_fixture_bind "$DR_RANGE/l"
+dr_tgit "$DR_RANGE/l" push -q -u origin feature/x
+dr_tgit "$DR_RANGE" clone -q "$DR_RANGE/l.git" "$DR_RANGE/l-otro"
+dr_tgit "$DR_RANGE/l-otro" checkout -q feature/x
+dr_commit_file "$DR_RANGE/l-otro" package.json '{"name":"app"}'
+dr_tgit "$DR_RANGE/l-otro" push -q origin feature/x
+dr_commit_file "$DR_RANGE/l" mine.txt
+dr_tgit "$DR_RANGE/l" pull -q --no-rebase --no-edit origin feature/x
+dr_tgit "$DR_RANGE/l" push -q origin feature/x
+dr_range_case "docker-refresh: pull con merge antes del push no avisa menos que HEAD~1..HEAD (pide --build)" "$DR_RANGE/l" build
+
+# (m) el regex de dependencias va anclado al nombre del archivo: un doc que solo contiene
+# el nombre no pide --build; el archivo real en un subdirectorio sí. Dockerfile con prefijo
+# o sufijo, Pipfile.lock, requirements de pip y uv.lock cuentan; la comparación es sin
+# distinguir mayúsculas y las rutas no ASCII salen sin comillas (core.quotePath=false).
+# Un solo repo sin remoto con un commit por caso: el hook cae a HEAD~1..HEAD (el último
+# commit), así que cada caso se decide solo por su archivo y el fixture es barato.
+dr_range_repo "$DR_RANGE/m" 0; dr_fixture_bind "$DR_RANGE/m"
+for DR_CASE in "docs/dockerfile-guide.md|nobuild" "notes/my-package.json.md|nobuild" "docs/requirements.txt.bak|nobuild" \
+               "package.json.bak|nobuild" "Dockerfile.d/x.sh|nobuild" "dockerfiles/api/run.sh|nobuild" "docs/requirements.md|nobuild" \
+               "services/api/Dockerfile|build" "app/package.json|build" "Dockerfile.dev|build" "sub/.dockerignore|build" "DOCKERFILE|build" \
+               "Pipfile.lock|build" "Dockerfile-prod|build" "Dockerfile_prod|build" "api.Dockerfile|build" "dev-requirements.txt|build" \
+               "requirements-dev.txt|build" "requirements/base.txt|build" "uv.lock|build" "diseño/Dockerfile|build"; do
+  DR_F="${DR_CASE%|*}"
+  dr_commit_file "$DR_RANGE/m" "$DR_F"
+  dr_range_case "docker-refresh: regex anclado, rango con $DR_F → ${DR_CASE#*|}" "$DR_RANGE/m" "${DR_CASE#*|}"
+done
+
+# (n) gh pr create tras un push con package.json pide --build (payload de gh, no de push).
+dr_range_repo "$DR_RANGE/n" 1; dr_fixture_bind "$DR_RANGE/n"
+dr_commit_file "$DR_RANGE/n" package.json
+dr_tgit "$DR_RANGE/n" push -q -u origin feature/x
+dr_range_case "docker-refresh: gh pr create tras un push con package.json pide --build" "$DR_RANGE/n" build \
+  '{"tool_input":{"command":"gh pr create --base dev --title t"}}'
+
+# (o) HEAD detached: sin branch no hay ref propia; usa merge-base con la base y no revienta.
+dr_range_repo "$DR_RANGE/o" 1; dr_fixture_bind "$DR_RANGE/o"
+dr_commit_file "$DR_RANGE/o" package.json; dr_commit_file "$DR_RANGE/o" notes.txt
+dr_tgit "$DR_RANGE/o" push -q -u origin feature/x
+dr_tgit "$DR_RANGE/o" checkout -q --detach
+dr_range_case "docker-refresh: HEAD detached usa el merge-base con la base (pide --build)" "$DR_RANGE/o" build
+rm -rf "$DR_RANGE"
+
 # Una sola invocación de jq para la regla de hot reload con 3 servicios, y cada
 # servicio con su propio veredicto. jq falso: registra las invocaciones con
 # "--arg root" (la regla) y delega en el real.
@@ -9254,6 +9822,25 @@ dr_report "docker-refresh: resuelve el compose desde .cwd del payload, no del cw
 DR_OUT=$(dr_run "$SANDBOX_REPO" '{"tool_input":{"command":"git push"},"cwd":"/no/existe/secreto"}')
 dr_ok=1; [ -z "$DR_OUT" ] && grep -qF "no es un directorio" "$DR_STDERR" && ! grep -qF "secreto" "$DR_STDERR" && dr_ok=0
 dr_report "docker-refresh: .cwd inválido no emite aviso y explica el motivo en stderr" "$dr_ok" "salida: $DR_OUT, stderr: $(cat "$DR_STDERR")"
+
+# .cwd directorio sin permiso de entrada: el motivo es el exacto ("no se pudo
+# entrar"), no "no es un directorio"; sin aviso y sin interpolar el valor.
+if [ "$GS_CAN_LOCK" = true ]; then
+  DR_OUT=$(dr_run "$SANDBOX_REPO" "$(jq -nc --arg c "$GS_NOPERM_DIR" '{tool_input:{command:"git push"},cwd:$c}')")
+  dr_ok=1; [ -z "$DR_OUT" ] && [ "$(cat "$DR_STDERR")" = "docker-refresh: sin aviso de Docker: no se pudo resolver el árbol de la sesión (no se pudo entrar al .cwd del payload)" ] && dr_ok=0
+  dr_report "docker-refresh: .cwd sin permiso de entrada no emite aviso y el motivo es 'no se pudo entrar'" "$dr_ok" "salida: $DR_OUT, stderr: $(cat "$DR_STDERR")"
+fi
+
+# Lib anterior al helper (define guard_session_dir, no guard_resolve_session_dir): degradación visible.
+DR_STALE=$(mktemp -d)
+mkdir "$DR_STALE/lib"
+cp "$HOOKS_DIR/docker-refresh.sh" "$DR_STALE/docker-refresh.sh"
+printf 'guard_session_dir() { pwd -P; }\n' > "$DR_STALE/lib/guard-matching.sh"
+DR_RC=0
+DR_OUT=$(cd "$SANDBOX_REPO" && printf '%s' "$DR_PUSH_JSON" | DR_FAKE_JSON="$DR_FIXTURE" DR_PWD_LOG="$DR_PWD_LOG" PATH="$DR_FAKE_BIN:$PATH" bash "$DR_STALE/docker-refresh.sh" 2>"$DR_STDERR") || DR_RC=$?
+dr_ok=1; [ "$DR_RC" -eq 0 ] && [ -z "$DR_OUT" ] && [ "$(cat "$DR_STDERR")" = "docker-refresh: sin aviso de Docker: no se pudo resolver el árbol de la sesión (hooks/lib/guard-matching.sh falta o no define guard_resolve_session_dir)" ] && dr_ok=0
+dr_report "docker-refresh: lib sin guard_resolve_session_dir degrada con aviso en stderr" "$dr_ok" "rc=$DR_RC salida: $DR_OUT, stderr: $(cat "$DR_STDERR")"
+rm -rf "$DR_STALE"
 
 # Sin lib: degradación visible, sin aviso.
 DR_NOLIB=$(mktemp -d)
@@ -9409,6 +9996,7 @@ fi
 echo ""
 
 # --- Resumen ---
+gs_cleanup_noperm
 echo "=== Results ==="
 echo -e "Total: $TOTAL | ${GREEN}Pass: $PASS${NC} | ${RED}Fail: $FAIL${NC}"
 

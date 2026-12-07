@@ -36,6 +36,28 @@
 #   - heredoc con delimitador comillado a medias (<<E"OF"), delimitador
 #     con caracteres fuera de [A-Za-z0-9_-], o una línea del cuerpo que
 #     termina en \ justo antes del terminador;
+#   - heredoc: varios heredocs abiertos en la MISMA línea (cat <<A && cat <<B):
+#     solo el primero se quita y el cuerpo del segundo queda visible (falso
+#     positivo posible, dirección segura); un "<<" aritmético tras un "((" con
+#     un ")" intermedio ($(( (1)<<EOF )) ) se trata como heredoc y puede borrar
+#     comandos hasta una línea EOF; un "<<" aritmético que se descarta
+#     arrastra a un heredoc real posterior con el mismo delimitador (su cuerpo
+#     queda visible, también falso positivo). El saneo de heredocs es una
+#     heurística de línea y no se reescribe con un parser; sus límites
+#     preexistentes: (a) un comentario "#" con comilla impar FUERA de un
+#     heredoc ("true # it's", un push y otra comilla más abajo) esconde lo que
+#     queda en medio; (b) un "<<PALABRA" dentro de un string, de "[[ ]]" o de
+#     un comentario abre un heredoc fantasma y borra hasta una línea igual a
+#     PALABRA; (c) la heurística del "((" corre antes de quitar comillas: un
+#     "((" entre comillas o de un subshell en la misma línea deja visible el
+#     cuerpo de un heredoc real (falso positivo, dirección segura). El
+#     comentario final de la línea de apertura solo se quita si no hay
+#     comillas, backtick, "$" ni "((" antes del "#" (ver guard_sanitize); (d) un
+#     comentario de la línea de apertura que termina en "\" ("<<EOF # c \" + línea
+#     EOF + push + línea EOF): bash no continúa la línea dentro de un
+#     comentario y el primer EOF cierra el heredoc, pero el saneo une "\" +
+#     newline antes de la regla de heredoc, el cierre se desalinea al segundo
+#     EOF y el push queda dentro del "cuerpo";
 #   - la flag o el subcomando en una variable (F=--force; git push $F),
 #     eval, bash -c '...'/sh -c, alias y funciones de git/gh definidas en
 #     el mismo comando o en uno anterior (w() { gh "$@"; }; w pr merge 5
@@ -251,6 +273,12 @@ GUARD_PUSH_GLOB_RE="(^|[[:space:]])\+?([^[:space:]:]*:)?[^[:space:]:]*\*[^[:spac
 # guard_push_has_glob_dst <segmentos>: 0 si algún token del texto es un refspec
 # glob peligroso (ver GUARD_PUSH_GLOB_RE), 1 si no. Los tokens que empiezan por
 # "-" son opciones, no refspecs.
+# Tokens adyacentes: GUARD_PUSH_GLOB_RE abre con un espacio y cierra con
+# GUARD_TOKEN_END, que consume el espacio separador, y grep -o no solapa
+# matches: de "refs/tags/*:refs/tags/* refs/heads/*:refs/heads/*" solo salía el
+# primero (el del medio de tres tampoco). Por eso cada espacio en blanco se
+# DUPLICA antes del grep (sed): el primer token consume uno y el siguiente
+# todavía tiene el suyo para abrir.
 guard_push_has_glob_dst() {
   local tok dst prefix
   while IFS= read -r tok; do
@@ -268,7 +296,7 @@ guard_push_has_glob_dst() {
       refs/*) ;;
       *) return 0 ;;
     esac
-  done < <(printf '%s\n' "$1" | grep -oE "$GUARD_PUSH_GLOB_RE")
+  done < <(printf '%s\n' "$1" | sed -E 's/[[:space:]]/&&/g' | grep -oE "$GUARD_PUSH_GLOB_RE")
   return 1
 }
 
@@ -345,6 +373,26 @@ guard_sanitize() {
     #      volver a poner "*" greedy creyendo que solo afecta performance,
     #      sin tocar [^\n], y reintroduciría la evasión sin reintroducir
     #      el ReDoS.
+    # Qué se quita y qué se conserva de un heredoc: "<<DELIM" (con "-", espacios
+    # y comillas del delimitador), el cuerpo y el terminador. El RESTO de la
+    # línea de apertura se conserva, porque en bash son comandos reales
+    # ("cat <<EOF && git push origin HEAD:main", "<<EOF; cmd", "<<EOF | cmd");
+    # antes el saneo se lo comía y el push no se veía. "<<<" (here-string) no
+    # abre heredoc ("(?<!<)<<(?!<)"): "cat <<<EOF" seguido de una línea EOF
+    # borraba los comandos de en medio. Tampoco abre heredoc un "<<" que cae
+    # tras un "((" sin ")" posterior en su línea (aritmética: "$((1<<EOF))",
+    # "(( x = a<<EOF ))"); en ese caso el texto queda como estaba. Es una
+    # heurística de línea, no un parser: ver "Fuera de alcance".
+    # Comentario final de la línea de apertura ("<<EOF # don't touch"): se
+    # quita de la cola solo si el primer "#" precedido de espacio/tab (y no de
+    # "\ ") tiene antes SOLO texto sin comillas, backtick, "$" ni "((" (en "${x/ #/}" y en
+    # "(( a = 1 #x )) || cmd" el "#" no abre comentario). Un "#" pegado a una
+    # palabra (">out#1.txt", "<<EOF#") no es comentario. Con comillas antes no
+    # se sabe si el "#" está dentro de ellas ("echo "a # b" && cmd"): cortar ahí
+    # borraría comandos reales (fail-open), así que la cola queda entera. Sin
+    # quitarlo, el apóstrofe del comentario se emparejaba con una comilla de
+    # una línea posterior y el span intermedio (con el push) pasaba al
+    # placeholder.
     # Cada span quoted se reemplaza por $2 (por defecto un espacio). Los
     # guards de git pasan "Q" vía guard_init (#120): un placeholder PEGADO, sin
     # espacios alrededor, que sigue siendo UN token. Con el span vacío, "git -c
@@ -388,7 +436,15 @@ guard_sanitize() {
       BEGIN { alarm 5 }
       s/(?<!\\)((?:\\\\)*)\\\n/$1/g;
       s/\\\z//;
-      s/<<-?[ \t]*[\x27"]?([A-Za-z0-9_-]+)[\x27"]?[^\n]*\n(?:(?!^[ \t]*\1[ \t]*$)[^\n]*\n)*?[ \t]*\1(?:\n|$)/\n/gsm;
+      s{(?<!<)<<(?!<)-?[ \t]*[\x27"]?([A-Za-z0-9_-]+)[\x27"]?([^\n]*)\n(?:(?!^[ \t]*\1[ \t]*$)[^\n]*\n)*?[ \t]*\1(?:\n|$)}{
+        my ($whole, $tail, $line) = ($&, $2, substr($_, 0, $-[0]));
+        $line =~ s/\A.*\n//s;
+        if ($line =~ m{\(\([^)]*\z}) { $whole }
+        else {
+          if ($tail =~ m{(?<!\\)[ \t]#}) { my $pre = substr($tail, 0, $+[0] - 1); $tail = $pre if $pre !~ m{[\x27"\x60\$]|\(\(}; }
+          "$tail\n";
+        }
+      }gsme;
       s{((?:\$?\x27[^\x27]*\x27|\$?"(?:[^"\\]|\\.)*")+)}{
         my ($run, $ph, $d) = ($1, $ENV{GUARD_SANITIZE_PH}, q{[\s;&|(){}<>\x60]});
         my $pre = $-[0] > 0 ? substr($_, $-[0] - 1, 1) : q{};
@@ -481,4 +537,39 @@ guard_session_dir() {
   else
     pwd -P
   fi
+}
+
+# guard_resolve_session_dir <payload-json>: árbol de la sesión para los hooks
+# no-bloqueantes (pre-compact-snapshot, subagent-stop-log, post-pr-create,
+# docker-refresh). Lee ".cwd" del payload (vacío, null o ausente = no viene),
+# lo deja en INPUT_CWD y resuelve con guard_session_dir: ".cwd" si viene (en
+# una sesión de worktree de la app de escritorio el proceso corre en el
+# checkout principal y ".cwd" es el worktree), el cwd del proceso si no.
+# Devuelve 0 con SESSION_DIR resuelto (ruta física, no vacía). Devuelve 1
+# con SESSION_DIR vacío y el motivo exacto en GUARD_SESSION_DIR_REASON:
+#   - "el .cwd del payload no es un directorio"
+#   - "no se pudo entrar al .cwd del payload" (es directorio, el cd falla)
+#   - "no se pudo resolver el directorio del proceso" (sin .cwd y pwd -P falla)
+# Nunca imprime, y el valor de ".cwd" no entra al motivo. El caller arma su
+# mensaje con el motivo y nunca cae al árbol del proceso tras un fallo: sería
+# actuar sobre el repo equivocado. Setea INPUT_CWD, SESSION_DIR y
+# GUARD_SESSION_DIR_REASON en el shell del caller (no la llames en subshell).
+guard_resolve_session_dir() {
+  INPUT_CWD=$(echo "$1" | jq -r '.cwd // empty' 2> /dev/null)
+  SESSION_DIR=""
+  GUARD_SESSION_DIR_REASON=""
+  if [ -n "$INPUT_CWD" ] && [ ! -d "$INPUT_CWD" ]; then
+    GUARD_SESSION_DIR_REASON="el .cwd del payload no es un directorio"
+    return 1
+  fi
+  if SESSION_DIR=$(guard_session_dir 2> /dev/null) && [ -n "$SESSION_DIR" ]; then
+    return 0
+  fi
+  SESSION_DIR=""
+  if [ -n "$INPUT_CWD" ]; then
+    GUARD_SESSION_DIR_REASON="no se pudo entrar al .cwd del payload"
+  else
+    GUARD_SESSION_DIR_REASON="no se pudo resolver el directorio del proceso"
+  fi
+  return 1
 }
