@@ -104,8 +104,9 @@ fi
 # reflog ya lo dé por pusheado. Así no avisa menos que HEAD~1..HEAD.
 # Puede sobreavisar: tras un fetch/pull, un gh pr create sin push nuevo, o con un remoto
 # que no se llama origin (cae siempre a merge-base y repite el aviso en cada push).
-# Límites conocidos, no cerrados aquí: el rango sale del branch en checkout, no de la ref
-# pusheada (git push origin dev parado en feature/x), y un commit raíz sin padre deja la
+# Límites conocidos, no cerrados aquí: «pull de cambios ajenos + commit propio + push» no
+# avisa del package.json ajeno (tampoco avisaba antes de #134); el rango sale del branch
+# en checkout, no de la ref pusheada (git push origin dev parado en feature/x), y un commit raíz sin padre deja la
 # lista vacía. El nombre del branch sale de git, nunca del payload, y va entre comillas
 # como un solo argumento; nada del payload llega a git. CHANGED_FILES nunca se imprime.
 # GIT_NO_LAZY_FETCH=1 (git >= 2.45; antes se ignora) evita que un clon parcial vaya a la
@@ -114,7 +115,7 @@ dr_git() { env -u GIT_DIR -u GIT_WORK_TREE GIT_NO_LAZY_FETCH=1 git -C "$ROOT" "$
 CHANGED_FILES=""
 RANGE_OK=false
 dr_try_range() { # <rango>
-  CHANGED_FILES=$(dr_git diff --name-only --no-renames "$1" -- 2>/dev/null) && RANGE_OK=true
+  CHANGED_FILES=$(dr_git -c core.quotePath=false diff --name-only --no-renames "$1" -- 2>/dev/null) && RANGE_OK=true
 }
 BRANCH=$(dr_git symbolic-ref --short -q HEAD 2>/dev/null)
 OWN_REF=""
@@ -141,13 +142,22 @@ if ! $RANGE_OK; then
 fi
 if ! $RANGE_OK; then
   dr_try_range "HEAD~1..HEAD" || CHANGED_FILES=""
-elif PREV_FILES=$(dr_git diff --name-only --no-renames "HEAD~1..HEAD" -- 2>/dev/null); then
+elif PREV_FILES=$(dr_git -c core.quotePath=false diff --name-only --no-renames "HEAD~1..HEAD" -- 2>/dev/null); then
   CHANGED_FILES="$CHANGED_FILES"$'\n'"$PREV_FILES"
 fi
 
 # Detect if dependency/infra files changed (needs full rebuild)
 REBUILD_NEEDED=false
-if echo "$CHANGED_FILES" | grep -qiE '(^|/)(package\.json|pnpm-lock\.yaml|yarn\.lock|package-lock\.json|requirements\.txt|Pipfile|poetry\.lock|pyproject\.toml|Dockerfile(\.[^/]+)?|\.dockerignore)$'; then
+# Nombres que cuentan, anclados al nombre de archivo. Sin distinguir mayúsculas: nombres
+# exactos y requirements de pip. Con mayúsculas exactas: Dockerfile con prefijo o sufijo
+# (api.Dockerfile, Dockerfile-prod); sin distinguir mayúsculas un doc como
+# dockerfile-guide.md también calzaría con el sufijo.
+DR_DEP_NAMES='package\.json|pnpm-lock\.yaml|yarn\.lock|package-lock\.json|Pipfile(\.lock)?|poetry\.lock|uv\.lock|pyproject\.toml|\.dockerignore|Dockerfile'
+DR_PIP_REQS='[^/]*requirements[^/]*\.txt'
+DR_PIP_DIR='requirements/.+\.txt'
+DR_DOCKERFILE='([^/]*\.)?Dockerfile([._-][^/]*)?'
+if echo "$CHANGED_FILES" | grep -qiE -e "(^|/)($DR_DEP_NAMES|$DR_PIP_REQS)\$" -e "(^|/)$DR_PIP_DIR\$" ||
+   echo "$CHANGED_FILES" | grep -qE "(^|/)$DR_DOCKERFILE\$"; then
   REBUILD_NEEDED=true
 fi
 
