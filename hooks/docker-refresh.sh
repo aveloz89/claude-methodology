@@ -14,23 +14,19 @@ if ! echo "$COMMAND" | grep -qE '^\s*git\s+push|gh\s+pr\s+create'; then
   exit 0
 fi
 
-# Árbol de la sesión: ".cwd" del payload si viene no vacío (en una sesión de
-# worktree el proceso corre en el checkout principal y ".cwd" es el worktree),
-# el cwd del proceso si no (misma regla que post-pr-create, vía
-# guard_session_dir). Un ".cwd" que no es directorio, o una lib ausente, deja
-# el aviso sin emitir con el motivo en stderr — nunca se cae al árbol del
-# proceso. El valor de ".cwd" no se interpola en ningún mensaje.
+# Árbol de la sesión: regla de ".cwd" y motivos en guard_resolve_session_dir
+# (hooks/lib/guard-matching.sh). Si no se resuelve, o la lib falta o es
+# anterior a la función, el aviso no se emite y el motivo va a stderr —
+# nunca se cae al árbol del proceso.
 LIB_GM="${0%/*}/lib/guard-matching.sh"
 # shellcheck source=lib/guard-matching.sh
 [ -r "$LIB_GM" ] && . "$LIB_GM"
-if ! type guard_session_dir > /dev/null 2>&1; then
-  echo "docker-refresh: sin aviso de Docker: no se pudo resolver el árbol de la sesión (hooks/lib/guard-matching.sh falta o no define guard_session_dir)" >&2
+if ! type guard_resolve_session_dir > /dev/null 2>&1; then
+  echo "docker-refresh: sin aviso de Docker: no se pudo resolver el árbol de la sesión (hooks/lib/guard-matching.sh falta o no define guard_resolve_session_dir)" >&2
   exit 0
 fi
-# shellcheck disable=SC2034 # la lee guard_session_dir (lib sourceada arriba)
-INPUT_CWD=$(echo "$INPUT" | jq -r '.cwd // empty' 2>/dev/null)
-if ! SESSION_DIR=$(guard_session_dir 2>/dev/null) || [ -z "$SESSION_DIR" ]; then
-  echo "docker-refresh: sin aviso de Docker: no se pudo resolver el árbol de la sesión (el .cwd del payload no es un directorio)" >&2
+if ! guard_resolve_session_dir "$INPUT"; then
+  echo "docker-refresh: sin aviso de Docker: no se pudo resolver el árbol de la sesión ($GUARD_SESSION_DIR_REASON)" >&2
   exit 0
 fi
 cd "$SESSION_DIR" || exit 0
