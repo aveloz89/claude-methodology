@@ -52,7 +52,12 @@
 #     "((" entre comillas o de un subshell en la misma línea deja visible el
 #     cuerpo de un heredoc real (falso positivo, dirección segura). El
 #     comentario final de la línea de apertura solo se quita si no hay
-#     comillas, backtick ni "$" antes del "#" (ver guard_sanitize);
+#     comillas, backtick, "$" ni "((" antes del "#" (ver guard_sanitize); (d) un
+#     comentario de la línea de apertura que termina en "\" ("<<EOF # c \" + línea
+#     EOF + push + línea EOF): bash no continúa la línea dentro de un
+#     comentario y el primer EOF cierra el heredoc, pero el saneo une "\" +
+#     newline antes de la regla de heredoc, el cierre se desalinea al segundo
+#     EOF y el push queda dentro del "cuerpo";
 #   - la flag o el subcomando en una variable (F=--force; git push $F),
 #     eval, bash -c '...'/sh -c, alias y funciones de git/gh definidas en
 #     el mismo comando o en uno anterior (w() { gh "$@"; }; w pr merge 5
@@ -380,8 +385,8 @@ guard_sanitize() {
     # heurística de línea, no un parser: ver "Fuera de alcance".
     # Comentario final de la línea de apertura ("<<EOF # don't touch"): se
     # quita de la cola solo si el primer "#" precedido de espacio/tab (y no de
-    # "\ ") tiene antes SOLO texto sin comillas, backtick ni "$" (en "${x/ #/}" el "#"
-    # no abre comentario). Un "#" pegado a una
+    # "\ ") tiene antes SOLO texto sin comillas, backtick, "$" ni "((" (en "${x/ #/}" y en
+    # "(( a = 1 #x )) || cmd" el "#" no abre comentario). Un "#" pegado a una
     # palabra (">out#1.txt", "<<EOF#") no es comentario. Con comillas antes no
     # se sabe si el "#" está dentro de ellas ("echo "a # b" && cmd"): cortar ahí
     # borraría comandos reales (fail-open), así que la cola queda entera. Sin
@@ -436,7 +441,7 @@ guard_sanitize() {
         $line =~ s/\A.*\n//s;
         if ($line =~ m{\(\([^)]*\z}) { $whole }
         else {
-          if ($tail =~ m{(?<!\\)[ \t]#}) { my $pre = substr($tail, 0, $+[0] - 1); $tail = $pre if $pre !~ m{[\x27"\x60\$]}; }
+          if ($tail =~ m{(?<!\\)[ \t]#}) { my $pre = substr($tail, 0, $+[0] - 1); $tail = $pre if $pre !~ m{[\x27"\x60\$]|\(\(}; }
           "$tail\n";
         }
       }gsme;
