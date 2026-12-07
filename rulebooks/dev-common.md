@@ -161,7 +161,7 @@ Antes de cerrar el lote, muestra evidencia concreta: tests (X pasando, 0 falland
 
 Push y PR: ver "Push: quién y cuándo" arriba.
 
-**Nada en segundo plano al reportar.** La suite, el build, el lint y cualquier otra verificación corren en primer plano, y esperas su resultado antes de reportar: sin `run_in_background`, sin Monitor y sin procesos que sigan vivos después del reporte. Si un comando no cabe en el timeout de una llamada, pártelo (por ejemplo, un archivo de tests a la vez) o repórtalo como blocker; no lo dejes corriendo. Un reporte con trabajo vivo deja al orchestrator esperando un aviso que puede no llegar, y ese trabajo puede volver a tocar el árbol mientras otro lote edita los mismos archivos.
+**Nada en segundo plano al reportar.** La suite, el build, el lint y cualquier otra verificación corren en primer plano, y esperas su resultado antes de reportar: sin `run_in_background`, sin Monitor y sin procesos que sigan vivos después del reporte. La suite y cualquier verificación larga se corren con `timeout: 600000` en la llamada de Bash (el máximo en primer plano): con el default de 120 s el harness manda el comando a segundo plano solo. Si ni así cabe, pártelo por pasadas (por ejemplo, `npm run test:light` y `npm run test:heavy`) o por archivo, o repórtalo como blocker; no lo dejes corriendo. Un reporte con trabajo vivo deja al orchestrator esperando un aviso que puede no llegar, y ese trabajo puede volver a tocar el árbol mientras otro lote edita los mismos archivos.
 
 **Si `last_batch=true`** (último lote del PR), verificación final completa del branch (todos los lotes integrados) y reporta:
 

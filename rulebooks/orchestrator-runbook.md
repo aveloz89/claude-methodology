@@ -229,7 +229,7 @@ Si no es el primer lote: lee `git log`, `.planning/STATE.md` y `.planning/state.
 
 Si trabajas o corres suites desde un worktree: exporta tu propia base de test (`TEST_DATABASE_URL` o el equivalente del proyecto, ej. `<base>_<lote>`) para no pisar la corrida del árbol principal ni la corrida de otro agente (ningún hook corre tests en el commit; la colisión de bases entre worktrees sigue en las corridas manuales y en la suite del push).
 
-Corre todo en primer plano y espera su resultado antes de reportar: no dejes comandos en segundo plano (`rulebooks/dev-common.md` §7).
+Corre todo en primer plano y espera su resultado antes de reportar: la suite con `timeout: 600000` en la llamada de Bash, y nada en segundo plano (`rulebooks/dev-common.md` §7).
 
 Si last_batch=false: NO push, NO PR. Reporta completado.
 Si last_batch=true: verificación final completa del branch y reporta listo.

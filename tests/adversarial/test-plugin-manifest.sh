@@ -2077,6 +2077,10 @@ assert_contains "$REPO_ROOT/skills/orchestrator/SKILL.md" '^- \*\*Qué hicimos\*
 assert_contains "$REPO_ROOT/skills/orchestrator/SKILL.md" 'Fase 5, tras el merge, es el mensaje final' "orchestrator §8: en Fase 5 es el mensaje final"
 assert_contains "$REPO_ROOT/skills/orchestrator/SKILL.md" 'el usuario solo ve esta síntesis' "orchestrator §8: reportes de subagentes son insumo"
 
+# --- Timeout de la suite en primer plano (#139) ---
+assert_contains "$REPO_ROOT/rulebooks/dev-common.md" 'timeout: 600000' "dev-common §7: la suite corre con timeout: 600000"
+assert_contains "$REPO_ROOT/rulebooks/orchestrator-runbook.md" 'timeout: 600000' "runbook: el template de handoff pide timeout: 600000"
+
 # --- /code-sweep tests ---
 
 # --- Resumen ---
