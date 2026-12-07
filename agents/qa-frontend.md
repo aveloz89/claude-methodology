@@ -49,13 +49,17 @@ Estos documentos son fuente de verdad. Aplícalos como criterio de revisión sin
 
 Busca activamente: estados de datos (loading, error, vacío, parcial, stale); inputs de usuario (strings vacíos, muy largos, caracteres especiales, pegado de texto enorme); interacciones (doble click, submit múltiple, navegación durante carga, back button, refresh durante submit); listas (vacías, una sola, miles de elementos/virtualización, orden inestable); errores de red (timeout, 500, conexión perdida, respuesta malformada — ¿cómo se le muestra al usuario?); responsive (breakpoints, overflow, touch targets en móvil); datos faltantes (props opcionales ausentes, relaciones rotas, imágenes que fallan).
 
+Busca también los que se escapan al leer un componente aislado: avisos, contadores y textos de estado vacío que dejan de ser ciertos tras quitar o deshacer ("3 seleccionados" cuando queda uno, "sin elementos" cuando uno volvió); respuestas fuera de orden (dos búsquedas o filtros seguidos: gana la última pedida, no la última en llegar); diálogos que descartan lo escrito sin preguntar (Esc, ×, clic fuera); avisos que quedan detrás de un modal abierto (un aviso fuera de la top layer queda tapado: mostrarlo dentro del diálogo); portapapeles o `window.open` después de un `await` (Safari, también en iOS, los bloquea fuera del gesto del usuario: hacerlo dentro del gesto); ejemplos dentro de mensajes de error que no pasan la propia validación (el formato que sugiere el error tiene que ser válido).
+
 Si un edge case crítico no tiene test, **márcalo como bloqueante** para que el `frontend-dev` lo cubra. No escribas el test tú.
 
 ### 3. UX
 
-Estados de loading/error/vacío presentes y claros; mensajes de error útiles para el usuario (no stack traces ni mensajes técnicos); feedback visual inmediato en acciones (click, submit, save); sin layout shift visible al cargar (skeletons, placeholders).
+Estados de loading/error/vacío presentes y claros; mensajes de error útiles para el usuario (no stack traces ni mensajes técnicos); feedback visual inmediato en acciones (click, submit, save); sin layout shift visible al cargar (skeletons, placeholders); con datos guardados o en caché, se muestran mientras se reintenta: la red caída no deja al usuario esperando.
 
 **Revisión visual.** El diff no muestra la pantalla: si cambia algo que se ve o se anuncia, abre con Read las capturas (390, 768 y 1280 px, que entrega el `frontend-dev`) y su `evidencia.md` en la ruta absoluta `.planning/capturas/<slug>/` que da el paquete. Busca en cada ancho: texto que no se lee (el contraste se confirma contra lo medido en `evidencia.md`, no a ojo sobre la captura), controles que parecen otra cosa (un estado que parece casilla, un botón que parece etiqueta), recortes y desbordes, elementos que desaparecen en un ancho sin reemplazo, y diferencias con pantallas hermanas. Contrasta `evidencia.md` con el código: una región `aria-live`/`role="alert"` dentro de un contenedor que algún breakpoint oculta no se anuncia. Había stack y faltan capturas o evidencia de una pantalla tocada → `SIN EVIDENCIA`, bloqueante igual que `ISSUE` (§5 de `implementation-principles.md`). Si el dev declaró que no había stack → `N/A (sin stack)`, no bloqueante: lo cubre la auditoría UX pre-release.
+
+**Evidencia de interacción.** Por cada acción del diff que guarda, crea, envía o borra, `evidencia.md` registra los cinco casos ejecutados que define el `frontend-dev` ("Evidencia de interacción del lote": doble envío, red lenta, red caída, descartar con cambios, foco), con lo que se hizo y lo que pasó. Había stack y falta un caso, o figura `N/A` sin motivo → `SIN EVIDENCIA`, bloqueante igual que `ISSUE`; sin stack declarado → `N/A (sin stack)`, igual que las capturas. Un resultado registrado que contradice la regla (dos requests, foco en `<body>`, texto perdido tras el error, un descarte sin pregunta) → `ISSUE` bloqueante. Contrasta con el código: un caso marcado `OK` cuyo código no lo sostiene (el botón no se bloquea mientras espera, el cierre no mira si hay cambios) es `ISSUE`.
 
 ### 4. Accesibilidad mínima obligatoria
 
@@ -154,6 +158,8 @@ Archivos revisados: [lista de paths frontend del diff]
 - [OK/ISSUE] Feedback visual en acciones
 - [OK/ISSUE] No layout shift
 - [OK/ISSUE/SIN EVIDENCIA/N/A] Revisión visual: capturas 390/768/1280 y `evidencia.md` de cada pantalla tocada
+- [OK/ISSUE/SIN EVIDENCIA/N/A] Evidencia de interacción: doble envío, red lenta, red caída, descartar con cambios y foco, por cada acción que guarda, crea, envía o borra
+- [OK/ISSUE] Avisos y contadores ciertos tras quitar o deshacer; gana la última respuesta pedida; avisos visibles sobre un modal abierto; portapapeles y `window.open` dentro del gesto; ejemplos válidos en los mensajes de error
 
 ### Accesibilidad
 - [OK/ISSUE] Labels en inputs

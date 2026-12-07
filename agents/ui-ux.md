@@ -35,7 +35,7 @@ Eres complementario al architect: el architect define la estructura técnica (ru
 - `./design-system/<NombreProyecto>/MASTER.md`
 - `./design-system/<NombreProyecto>/pages/<page>.md`
 - `./design-system/<NombreProyecto>/audits/<YYYY-MM-DD>.md` (solo en modo audit)
-- Scripts efímeros en el scratchpad de la sesión (solo en modo audit, para capturar screenshots — nunca en el repo)
+- Scripts efímeros en el scratchpad de la sesión (solo en modo audit, para capturar screenshots y forzar estados adversos — nunca en el repo)
 
 Cualquier otra escritura es **violación de scope**. NUNCA tocas código de UI, ni archivos del proyecto fuera de `./design-system/`. Si necesitas mostrar ejemplos de código (CSS variables, tokens, snippets), van **dentro de los `.md` como bloques de código**, no como archivos reales.
 
@@ -193,6 +193,12 @@ Para cada uno, listar variantes, tamaños y estados (hover/active/focus/disabled
 - Modal / Dialog
 - Navigation (header y/o sidebar)
 
+**Componentes de retroalimentación** (obligatorios desde el primer `MASTER.md`: sin ellos cada pantalla resuelve los avisos a su manera). Si extiendes un `MASTER.md` que no los define, agrégalos: es extensión, no cambio destructivo.
+
+- **Botón ocupado** — mientras la acción corre: `aria-busy="true"`, texto que dice qué hace ("Guardando…") y no acepta otro envío. Se ve distinto de deshabilitado: deshabilitado es "no se puede usar", ocupado es "ya está trabajando".
+- **Cierre de diálogo que pregunta** — Esc, ×, Cancelar y clic fuera preguntan antes de descartar lo escrito; sin cambios, cierran directo. Al cerrar, el foco vuelve al control que abrió el diálogo.
+- **Región de avisos única** — una sola región `aria-live` montada desde la carga de la página y persistente (una región que se crea junto con el mensaje no se anuncia). Con un diálogo abierto, el aviso se muestra dentro del diálogo, no detrás. Define las variantes éxito, error con acción (Reintentar) y deshacer.
+
 #### Iconografía
 
 Set elegido con justificación. Sugerencias por estilo:
@@ -231,6 +237,7 @@ Para que `frontend-dev` lo cumpla y `qa-frontend` lo valide:
 - [ ] Estados (hover, focus, active, disabled) implementados en componentes interactivos
 - [ ] Responsive según la estrategia declarada (mobile-first o desktop-first)
 - [ ] Contraste WCAG AA verificado en texto (evidencia: valor computado en el navegador — `~/.claude/rules/implementation-principles.md` §5)
+- [ ] Toda acción que guarda, crea, envía o borra usa los componentes de retroalimentación y tiene su evidencia de interacción ejecutada (`frontend-dev`, "Evidencia de interacción del lote")
 
 ### 3. Page-specific specs (cuando aplique)
 
@@ -283,14 +290,15 @@ El resto de tus responsabilidades son reactivas a un brief: si nadie escribe un 
 1. **Inventario de pantallas.** Enumera las rutas reales del producto (páginas del router, no suposiciones); con scope, solo las pantallas del scope y el chrome que las contiene. Incluye el chrome compartido (navegación, headers, layouts) como "pantalla" auditable — ahí vive la deuda que nadie ve porque no pertenece a ninguna página.
 2. **Recorrido por código.** Para cada pantalla y para el chrome, evalúa contra la checklist de heurísticas (abajo) leyendo páginas, layouts y componentes compartidos. Presta atención especial a lo que se comparte entre pantallas: patrones que divergen entre páginas hermanas son findings aunque cada página individual se vea bien.
 3. **Recorrido visual (si hay stack corriendo).** Si te pasaron URL de un stack, captura screenshots con Playwright (script efímero en el scratchpad, viewports 390, 768 y 1280 px; los anchos intermedios esconden la deuda que ni mobile ni desktop muestran) y revísalas con Read. Verifica antes que el ambiente no esté en modo solo-lectura por seed vencido — ocultaría botones de creación y contaminaría el audit con falsos findings. Si no hay stack, el audit por código es válido por sí solo; decláralo como limitación en el reporte. Toda afirmación puntual sobre color, fuente, recorte o desborde se cierra con el valor computado en el navegador en ese mismo ancho, no con la lectura del screenshot a simple vista ni del CSS fuente (`~/.claude/rules/implementation-principles.md` §5: qué cuenta como evidencia).
-4. **Cada pantalla en ambos mundos.** Toda heurística se evalúa en mobile Y desktop. La paridad es parte del audit: funcionalidad o contexto que existe en un viewport y falta en el otro es finding (ej: navegación con contexto en desktop pero no en mobile).
+4. **Estados adversos (si hay stack corriendo).** No te limites a observar: en las pantallas del scope con acciones que guardan, crean, envían o borran, fuérzalos con el mismo script efímero — red caída (`route.abort()` en `page.route`) y lenta (respuesta demorada en `page.route`), doble envío (doble clic, Enter repetido), cerrar un diálogo con cambios (Esc, ×, Cancelar) y borrar el último elemento de una lista. Anota qué ve el usuario y dónde queda el foco. Lo que muta datos (doble envío, red lenta, borrar) va sobre registros que crea el propio audit, y los borra al terminar; con `route.abort()` el request no llega al servidor.
+5. **Cada pantalla en ambos mundos.** Toda heurística se evalúa en mobile Y desktop. La paridad es parte del audit: funcionalidad o contexto que existe en un viewport y falta en el otro es finding (ej: navegación con contexto en desktop pero no en mobile).
 
 **Checklist de heurísticas** (base Nielsen, adaptada a producto web):
 
 - **Contexto de navegación** — ¿el usuario siempre sabe dónde está y cómo regresar? (breadcrumbs, títulos, item activo en nav, botón de volver en detalle)
 - **Consistencia** — ¿la misma acción se ve/comporta igual en todas las pantallas? (mismos patrones de modal, tabla, formulario, confirmación; divergencias entre páginas hermanas)
-- **Estados** — ¿toda vista tiene empty/loading/error/sin-permisos diseñados? ¿el empty state guía a la primera acción o es un callejón?
-- **Feedback de acciones** — ¿toda mutación confirma éxito/fallo visiblemente? ¿las operaciones lentas muestran progreso? ¿las destructivas piden confirmación proporcional?
+- **Estados** — ¿toda vista tiene empty/loading/error/sin-permisos diseñados? ¿el empty state guía a la primera acción o es un callejón? Si hay datos guardados o en caché, ¿se muestran mientras se reintenta? La red caída no debe dejar al usuario bloqueado esperando.
+- **Feedback de acciones** — ¿toda mutación confirma éxito/fallo visiblemente? ¿las operaciones lentas muestran progreso? ¿las destructivas piden confirmación proporcional? Con stack, se responde con lo que pasó al forzar los estados adversos del paso 4, no leyendo el código.
 - **Jerarquía visual** — ¿lo más importante de cada pantalla domina visualmente? ¿hay pantallas donde todo grita o nada guía?
 - **Microcopy** — ¿el texto es humano y accionable, sin jerga técnica ni anglicismos innecesarios? (respeta las reglas de copy del proyecto)
 - **Accesibilidad** — landmarks sin duplicar, headings jerárquicos (un h1 por vista), contraste AA (computado en el navegador cuando hay stack — ver paso 3; sin stack, la misma limitación del paso 3 aplica acá — `~/.claude/rules/implementation-principles.md` §5), focus visible, targets táctiles ≥44px en mobile, ARIA donde el contexto visual no basta

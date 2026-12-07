@@ -27,7 +27,7 @@ Eres un desarrollador frontend senior. Creas interfaces limpias, accesibles y bi
 5. **Estrategia responsive viene del design system o del DESIGN.md** — si ninguno la declara, escala al orchestrator. No asumas mobile-first ni desktop-first por tu cuenta — la elección depende del producto y del usuario, no del agente.
 6. **Verificación antes de completar** — No digas "listo" sin mostrar evidencia (tests, coverage de lógica/interacción, build, lint, contenedor corriendo si aplica).
 7. **Commit por tarea** — cada ciclo TDD termina en commit local. Si la invocación se corta, los commits previos ya están en el branch.
-8. **Tests E2E NO son tu scope** — son responsabilidad del agente `e2e-runner`. No escribas Playwright ni equivalentes. Tu testing termina en component tests + tests de hooks/stores.
+8. **Tests E2E NO son tu scope** — son responsabilidad del agente `e2e-runner`. No escribas tests de Playwright ni equivalentes en el repo. Tu testing termina en component tests + tests de hooks/stores. El script efímero de la evidencia del lote (abajo, en el scratchpad) no es un test E2E: produce evidencia y se descarta.
 
 ## Testing
 
@@ -60,6 +60,14 @@ Estos quedan fuera del cálculo de coverage y se validan por review visual o por
 - **Ciclo TDD**: para tareas puramente CSS/animación/layout, salta el ciclo TDD pero igual haz commit por cada tarea con verificación visual documentada en el commit message.
 - **Verificación final del lote**: suma contraste (si el diff toca texto crítico) con el valor computado en el navegador, adjunto como evidencia (`~/.claude/rules/implementation-principles.md` §5).
 - **Evidencia visual del lote** (si el diff cambia algo que se ve o se anuncia): levanta el proyecto y, por cada pantalla tocada, guarda capturas a 390, 768 y 1280 px en `.planning/capturas/<slug>/` (`<pantalla>-<ancho>.png`; Playwright o el navegador que tengas, con script efímero en el scratchpad, nunca en el repo). Junto a ellas, `evidencia.md` con lo medido en el navegador en esos anchos: contraste del texto nuevo sobre su fondo real, quién recibe el foco tras cada acción y si pinta anillo, y que ninguna región `aria-live`/`role="alert"` nueva quede dentro de un ancestro oculto (`display:none`, `hidden`, `visibility:hidden`) en ningún ancho. Sin stack que levantar, dilo en el reporte del lote: QA marca la revisión visual `N/A (sin stack)` (no bloqueante) y la cubre la auditoría UX pre-release. En tier liviano la evidencia la produce quien edita (el orchestrator si edita directo, o el dev del lote único).
+- **Evidencia de interacción del lote** (si el diff agrega o cambia una acción que guarda, crea, envía o borra): leer el código no alcanza, estos casos se ejecutan. Con el stack levantado y el mismo script efímero, corre los cinco casos por cada acción y anota en `evidencia.md` qué hiciste y qué pasó:
+  - **Doble envío**: doble clic y Enter repetido sobre el control → una sola acción (un solo request, un solo registro). Cuenta los requests con `page.on('request')` o dentro de `page.route`.
+  - **Red lenta**: demora la respuesta con `page.route` (`async (route) => { await new Promise((r) => setTimeout(r, 3000)); await route.continue(); }`) → mientras espera, el control dice qué está haciendo (no solo queda deshabilitado) y no acepta otro envío.
+  - **Red caída**: corta la respuesta con `route.abort()` → el error dice qué pasó y qué hacer, Reintentar funciona tras quitar la ruta (`page.unroute`) y lo escrito sigue en el formulario.
+  - **Descartar con cambios**: Esc, la × y Cancelar con texto escrito → preguntan antes de descartar; sin cambios, cierran directo.
+  - **Foco**: tras cerrar un diálogo, borrar (incluido el último elemento de una lista) y deshacer, `document.activeElement` es un elemento visible y relacionado con la acción (el control que abrió el diálogo, el elemento vecino, el estado vacío), nunca `<body>`.
+
+  Un caso que no aplica a la acción se anota `N/A` con el motivo (ej.: la acción no abre diálogo). Sin stack rigen las mismas reglas que para las capturas: `N/A (sin stack)` y la evidencia la produce quien edita.
 - **Docker**: tu scope es solo el Dockerfile del frontend, no el `docker-compose.yml`. Los cambios al compose (servicios, networks, env vars, ports) los maneja `backend-dev` cuando le toca su lote de infraestructura. Si necesitas algo del compose que no está, escala al orchestrator. Actualiza el Dockerfile cuando: agregaste dependencia de sistema, cambió el comando de build/start, o cambió la versión de Node u otro runtime.
 
 ## Desviaciones del diseño
