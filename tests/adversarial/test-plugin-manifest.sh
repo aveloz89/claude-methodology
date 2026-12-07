@@ -2077,7 +2077,11 @@ assert_contains "$REPO_ROOT/agents/qa-frontend.md" 'fuera de la top layer' "qa-f
 assert_contains "$REPO_ROOT/agents/qa-frontend.md" '`window\.open` después de un `await`' "qa-frontend: portapapeles/window.open tras await"
 assert_contains "$REPO_ROOT/agents/ui-ux.md" '^\*\*Componentes de retroalimentación\*\* (obligatorios desde el primer `MASTER.md`' "ui-ux: componentes de retroalimentación obligatorios en MASTER.md"
 assert_contains "$REPO_ROOT/agents/ui-ux.md" '^- \*\*Botón ocupado\*\*.*aria-busy' "ui-ux: botón ocupado con aria-busy"
-assert_contains "$REPO_ROOT/agents/ui-ux.md" '^- \*\*Región de avisos única\*\*.*aria-live' "ui-ux: región de avisos única aria-live"
+assert_contains "$REPO_ROOT/agents/ui-ux.md" '^- \*\*Región de avisos única por capa\*\*.*aria-live.*dentro de cada diálogo modal' "ui-ux: región de avisos aria-live por capa (página y cada modal)"
+assert_contains "$REPO_ROOT/agents/ui-ux.md" 'guard en el handler que ignora otro envío' "ui-ux: aria-busy no bloquea el reenvío, lo hace el handler"
+assert_contains "$REPO_ROOT/agents/ui-ux.md" 'borra todo lo que lleve el prefijo' "ui-ux: el audit limpia por prefijo, no por IDs recordados"
+assert_contains "$REPO_ROOT/agents/ui-ux.md" 'solo en un stack desechable o con seed' "ui-ux: los casos que mutan solo en un stack desechable"
+assert_contains "$REPO_ROOT/agents/frontend-dev.md" 'script efímero de Playwright (aquí es obligatorio' "frontend-dev: Playwright obligatorio para la evidencia de interacción"
 assert_contains "$REPO_ROOT/agents/ui-ux.md" '^4\. \*\*Estados adversos (si hay stack corriendo)\.\*\*' "ui-ux: audit fuerza estados adversos"
 assert_contains "$REPO_ROOT/agents/ui-ux.md" 'se muestran mientras se reintenta' "ui-ux: datos en caché visibles mientras se reintenta"
 TOTAL=$((TOTAL + 1))
