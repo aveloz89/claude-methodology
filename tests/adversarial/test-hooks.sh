@@ -9210,11 +9210,11 @@ dr_commit_file() { # <repo> <archivo|"-" para commit vacío> [contenido]
   if [ "$2" = "-" ]; then dr_tgit "$1" commit -q --allow-empty -m "c-$RANDOM"
   else mkdir -p "$(dirname "$1/$2")"; printf '%s\n' "${3:-x}" > "$1/$2"; dr_tgit "$1" add "$2"; dr_tgit "$1" commit -q -m "c-$2"; fi
 }
-dr_range_case() { # <nombre> <repo> <build|nobuild>
+dr_range_case() { # <nombre> <repo> <build|nobuild> [payload; por defecto el de git push]
   if [ -n "$DR_SETUP_ERR" ]; then
     dr_report "$1" 1 "setup falló: $DR_SETUP_ERR"; DR_SETUP_ERR=""; return 0
   fi
-  DR_OUT=$(dr_run "$2" "$DR_PUSH_JSON")
+  DR_OUT=$(dr_run "$2" "${4:-$DR_PUSH_JSON}")
   dr_ok=1
   if [ "$3" = build ]; then
     echo "$DR_OUT" | grep -qF "docker compose up -d --build web" && dr_ok=0
@@ -9327,6 +9327,47 @@ mkdir -p "$DR_RANGE/k/app"; dr_tgit "$DR_RANGE/k" mv package.json app/package.js
 dr_tgit "$DR_RANGE/k" commit -q -m "mueve package.json"
 dr_tgit "$DR_RANGE/k" push -q origin feature/x
 dr_range_case "docker-refresh: package.json movido a un subdirectorio dentro del rango pide --build" "$DR_RANGE/k" build
+
+# (l) pull con merge antes del push: otro actor sube package.json a origin/feature/x, el
+# fetch del pull mueve esa ref y el reflog ya la da por pusheada; el package.json solo
+# aparece en HEAD~1..HEAD (el merge contra el primer padre). Debe pedir --build.
+dr_range_repo "$DR_RANGE/l" 1; dr_fixture_bind "$DR_RANGE/l"
+dr_tgit "$DR_RANGE/l" push -q -u origin feature/x
+dr_tgit "$DR_RANGE" clone -q "$DR_RANGE/l.git" "$DR_RANGE/l-otro"
+dr_tgit "$DR_RANGE/l-otro" checkout -q feature/x
+dr_commit_file "$DR_RANGE/l-otro" package.json '{"name":"app"}'
+dr_tgit "$DR_RANGE/l-otro" push -q origin feature/x
+dr_commit_file "$DR_RANGE/l" mine.txt
+dr_tgit "$DR_RANGE/l" pull -q --no-rebase --no-edit origin feature/x
+dr_tgit "$DR_RANGE/l" push -q origin feature/x
+dr_range_case "docker-refresh: pull con merge antes del push no avisa menos que HEAD~1..HEAD (pide --build)" "$DR_RANGE/l" build
+
+# (m) el regex de dependencias va anclado al nombre del archivo: un doc que solo contiene
+# el nombre no pide --build; el archivo real en un subdirectorio sí. Dockerfile.* cuenta
+# (Dockerfile.dev es un Dockerfile) y la comparación es sin distinguir mayúsculas.
+DR_I=0
+for DR_CASE in "docs/dockerfile-guide.md|nobuild" "notes/my-package.json.md|nobuild" "docs/requirements.txt.bak|nobuild" \
+               "services/api/Dockerfile|build" "app/package.json|build" "Dockerfile.dev|build" "sub/.dockerignore|build" "DOCKERFILE|build"; do
+  DR_I=$((DR_I + 1)); DR_F="${DR_CASE%|*}"
+  dr_range_repo "$DR_RANGE/m$DR_I" 1; dr_fixture_bind "$DR_RANGE/m$DR_I"
+  dr_commit_file "$DR_RANGE/m$DR_I" "$DR_F"
+  dr_tgit "$DR_RANGE/m$DR_I" push -q -u origin feature/x
+  dr_range_case "docker-refresh: regex anclado, rango con $DR_F → ${DR_CASE#*|}" "$DR_RANGE/m$DR_I" "${DR_CASE#*|}"
+done
+
+# (n) gh pr create tras un push con package.json pide --build (payload de gh, no de push).
+dr_range_repo "$DR_RANGE/n" 1; dr_fixture_bind "$DR_RANGE/n"
+dr_commit_file "$DR_RANGE/n" package.json
+dr_tgit "$DR_RANGE/n" push -q -u origin feature/x
+dr_range_case "docker-refresh: gh pr create tras un push con package.json pide --build" "$DR_RANGE/n" build \
+  '{"tool_input":{"command":"gh pr create --base dev --title t"}}'
+
+# (o) HEAD detached: sin branch no hay ref propia; usa merge-base con la base y no revienta.
+dr_range_repo "$DR_RANGE/o" 1; dr_fixture_bind "$DR_RANGE/o"
+dr_commit_file "$DR_RANGE/o" package.json; dr_commit_file "$DR_RANGE/o" notes.txt
+dr_tgit "$DR_RANGE/o" push -q -u origin feature/x
+dr_tgit "$DR_RANGE/o" checkout -q --detach
+dr_range_case "docker-refresh: HEAD detached usa el merge-base con la base (pide --build)" "$DR_RANGE/o" build
 rm -rf "$DR_RANGE"
 
 # Una sola invocación de jq para la regla de hot reload con 3 servicios, y cada
