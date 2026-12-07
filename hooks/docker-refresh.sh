@@ -3,7 +3,7 @@
 # Logic:
 #   - Hot reload (bind mounts detected) → no action needed
 #   - No hot reload → restart service
-#   - Dependency/Dockerfile changed → full rebuild
+#   - Dependency/Dockerfile changed en lo recién pusheado (rango más abajo) → full rebuild
 # Outputs instructions for the agent to execute.
 
 INPUT=$(cat)
@@ -83,9 +83,32 @@ if [ -z "$SERVICE_FLAGS" ]; then
   exit 0
 fi
 
-# Check what files changed in the last commit, en el repo de la sesión (ROOT) y
-# sin GIT_DIR/GIT_WORK_TREE heredados, que apuntarían a otro repo.
-CHANGED_FILES=$(env -u GIT_DIR -u GIT_WORK_TREE git -C "$ROOT" diff --name-only HEAD~1 HEAD 2>/dev/null || echo "")
+# Archivos cambiados por lo recién pusheado, en el repo de la sesión (ROOT) y sin
+# GIT_DIR/GIT_WORK_TREE heredados, que apuntarían a otro repo. Rango, en orden:
+#   1. reflog del upstream: tras el push, @{u} ya es HEAD y @{u}@{1} es el valor
+#      previo a ese push, así que @{u}@{1}..HEAD es lo recién pusheado. Si el push
+#      falló o no hubo (reflog sin cambio) el rango es el del último push exitoso:
+#      resultado razonable, solo puede sobreavisar. Un push a un remoto distinto
+#      del upstream no mueve esa ref y cae en el rango del push anterior.
+#   2. sin entrada previa (primer push del branch, o gh pr create sin push):
+#      merge-base de HEAD con la base (origin/HEAD, origin/dev, origin/main,
+#      origin/master: la primera que exista).
+#   3. último recurso: HEAD~1..HEAD.
+# Los nombres de ref salen de una lista fija; nada del payload entra a git.
+dr_git() { env -u GIT_DIR -u GIT_WORK_TREE git -C "$ROOT" "$@"; }
+RANGE=""
+if PREV=$(dr_git rev-parse -q --verify '@{u}@{1}' 2>/dev/null) && [ -n "$PREV" ]; then
+  RANGE="$PREV..HEAD"
+else
+  for BASE_REF in origin/HEAD origin/dev origin/main origin/master; do
+    if dr_git rev-parse -q --verify "$BASE_REF" > /dev/null 2>&1 && MB=$(dr_git merge-base HEAD "$BASE_REF" 2>/dev/null) && [ -n "$MB" ]; then
+      RANGE="$MB..HEAD"
+      break
+    fi
+  done
+fi
+[ -n "$RANGE" ] || RANGE="HEAD~1..HEAD"
+CHANGED_FILES=$(dr_git diff --name-only "$RANGE" 2>/dev/null || echo "")
 
 # Detect if dependency/infra files changed (needs full rebuild)
 REBUILD_NEEDED=false
