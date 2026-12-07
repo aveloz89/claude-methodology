@@ -258,6 +258,12 @@ GUARD_PUSH_GLOB_RE="(^|[[:space:]])\+?([^[:space:]:]*:)?[^[:space:]:]*\*[^[:spac
 # guard_push_has_glob_dst <segmentos>: 0 si algún token del texto es un refspec
 # glob peligroso (ver GUARD_PUSH_GLOB_RE), 1 si no. Los tokens que empiezan por
 # "-" son opciones, no refspecs.
+# Tokens adyacentes: GUARD_PUSH_GLOB_RE abre con un espacio y cierra con
+# GUARD_TOKEN_END, que consume el espacio separador, y grep -o no solapa
+# matches: de "refs/tags/*:refs/tags/* refs/heads/*:refs/heads/*" solo salía el
+# primero (el del medio de tres tampoco). Por eso cada espacio en blanco se
+# DUPLICA antes del grep (sed): el primer token consume uno y el siguiente
+# todavía tiene el suyo para abrir.
 guard_push_has_glob_dst() {
   local tok dst prefix
   while IFS= read -r tok; do
@@ -275,7 +281,7 @@ guard_push_has_glob_dst() {
       refs/*) ;;
       *) return 0 ;;
     esac
-  done < <(printf '%s\n' "$1" | grep -oE "$GUARD_PUSH_GLOB_RE")
+  done < <(printf '%s\n' "$1" | sed -E 's/[[:space:]]/&&/g' | grep -oE "$GUARD_PUSH_GLOB_RE")
   return 1
 }
 
