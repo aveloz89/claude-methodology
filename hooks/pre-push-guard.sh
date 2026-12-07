@@ -90,7 +90,7 @@ if echo "$SANITIZED_COMMAND" | grep -qE "$CD_PUSHD_RE"; then
   BASE_DIR=$(cd "$CD_PATH" 2>/dev/null && pwd -P) || _ppg_block_tree "la ruta '$CD_PATH' no existe"
   TARGET_DIR=$(git -C "$BASE_DIR" rev-parse --show-toplevel 2>/dev/null) || _ppg_block_tree "'$CD_PATH' no es un repo git"
 else
-  BASE_DIR=$(guard_session_dir) || _ppg_block_tree "el cwd del input no es un directorio ($INPUT_CWD)"
+  BASE_DIR=$(guard_session_dir) || _ppg_block_tree "el cwd del input no es un directorio"
   TARGET_DIR=$(git -C "$BASE_DIR" rev-parse --show-toplevel 2>/dev/null) || TARGET_DIR="$BASE_DIR"
 fi
 SESSION_DIR="$BASE_DIR"

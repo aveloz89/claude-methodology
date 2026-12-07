@@ -277,7 +277,7 @@ if [ -z "$EXPLICIT_REPO" ] && [ -n "$INPUT_CWD" ]; then
   PROC_CWD=$(pwd -P)
   IN_CWD=$(cd "$INPUT_CWD" 2>/dev/null && pwd -P)
   if [ -z "$IN_CWD" ] || [ "$IN_CWD" != "$PROC_CWD" ]; then
-    block "Blocked: el cwd del comando (${INPUT_CWD}) no coincide con el directorio donde corre este hook (${PROC_CWD}); sin --repo explícito el guard no sabe qué repo verificar. Usa --repo owner/repo. ${MERGE_FORM_HELP}"
+    block "Blocked: el cwd del comando no coincide con el directorio donde corre este hook (${PROC_CWD}); sin --repo explícito el guard no sabe qué repo verificar. Usa --repo owner/repo. ${MERGE_FORM_HELP}"
   fi
 fi
 

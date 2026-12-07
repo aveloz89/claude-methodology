@@ -417,6 +417,17 @@ rm -f "$R1_ENV_ERR"
 HOOK_JSON_CWD="/nonexistent-$$" assert_ppg_blocked_msg "pre-push-guard: .cwd inexistente bloquea en vez de caer al cwd del proceso (R1)" \
   "git push origin feature/x" "$R1_FEAT_REPO" "el cwd del input no es un directorio"
 R1_FILE_CWD="$R1_PLAIN_DIR/afile"; : > "$R1_FILE_CWD"
+# #148: el valor de .cwd (dato del payload) no se interpola en el mensaje de bloqueo.
+R148_ERR=$(mktemp); R148_RC=0
+jq -n --arg cmd "git push origin feature/x" '{tool_input: {command: $cmd}, cwd: "/no/existe/secreto-148"}' \
+  | (cd "$R1_FEAT_REPO" && bash "$HOOKS_DIR/pre-push-guard.sh" > /dev/null 2>"$R148_ERR") || R148_RC=$?
+TOTAL=$((TOTAL + 1))
+if [ "$R148_RC" -eq 2 ] && grep -qF "el cwd del input no es un directorio" "$R148_ERR" && ! grep -qF "secreto-148" "$R148_ERR"; then
+  echo -e "${GREEN}PASS${NC}: pre-push-guard: el mensaje de .cwd inválido no interpola el valor del payload (#148)"; PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: pre-push-guard: el mensaje de .cwd inválido no interpola el valor del payload (#148) (exit $R148_RC: $(cat "$R148_ERR"))"; FAIL=$((FAIL + 1))
+fi
+rm -f "$R148_ERR"
 HOOK_JSON_CWD="$R1_FILE_CWD" assert_ppg_blocked_msg "pre-push-guard: .cwd que es un archivo bloquea (R1)" \
   "git push origin feature/x" "$R1_FEAT_REPO" "$R1_MSG"
 rm -rf "$R1_MAIN_REPO" "$R1_FEAT_REPO" "$R1_PLAIN_DIR"
@@ -6120,6 +6131,19 @@ assert_pmc_cwd_blocked_no_calls "[#73][M2] .cwd distinto del cwd del proceso, si
 # M3: .cwd inexistente, sin --repo -> bloquea sin consultar.
 assert_pmc_cwd_blocked_no_calls "[#73][M3] .cwd inexistente, sin --repo -> bloquea sin consultar" \
   "gh pr merge 45" "/nonexistent-pmc-cwd-$$" "--repo"
+
+# #148: el valor de .cwd (dato del payload) no se interpola en el mensaje de bloqueo.
+PMC_SECRET_DIR="$PMC_OTHER_DIR/secreto-148"; mkdir -p "$PMC_SECRET_DIR"
+PMC148_ERR=$(mktemp); PMC148_RC=0
+jq -n --arg cmd "gh pr merge 45" --arg cwd "$PMC_SECRET_DIR" '{tool_input: {command: $cmd}, cwd: $cwd}' \
+  | PATH="$FAKE_GH_PMC_CWD_DIR:$PATH" bash "$HOOKS_DIR/pre-merge-check.sh" > /dev/null 2>"$PMC148_ERR" || PMC148_RC=$?
+TOTAL=$((TOTAL + 1))
+if [ "$PMC148_RC" -eq 2 ] && grep -qF "no coincide con el directorio donde corre este hook" "$PMC148_ERR" && ! grep -qF "secreto-148" "$PMC148_ERR"; then
+  echo -e "${GREEN}PASS${NC}: [#148] pre-merge-check: el mensaje de cwd discrepante no interpola el valor del payload"; PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: [#148] pre-merge-check: el mensaje de cwd discrepante no interpola el valor del payload (exit $PMC148_RC: $(cat "$PMC148_ERR"))"; FAIL=$((FAIL + 1))
+fi
+rm -f "$PMC148_ERR"
 
 # M4: .cwd distinto, pero con --repo explícito -> el check de cwd no aplica
 # (--repo YA es el remedio que el mensaje de M2/M3 sugiere), continúa
