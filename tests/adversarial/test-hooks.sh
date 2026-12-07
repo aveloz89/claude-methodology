@@ -6307,11 +6307,12 @@ REDOS_WATCHDOG_SECONDS=8
 # como heredoc bien formado, no solo el caso patológico.
 build_redos_heredoc() {
   local lines="$1" terminator="$2" i
-  printf 'cat <<EOF\n'
+  # El terminador indentado solo cierra con "<<-" y tabs (bash: "<<EOF" exige "EOF" en la columna 0).
+  if [ "$terminator" = "indented" ]; then printf 'cat <<-EOF\n'; else printf 'cat <<EOF\n'; fi
   for i in $(seq 1 "$lines"); do
     printf 'linea %s de relleno\n' "$i"
   done
-  [ "$terminator" = "indented" ] && printf '  EOF\n'
+  [ "$terminator" = "indented" ] && printf '\tEOF\n'
   return 0
 }
 
@@ -6740,6 +6741,113 @@ assert_guard_sanitize_bounded "guard_sanitize [contexto]: delimitador 'EOF#' (co
 assert_guard_sanitize_bounded "guard_sanitize [contexto]: heredoc sin terminador no quita nada" \
   "$(printf 'cat <<EOF\n%s\n' "$HD_PUSH")" \
   "$(printf 'cat <<EOF\n%s' "$HD_PUSH")"
+
+# (b.8) Regresiones fail-open halladas en review (lote 2). Cada caso: unitario
+# exacto contra guard_sanitize y de punta a punta contra pre-push-guard.
+# Fix de raíz: el escáner emite el resultado final, y una comilla que queda en
+# texto dejado visible por duda no empareja con nada posterior.
+B8_P='git push origin HEAD:main'
+B8_NL=$'\n'
+B8_CR=$'\r'
+# Casos: nombre | comando | saneado esperado (placeholder " ").
+B8_NAMES=(); B8_CMDS=(); B8_EXPS=()
+b8_add() { B8_NAMES+=("$1"); B8_CMDS+=("$2"); B8_EXPS+=("$3"); }
+b8_add "1 backticks dentro de comillas dobles" \
+  "x=\"\`echo \"a # b\"\`\" && $B8_P" "x=  && $B8_P"
+b8_add "2 ')' de un patrón de case dentro de \"\$( )\"" \
+  "x=\"\$(case \$y in a) echo \"v #1\";; esac)\" && $B8_P" "x=  && $B8_P"
+b8_add "3 heredoc dentro de backticks con apóstrofo en el cuerpo" \
+  "x=\`cat <<EOF${B8_NL}it's body${B8_NL}EOF${B8_NL}\`${B8_NL}$B8_P${B8_NL}echo 'x'" \
+  "x=\`cat ${B8_NL}\`${B8_NL}$B8_P${B8_NL}echo  "
+b8_add "4 '[[' literal que no es condicional" \
+  "echo [[ foo && cat <<EOF${B8_NL}it's${B8_NL}EOF${B8_NL}$B8_P${B8_NL}echo 'x'" \
+  "echo [[ foo && cat ${B8_NL}$B8_P${B8_NL}echo  "
+b8_add "5a '#' dentro de [[ ]] tras '(' (^(#|\$))" \
+  "[[ x =~ ^(#|\$) ]] || $B8_P" "[[ x =~ ^(#|\$) ]] || $B8_P"
+b8_add "5b '#' dentro de [[ ]] en un for" \
+  "for l in a; do [[ \$l =~ ^(#|//) ]] && continue; done; $B8_P" \
+  "for l in a; do [[ \$l =~ ^(#|//) ]] && continue; done; $B8_P"
+b8_add "5c '#' dentro de [[ ]] tras '|' y espacio" \
+  "[[ x =~ (a| #) ]] || $B8_P" "[[ x =~ (a| #) ]] || $B8_P"
+b8_add "5d '#' dentro de [[ ]] tras '|'" \
+  "[[ x =~ a|#b ]] || $B8_P" "[[ x =~ a|#b ]] || $B8_P"
+b8_add "6 terminador partido con '\\'+newline en heredoc sin comillas" \
+  "cat <<EOF${B8_NL}x${B8_NL}EO\\${B8_NL}F${B8_NL}$B8_P${B8_NL}EOF" \
+  "cat ${B8_NL}$B8_P${B8_NL}EOF"
+b8_add "7 heredoc abierto en \$( ) que cierra en la misma línea no tiene cuerpo" \
+  "x=\$(cat <<EOF)${B8_NL}$B8_P${B8_NL}EOF" "x=\$(cat <<EOF)${B8_NL}$B8_P${B8_NL}EOF"
+b8_add "8 terminador con espacios iniciales no cierra" \
+  "cat <<EOF${B8_NL}  EOF${B8_NL}it's${B8_NL}EOF${B8_NL}$B8_P${B8_NL}echo 'x'" \
+  "cat ${B8_NL}$B8_P${B8_NL}echo  "
+b8_add "8b '<<-' cierra con tabs iniciales" \
+  "cat <<-EOF${B8_NL}"$'\t'"EOF${B8_NL}$B8_P" "cat ${B8_NL}$B8_P"
+b8_add "9 CRLF: el delimitador incluye el CR" \
+  "cat <<EOF${B8_CR}${B8_NL}body${B8_CR}${B8_NL}EOF${B8_CR}${B8_NL}$B8_P" "cat ${B8_NL}$B8_P"
+b8_add "9b CRLF: un terminador sin CR no cierra (heredoc sin terminador, queda visible)" \
+  "cat <<EOF${B8_CR}${B8_NL}it's${B8_NL}EOF${B8_NL}$B8_P${B8_NL}echo 'x'" \
+  "cat <<EOF${B8_CR}${B8_NL}its${B8_NL}EOF${B8_NL}$B8_P${B8_NL}echo x"
+b8_add "10a extglob '@(#a)': '#' tras '(' no abre comentario" \
+  "echo @(#a) && $B8_P" "echo @(#a) && $B8_P"
+b8_add "10b zsh '(#i)': '#' tras '(' no abre comentario" \
+  "echo (#i)x && $B8_P" "echo (#i)x && $B8_P"
+b8_add "10c case '(a|#b)': '#' tras '|' no abre comentario" \
+  "case x in (a|#b) :;; esac; $B8_P" "case x in (a|#b) :;; esac; $B8_P"
+b8_add "R1 comilla escapada fuera de comillas no abre comilla" \
+  "echo \\'; $B8_P; echo \\'" "echo \\'; $B8_P; echo \\'"
+b8_add "R2 \$'it\\'s' es un span (el \\' interno es un escape)" \
+  "echo \$'it\\'s' && $B8_P" "echo   && $B8_P"
+b8_add "R3 delimitador no reconocido (<<\$X): su cuerpo con apóstrofo no empareja" \
+  "cat <<\$X${B8_NL}it's${B8_NL}\$X${B8_NL}$B8_P${B8_NL}echo 'x'" \
+  "cat <<\$X${B8_NL}its${B8_NL}\$X${B8_NL}$B8_P${B8_NL}echo x"
+b8_add "R4 '#' de frontera dudosa tras ')': la comilla no empareja" \
+  "(true)# it's${B8_NL}$B8_P${B8_NL}echo 'x'" "(true)# its${B8_NL}$B8_P${B8_NL}echo  "
+b8_add "R5 heredoc sin terminador con apóstrofo: no empareja" \
+  "cat <<EOF${B8_NL}it's${B8_NL}$B8_P${B8_NL}echo 'x'" \
+  "cat <<EOF${B8_NL}its${B8_NL}$B8_P${B8_NL}echo x"
+b8_add "R6 '((' sin cerrar con un heredoc y apóstrofo después" \
+  "((x=1${B8_NL}cat <<EOF${B8_NL}it's${B8_NL}EOF${B8_NL}$B8_P${B8_NL}echo 'x'" \
+  "((x=1${B8_NL}cat <<EOF${B8_NL}its${B8_NL}EOF${B8_NL}$B8_P${B8_NL}echo x"
+for b8_i in "${!B8_NAMES[@]}"; do
+  assert_guard_sanitize_bounded "guard_sanitize [lote2] ${B8_NAMES[$b8_i]}: el push queda visible" \
+    "${B8_CMDS[$b8_i]}" "${B8_EXPS[$b8_i]}"
+  assert_blocked_cmd "pre-push-guard [lote2] ${B8_NAMES[$b8_i]} bloquea" \
+    "pre-push-guard.sh" "${B8_CMDS[$b8_i]}" "$PATH" "$PWD"
+done
+# Controles: lo que bash NO ejecuta (cuerpo de heredoc) no bloquea.
+assert_allowed_cmd "pre-push-guard [lote2] control: terminador partido con '\\' en heredoc CON comillas (no une) deja el push en el cuerpo" \
+  "pre-push-guard.sh" "cat <<'EOF'${B8_NL}x${B8_NL}EO\\${B8_NL}F${B8_NL}$B8_P${B8_NL}EOF" "$PATH" "$PWD"
+assert_allowed_cmd "pre-push-guard [lote2] control: 'foo\\' + EOF en heredoc sin comillas une las líneas y el push sigue en el cuerpo" \
+  "pre-push-guard.sh" "cat <<EOF${B8_NL}foo\\${B8_NL}EOF${B8_NL}$B8_P${B8_NL}EOF" "$PATH" "$PWD"
+assert_allowed_cmd "pre-push-guard [lote2] control: '#' dentro de un comentario real con push no bloquea" \
+  "pre-push-guard.sh" "true # it's $B8_P${B8_NL}echo 'x'" "$PATH" "$PWD"
+
+# 11: sin "cat" en PATH el programa de saneo sigue cargado; un programa vacío es fallo (fail-closed).
+B8_NOCAT_DIR=$(mktemp -d)
+for b8_b in bash perl; do ln -s "$(command -v "$b8_b")" "$B8_NOCAT_DIR/$b8_b"; done
+TOTAL=$((TOTAL + 1))
+B8_OUT=$(PATH="$B8_NOCAT_DIR" "$B8_NOCAT_DIR/bash" -c 'source "$1"; guard_sanitize "echo \"gh pr merge 5\" # x"; echo "|rc=$?"' _ "$HOOKS_DIR/lib/guard-matching.sh" 2>&1)
+if [ "$B8_OUT" = "echo   |rc=0" ]; then
+  echo -e "${GREEN}PASS${NC}: guard_sanitize [lote2] 11: sin 'cat' en PATH el saneo funciona"; PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: guard_sanitize [lote2] 11: sin 'cat' en PATH el saneo funciona (salida: $B8_OUT)"; FAIL=$((FAIL + 1))
+fi
+TOTAL=$((TOTAL + 1))
+B8_OUT=$(GUARD_SANITIZE_PERL_SRC='' bash -c 'source "$1"; GUARD_SANITIZE_PERL_SRC=; guard_sanitize "echo \"gh pr merge 5\""; echo "|rc=$?"' _ "$HOOKS_DIR/lib/guard-matching.sh" 2>/dev/null)
+if [ "$B8_OUT" = 'echo "gh pr merge 5"|rc=1' ]; then
+  echo -e "${GREEN}PASS${NC}: guard_sanitize [lote2] 11: programa de saneo vacío = fallo (rc 1, texto sin sanear)"; PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: guard_sanitize [lote2] 11: programa de saneo vacío = fallo (rc 1, texto sin sanear) (salida: $B8_OUT)"; FAIL=$((FAIL + 1))
+fi
+rm -rf "$B8_NOCAT_DIR"
+
+# 12: coste lineal con 20000 heredocs de delimitadores distintos (cerrados y sin cerrar).
+B8_PERF_OPEN=$(awk 'BEGIN{for(i=1;i<=20000;i++)print "cat <<D" i}')
+assert_guard_sanitize_bounded "guard_sanitize [lote2] 12: 20000 heredocs distintos sin cerrar terminan a tiempo y quedan visibles" \
+  "$B8_PERF_OPEN" "$B8_PERF_OPEN"
+B8_PERF_CLOSED=$(awk 'BEGIN{for(i=1;i<=20000;i++)print "cat <<D" i "\nx\nD" i}')
+B8_PERF_CLOSED_EXP=$(awk 'BEGIN{for(i=1;i<=20000;i++)print "cat "}')
+assert_guard_sanitize_bounded "guard_sanitize [lote2] 12: 20000 heredocs distintos cerrados terminan a tiempo" \
+  "$B8_PERF_CLOSED" "$B8_PERF_CLOSED_EXP"
 
 # De punta a punta con los hooks reales (cwd cualquiera: el bloqueo por
 # destino main ocurre antes de cualquier suite).
