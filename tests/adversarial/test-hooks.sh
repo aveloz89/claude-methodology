@@ -9180,6 +9180,65 @@ dr_ok=1; echo "$DR_OUT" | grep -qF "Todos los servicios tienen hot reload" && ! 
 dr_report "docker-refresh: package.json de un repo ajeno (GIT_DIR) no dispara --build" "$dr_ok" "salida: $DR_OUT"
 rm -rf "$DR_OUTER"
 
+# Rango de archivos cambiados (#134): lo recién pusheado, no solo el último commit.
+# dr_range_repo <dir> <con remoto 0/1>: repo con commit base (compose.yml con el bind
+# ya cableado a $DR_FIXTURE) en el branch feature/x; con remoto, origin es un bare local
+# y la base se publica como main (el primer push del branch aún no existe).
+dr_git() { local d="$1"; shift; git -C "$d" -c user.email=t@t -c user.name=t "$@"; }
+dr_range_repo() {
+  local d="$1"
+  git init -q -b main "$d" 2>/dev/null
+  : > "$d/compose.yml"; dr_git "$d" add compose.yml
+  dr_git "$d" commit -q -m base 2>/dev/null
+  if [ "$2" = 1 ]; then
+    git init -q --bare "$d.git" 2>/dev/null
+    git -C "$d" remote add origin "$d.git"
+    git -C "$d" push -q origin main 2>/dev/null
+  fi
+  git -C "$d" checkout -q -b feature/x 2>/dev/null
+}
+dr_commit_file() { # <repo> <archivo|"-" para commit vacío>
+  if [ "$2" = "-" ]; then dr_git "$1" commit -q --allow-empty -m "c-$RANDOM" 2>/dev/null
+  else : > "$1/$2"; dr_git "$1" add "$2"; dr_git "$1" commit -q -m "c-$2" 2>/dev/null; fi
+}
+DR_RANGE=$(mktemp -d); DR_RANGE=$(cd "$DR_RANGE" && pwd -P)
+
+# (a) push de 3 commits con package.json en el primero, a un upstream existente.
+dr_range_repo "$DR_RANGE/a" 1; dr_fixture_bind "$DR_RANGE/a"
+git -C "$DR_RANGE/a" push -q -u origin feature/x 2>/dev/null
+dr_commit_file "$DR_RANGE/a" package.json; dr_commit_file "$DR_RANGE/a" -; dr_commit_file "$DR_RANGE/a" notes.txt
+git -C "$DR_RANGE/a" push -q 2>/dev/null
+DR_OUT=$(dr_run "$DR_RANGE/a" "$DR_PUSH_JSON")
+dr_ok=1; echo "$DR_OUT" | grep -qF "docker compose up -d --build web" && dr_ok=0
+dr_report "docker-refresh: push de 3 commits con package.json en el primero pide --build" "$dr_ok" "salida: $DR_OUT"
+
+# (b) un push posterior sin dependencias no hereda el package.json del push anterior.
+dr_commit_file "$DR_RANGE/a" -
+git -C "$DR_RANGE/a" push -q 2>/dev/null
+DR_OUT=$(dr_run "$DR_RANGE/a" "$DR_PUSH_JSON")
+dr_ok=1; echo "$DR_OUT" | grep -qF "Todos los servicios tienen hot reload" && ! echo "$DR_OUT" | grep -qF -e "--build" && dr_ok=0
+dr_report "docker-refresh: el push siguiente sin dependencias no pide --build (rango = lo recién pusheado)" "$dr_ok" "salida: $DR_OUT"
+
+# (c) primer push del branch: sin entrada previa en el reflog, merge-base con origin/main.
+dr_range_repo "$DR_RANGE/c" 1; dr_fixture_bind "$DR_RANGE/c"
+dr_commit_file "$DR_RANGE/c" package.json; dr_commit_file "$DR_RANGE/c" -; dr_commit_file "$DR_RANGE/c" notes.txt
+git -C "$DR_RANGE/c" push -q -u origin feature/x 2>/dev/null
+DR_OUT=$(dr_run "$DR_RANGE/c" "$DR_PUSH_JSON")
+dr_ok=1; echo "$DR_OUT" | grep -qF "docker compose up -d --build web" && dr_ok=0
+dr_report "docker-refresh: primer push del branch con package.json fuera del último commit pide --build" "$dr_ok" "salida: $DR_OUT"
+
+# (d) sin upstream ni base resoluble: cae a HEAD~1..HEAD (solo el último commit cuenta).
+dr_range_repo "$DR_RANGE/d" 0; dr_fixture_bind "$DR_RANGE/d"
+dr_commit_file "$DR_RANGE/d" package.json; dr_commit_file "$DR_RANGE/d" -; dr_commit_file "$DR_RANGE/d" notes.txt
+DR_OUT=$(dr_run "$DR_RANGE/d" "$DR_PUSH_JSON")
+dr_ok=1; echo "$DR_OUT" | grep -qF "Todos los servicios tienen hot reload" && ! echo "$DR_OUT" | grep -qF -e "--build" && dr_ok=0
+dr_report "docker-refresh: sin upstream ni base cae a HEAD~1..HEAD (package.json en commit anterior no cuenta)" "$dr_ok" "salida: $DR_OUT"
+dr_commit_file "$DR_RANGE/d" package-lock.json
+DR_OUT=$(dr_run "$DR_RANGE/d" "$DR_PUSH_JSON")
+dr_ok=1; echo "$DR_OUT" | grep -qF "docker compose up -d --build web" && dr_ok=0
+dr_report "docker-refresh: sin upstream ni base, dependencia en el último commit pide --build" "$dr_ok" "salida: $DR_OUT"
+rm -rf "$DR_RANGE"
+
 # Una sola invocación de jq para la regla de hot reload con 3 servicios, y cada
 # servicio con su propio veredicto. jq falso: registra las invocaciones con
 # "--arg root" (la regla) y delega en el real.
