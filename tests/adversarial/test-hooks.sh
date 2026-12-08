@@ -6528,9 +6528,9 @@ assert_guard_sanitize_bounded "guard_sanitize: heredoc simple se sanea igual que
 # termina en dos espacios: uno de "-m ", uno del span "$(...)" completo
 # reemplazado por un espacio (regla de quotes, que corre después de la de
 # heredocs) — no es un typo, verificado byte a byte contra guard_sanitize.
-EXPECTED_NESTED_SANITIZED="git commit -m  "
+EXPECTED_NESTED_SANITIZED="$(printf 'git commit -m  \n$(cat \n)')"
 assert_guard_sanitize_bounded "guard_sanitize: heredoc anidado (nested EOF) se sanea igual que antes" \
-  "$(printf 'git commit -m "$(cat <<%sEOF\nhooks: aclarar mensaje\n\nAntes el guard bloqueaba.\nEOF\n)"\n' "'")" \
+  "$(printf 'git commit -m "$(cat <<%sEOF%s\nhooks: aclarar mensaje\n\nAntes el guard bloqueaba.\nEOF\n)"\n' "'" "'")" \
   "$EXPECTED_NESTED_SANITIZED"
 
 # (b.3) Heredoc con delimiter quoted ('NOTE_EOF' en vez de EOF). La
@@ -6731,7 +6731,7 @@ assert_guard_sanitize_bounded "guard_sanitize [contexto]: '<<' en un comentario 
   "$(printf 'cat  \n%s\nB' "$HD_PUSH")"
 assert_guard_sanitize_bounded "guard_sanitize [contexto]: heredoc dentro de \$( ) en un string (cuerpo con apóstrofe) se quita" \
   "$(printf 'git commit -m "$(cat <<'"'"'EOF'"'"'\nit'"'"'s a body\nEOF\n)" && %s\n' "$HD_PUSH")" \
-  "git commit -m   && $HD_PUSH"
+  "$(printf 'git commit -m   && %s\n$(cat \n)' "$HD_PUSH")"
 assert_guard_sanitize_bounded "guard_sanitize [contexto]: delimitador entrecomillado a medias (<<E\"OF\") se quita con delimitador EOF" \
   "$(printf 'cat <<E"OF"\nbody\nEOF\n%s\n' "$HD_PUSH")" \
   "$(printf 'cat \n%s' "$HD_PUSH")"
@@ -6753,9 +6753,9 @@ B8_CR=$'\r'
 B8_NAMES=(); B8_CMDS=(); B8_EXPS=()
 b8_add() { B8_NAMES+=("$1"); B8_CMDS+=("$2"); B8_EXPS+=("$3"); }
 b8_add "1 backticks dentro de comillas dobles" \
-  "x=\"\`echo \"a # b\"\`\" && $B8_P" "x=  && $B8_P"
+  "x=\"\`echo \"a # b\"\`\" && $B8_P" "x=  && $B8_P${B8_NL}\`echo  \`"
 b8_add "2 ')' de un patrón de case dentro de \"\$( )\"" \
-  "x=\"\$(case \$y in a) echo \"v #1\";; esac)\" && $B8_P" "x=  && $B8_P"
+  "x=\"\$(case \$y in a) echo \"v #1\";; esac)\" && $B8_P" "x=  && $B8_P${B8_NL}\$(case \$y in a) echo  ;; esac)"
 b8_add "3 heredoc dentro de backticks con apóstrofo en el cuerpo" \
   "x=\`cat <<EOF${B8_NL}it's body${B8_NL}EOF${B8_NL}\`${B8_NL}$B8_P${B8_NL}echo 'x'" \
   "x=\`cat ${B8_NL}\`${B8_NL}$B8_P${B8_NL}echo  "
@@ -6848,6 +6848,71 @@ B8_PERF_CLOSED=$(awk 'BEGIN{for(i=1;i<=20000;i++)print "cat <<D" i "\nx\nD" i}')
 B8_PERF_CLOSED_EXP=$(awk 'BEGIN{for(i=1;i<=20000;i++)print "cat "}')
 assert_guard_sanitize_bounded "guard_sanitize [lote2] 12: 20000 heredocs distintos cerrados terminan a tiempo" \
   "$B8_PERF_CLOSED" "$B8_PERF_CLOSED_EXP"
+
+# (b.9) Sustituciones de comando dentro de comillas dobles (lote 3): "$( )" y
+# backticks son código que bash ejecuta; su texto va al final del saneo (en su
+# propia línea) y solo el literal del string va al placeholder.
+B9_NAMES=(); B9_CMDS=(); B9_EXPS=()
+b9_add() { B9_NAMES+=("$1"); B9_CMDS+=("$2"); B9_EXPS+=("$3"); }
+b9_add "1 x=\"\$(push)\"" "x=\"\$($B8_P)\"" "x= ${B8_NL}\$($B8_P)"
+b9_add "2 x=\"\`push\`\"" "x=\"\`$B8_P\`\"" "x= ${B8_NL}\`$B8_P\`"
+b9_add "3 sustitución con cd en medio del string" \
+  "echo \"ok: \$(cd /tmp && $B8_P) fin\"" "echo  ${B8_NL}\$(cd /tmp && $B8_P)"
+b9_add "4 sustitución anidada" "\"\$(echo \"\$($B8_P)\")\"" \
+  " ${B8_NL}\$($B8_P)${B8_NL}\$(echo  )"
+b9_add "5 heredoc dentro de la sustitución y push posterior" \
+  "echo \"\$(cat <<EOF${B8_NL}texto${B8_NL}EOF${B8_NL})\" && $B8_P" \
+  "echo   && $B8_P${B8_NL}\$(cat ${B8_NL})"
+b9_add "6 \${x:-\$(push)} dentro de comillas" "echo \"\${x:-\$($B8_P)}\"" "echo  ${B8_NL}\$($B8_P)"
+b9_add "7 \$(@(#a)cat <<-EOF: el error de sintaxis deja el cuerpo visible" \
+  "\$(@(#a)cat <<-EOF${B8_NL}$B8_P${B8_NL}EOF" "\$(@(#a)cat <<-EOF${B8_NL}$B8_P${B8_NL}EOF"
+b9_add "8 varios heredocs en la línea, el primero sin terminador: el segundo tampoco tiene cuerpo" \
+  "cat <<A && cat <<B${B8_NL}x${B8_NL}B${B8_NL}$B8_P" "cat <<A && cat <<B${B8_NL}x${B8_NL}B${B8_NL}$B8_P"
+b9_add "9 '#' tras un backtick (comentario dentro de la sustitución) no deja abrir un heredoc" \
+  "x=\`# c <<'EOF'${B8_NL}$B8_P${B8_NL}EOF${B8_NL}\`" "x=\`# c <<EOF${B8_NL}$B8_P${B8_NL}EOF${B8_NL}\`"
+for b9_i in "${!B9_NAMES[@]}"; do
+  assert_guard_sanitize_bounded "guard_sanitize [lote3] ${B9_NAMES[$b9_i]}: el push queda visible" \
+    "${B9_CMDS[$b9_i]}" "${B9_EXPS[$b9_i]}"
+  assert_blocked_cmd "pre-push-guard [lote3] ${B9_NAMES[$b9_i]} bloquea" \
+    "pre-push-guard.sh" "${B9_CMDS[$b9_i]}" "$PATH" "$PWD"
+done
+assert_guard_sanitize_bounded "guard_sanitize [lote3] control: el literal de un string con sustitución vacía no se une al texto vecino" \
+  "git push origin HEAD:ma\"\$(echo in)\"" "git push origin HEAD:ma ${B8_NL}\$(echo in)"
+assert_guard_sanitize_bounded "guard_sanitize [lote3] control: commit con heredoc, el push del cuerpo no se ve" \
+  "git commit -m \"\$(cat <<'EOF'${B8_NL}mensaje con git push origin main en el texto${B8_NL}EOF${B8_NL})\"" \
+  "git commit -m  ${B8_NL}\$(cat ${B8_NL})"
+assert_allowed_cmd "pre-push-guard [lote3] control: commit con heredoc y el push solo en el cuerpo no bloquea" \
+  "pre-push-guard.sh" "git commit -m \"\$(cat <<'EOF'${B8_NL}mensaje con git push origin main en el texto${B8_NL}EOF${B8_NL})\"" "$PATH" "$PWD"
+assert_allowed_cmd "pre-push-guard [lote3] control: push solo en el cuerpo de un heredoc dentro de \"\$( )\" no bloquea" \
+  "pre-push-guard.sh" "echo \"\$(cat <<EOF${B8_NL}$B8_P${B8_NL}EOF${B8_NL})\"" "$PATH" "$PWD"
+assert_allowed_cmd "pre-push-guard [lote3] control: 'echo \"no hagas git push origin main\"' no bloquea" \
+  "pre-push-guard.sh" "echo \"no hagas git push origin main\"" "$PATH" "$PWD"
+# Los demás guards ven igual el texto de las sustituciones dentro de comillas.
+assert_blocked_cmd "block-force-push [lote3]: x=\"\$(git push --force …)\" bloquea" \
+  "block-force-push.sh" "x=\"\$(git push --force origin feat)\"" "$PATH" "$PWD"
+assert_blocked_cmd "block-force-push [lote3]: backticks dentro de comillas con force push bloquean" \
+  "block-force-push.sh" "x=\"\`git push --force origin feat\`\"" "$PATH" "$PWD"
+assert_allowed_cmd "block-force-push [lote3] control: 'echo \"git push --force origin feat\"' no bloquea" \
+  "block-force-push.sh" "echo \"git push --force origin feat\"" "$PATH" "$PWD"
+assert_blocked_cmd "block-hard-reset [lote3]: x=\"\$(git reset --hard …)\" bloquea" \
+  "block-hard-reset.sh" "x=\"\$(git reset --hard HEAD~1)\"" "$PATH" "$PWD"
+assert_allowed_cmd "block-hard-reset [lote3] control: 'echo \"git reset --hard HEAD~1\"' no bloquea" \
+  "block-hard-reset.sh" "echo \"git reset --hard HEAD~1\"" "$PATH" "$PWD"
+assert_bam_blocked "block-admin-merge [lote3]: x=\"\$(gh pr merge 5 --admin)\" bloquea" \
+  "x=\"\$(gh pr merge 5 --admin)\""
+assert_pre_merge_blocked "pre-merge-check [lote3]: x=\"\$(gh pr merge 45)\" ve el merge y bloquea (forma no aceptada)" \
+  "x=\"\$(gh pr merge 45)\"" "Forma aceptada" "offline"
+assert_pre_merge_silent "pre-merge-check [lote3] control: 'echo \"gh pr merge 45\"' no dispara la verificación" \
+  "echo \"gh pr merge 45\"" ""
+
+# 3: sourcear y usar la lib bajo "set -e" y "set -u" no aborta.
+TOTAL=$((TOTAL + 1))
+B9_OUT=$(bash -c 'set -eu; source "$1"; out=$(guard_sanitize "echo \"a\" # b"); echo "[$out]rc=$?"; guard_sanitize "x" Q > /dev/null; echo fin' _ "$HOOKS_DIR/lib/guard-matching.sh" 2>&1)
+if [ "$B9_OUT" = "[echo   ]rc=0${B8_NL}fin" ]; then
+  echo -e "${GREEN}PASS${NC}: guard-matching [lote3]: la lib se sourcea y se usa bajo set -eu sin abortar"; PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: guard-matching [lote3]: la lib se sourcea y se usa bajo set -eu sin abortar (salida: $B9_OUT)"; FAIL=$((FAIL + 1))
+fi
 
 # De punta a punta con los hooks reales (cwd cualquiera: el bloqueo por
 # destino main ocurre antes de cualquier suite).
