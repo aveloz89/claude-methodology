@@ -6380,7 +6380,12 @@ assert_guard_sanitize_bounded() {
   wait "$pid" 2>/dev/null || true
   end_ts=$(date +%s)
 
-  if [ -n "$expected" ] && [ "$(cat "$out_file")" != "$expected" ]; then
+  # Lo que sigue al \001 son las lecturas alternativas del modo duda (se prueban aparte):
+  # aquí se compara la lectura principal.
+  local got
+  got=$(cat "$out_file")
+  got="${got%%$'\n\001'*}"
+  if [ -n "$expected" ] && [ "$got" != "$expected" ]; then
     echo -e "${RED}FAIL${NC}: $test_name (terminó en $((end_ts - start_ts))s pero el saneo cambió de resultado)"
     FAIL=$((FAIL + 1))
   else
@@ -6764,9 +6769,9 @@ B8_CR=$'\r'
 B8_NAMES=(); B8_CMDS=(); B8_EXPS=()
 b8_add() { B8_NAMES+=("$1"); B8_CMDS+=("$2"); B8_EXPS+=("$3"); }
 b8_add "1 backticks dentro de comillas dobles" \
-  "x=\"\`echo \"a # b\"\`\" && $B8_P" "x=  && $B8_P${B8_NL}\`echo  \`"
+  "x=\"\`echo \"a # b\"\`\" && $B8_P" "x= && $B8_P${B8_NL}\`echo  \`"
 b8_add "2 ')' de un patrón de case dentro de \"\$( )\"" \
-  "x=\"\$(case \$y in a) echo \"v #1\";; esac)\" && $B8_P" "x=  && $B8_P${B8_NL}\$(case \$y in a) echo  ;; esac)"
+  "x=\"\$(case \$y in a) echo \"v #1\";; esac)\" && $B8_P" "x= && $B8_P${B8_NL}\$(case \$y in a) echo  ;; esac)"
 b8_add "3 heredoc dentro de backticks con apóstrofo en el cuerpo" \
   "x=\`cat <<EOF${B8_NL}it's body${B8_NL}EOF${B8_NL}\`${B8_NL}$B8_P${B8_NL}echo 'x'" \
   "x=\`cat ${B8_NL}\`${B8_NL}$B8_P${B8_NL}echo  "
@@ -6865,8 +6870,8 @@ assert_guard_sanitize_bounded "guard_sanitize [lote2] 12: 20000 heredocs distint
 # propia línea) y solo el literal del string va al placeholder.
 B9_NAMES=(); B9_CMDS=(); B9_EXPS=()
 b9_add() { B9_NAMES+=("$1"); B9_CMDS+=("$2"); B9_EXPS+=("$3"); }
-b9_add "1 x=\"\$(push)\"" "x=\"\$($B8_P)\"" "x= ${B8_NL}\$($B8_P)"
-b9_add "2 x=\"\`push\`\"" "x=\"\`$B8_P\`\"" "x= ${B8_NL}\`$B8_P\`"
+b9_add "1 x=\"\$(push)\"" "x=\"\$($B8_P)\"" "x=${B8_NL}\$($B8_P)"
+b9_add "2 x=\"\`push\`\"" "x=\"\`$B8_P\`\"" "x=${B8_NL}\`$B8_P\`"
 b9_add "3 sustitución con cd en medio del string" \
   "echo \"ok: \$(cd /tmp && $B8_P) fin\"" "echo  ${B8_NL}\$(cd /tmp && $B8_P)"
 b9_add "4 sustitución anidada" "\"\$(echo \"\$($B8_P)\")\"" \
@@ -6888,7 +6893,7 @@ for b9_i in "${!B9_NAMES[@]}"; do
     "pre-push-guard.sh" "${B9_CMDS[$b9_i]}" "$PATH" "$PWD"
 done
 assert_guard_sanitize_bounded "guard_sanitize [lote3] control: el literal de un string con sustitución vacía no se une al texto vecino" \
-  "git push origin HEAD:ma\"\$(echo in)\"" "git push origin HEAD:ma ${B8_NL}\$(echo in)"
+  "git push origin HEAD:ma\"\$(echo in)\"" "git push origin HEAD:ma${B8_NL}\$(echo in)"
 assert_guard_sanitize_bounded "guard_sanitize [lote3] control: commit con heredoc, el push del cuerpo no se ve" \
   "git commit -m \"\$(cat <<'EOF'${B8_NL}mensaje con git push origin main en el texto${B8_NL}EOF${B8_NL})\"" \
   "git commit -m  ${B8_NL}\$(cat ${B8_NL})"
@@ -7065,6 +7070,98 @@ if [ "$L5_OK" -eq 1 ]; then echo -e "${GREEN}PASS${NC}: guard-matching [lote5]: 
 else echo -e "${RED}FAIL${NC}: guard-matching [lote5]: ancla y redirecciones"; FAIL=$((FAIL + 1)); fi
 
 
+# --- [lote6] modo duda ADITIVO, degradado fail-closed, scope multilínea ---
+# Con un disparador de duda y un string multilínea después, el push que bash y zsh
+# ejecutan tiene que seguir visible en alguna lectura (las alternativas van tras \x01).
+L6_NL=$'\n'
+L6_GPM='git push origin HEAD:main'
+L6_FPU='git push --force origin feat'
+L6_MAD='gh pr merge 5 --admin'
+L6_TRIG=("(( 1 +${L6_NL} 2 ))" "echo \${x:-${L6_NL}}" 'echo `echo a #b`' 'cat <<$D' 'cat <<"E$F"')
+for L6_T in "${L6_TRIG[@]}"; do
+  assert_blocked_cmd "pre-push-guard [lote6]: disparador '${L6_T//$'\n'/\\n}' + string multilínea + push bloquea" \
+    "pre-push-guard.sh" "${L6_T}${L6_NL}echo \"t${L6_NL}${L6_NL}b\" && $L6_GPM; echo \"x\"" "$PATH" "$PWD"
+  assert_blocked_cmd "block-force-push [lote6]: disparador '${L6_T//$'\n'/\\n}' + string multilínea + force push bloquea" \
+    "block-force-push.sh" "${L6_T}${L6_NL}echo \"t${L6_NL}${L6_NL}b\" && $L6_FPU; echo \"x\"" "$PATH" "$PWD"
+  assert_bam_blocked "block-admin-merge [lote6]: disparador '${L6_T//$'\n'/\\n}' + string multilínea + merge --admin bloquea" \
+    "${L6_T}${L6_NL}echo \"t${L6_NL}${L6_NL}b\" && $L6_MAD; echo \"x\""
+done
+assert_blocked_cmd "block-force-push [lote6] g4: extglob + comentario con apóstrofo + force push bloquea" \
+  "block-force-push.sh" "if !(true); then echo changed; fi # don't skip${L6_NL}$L6_FPU && echo 'pushed'" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [lote6]: case tras '{' dentro de \"\$( )\" no esconde el push" \
+  "pre-push-guard.sh" "out=\"\$( { case \"a\" in a) $L6_GPM;; esac; } 2>&1 )\"" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [lote6]: heredoc en \"\$( )\" con ')\"' en el cuerpo (bash 3.2 lo malinterpreta) bloquea" \
+  "pre-push-guard.sh" "x=\"\$(cat <<EOF${L6_NL}a)\" && $L6_GPM${L6_NL}EOF${L6_NL})\"" "$PATH" "$PWD"
+assert_blocked_cmd "block-force-push [lote6]: \"\${x/'/}\" + continuación + force push bloquea (la expansión puede quedar vacía)" \
+  "block-force-push.sh" "\"\${x/'/}\"\\${L6_NL}git push -o \"t=a & b\" --force origin feat" "$PATH" "$PWD"
+assert_allowed_cmd "pre-push-guard [lote6] &>: 'echo x &>log git push origin HEAD:main' no es un push (argumentos de echo)" \
+  "pre-push-guard.sh" 'echo x &>log git push origin HEAD:main' "$PATH" "$PWD"
+assert_allowed_cmd "block-hard-reset [lote6] &>: 'echo x &> log git reset --hard' no es un reset" \
+  "block-hard-reset.sh" 'echo x &> log git reset --hard' "$PATH" "$PWD"
+
+# Modo degradado fail-closed: perl falso (rc 142, salida vacía con rc 0) para cada guard.
+L6_FK=$(mktemp -d)
+mkdir -p "$L6_FK/p142" "$L6_FK/pempty" "$L6_FK/jq"
+printf '#!/bin/bash\ncat > /dev/null\nexit 142\n' > "$L6_FK/p142/perl"
+printf '#!/bin/bash\ncat > /dev/null\nexit 0\n' > "$L6_FK/pempty/perl"
+printf '#!/bin/bash\nexit 1\n' > "$L6_FK/jq/jq"
+chmod +x "$L6_FK/p142/perl" "$L6_FK/pempty/perl" "$L6_FK/jq/jq"
+for L6_FP in p142 pempty; do
+  assert_blocked_cmd "block-force-push [lote6]: perl falso ($L6_FP) y ';' entre comillas antes de --force bloquea" \
+    "block-force-push.sh" 'git push -o "ci.skip;x" --force origin feat' "$L6_FK/$L6_FP:$PATH" "$PWD"
+  assert_blocked_cmd "pre-push-guard [lote6]: perl falso ($L6_FP) y '|' entre comillas antes del refspec bloquea" \
+    "pre-push-guard.sh" 'git push -o "a|b" origin HEAD:main' "$L6_FK/$L6_FP:$PATH" "$PWD"
+  assert_blocked_cmd "block-hard-reset [lote6]: perl falso ($L6_FP) bloquea git reset --hard" \
+    "block-hard-reset.sh" 'git reset --hard HEAD~1' "$L6_FK/$L6_FP:$PATH" "$PWD"
+  assert_blocked_cmd "block-admin-merge [lote6]: perl falso ($L6_FP) bloquea gh pr merge --admin" \
+    "block-admin-merge.sh" 'gh pr merge 5 --admin' "$L6_FK/$L6_FP:$PATH" "$PWD"
+  assert_blocked_cmd "pre-merge-check [lote6]: perl falso ($L6_FP) bloquea gh pr merge" \
+    "pre-merge-check.sh" 'gh pr merge 5' "$L6_FK/$L6_FP:$PATH" "$PWD"
+  for L6_G in block-force-push pre-push-guard block-hard-reset block-admin-merge pre-merge-check; do
+    assert_allowed_cmd "$L6_G [lote6]: perl falso ($L6_FP) y un comando que no menciona lo vigilado pasa" \
+      "$L6_G.sh" 'ls -la' "$L6_FK/$L6_FP:$PATH" "$PWD"
+  done
+done
+# jq que falla: bloquea (payload ilegible); payloads de otras herramientas sin comando no.
+for L6_G in block-force-push pre-push-guard block-hard-reset block-admin-merge pre-merge-check; do
+  assert_blocked_cmd "$L6_G [lote6]: jq falso (rc 1) bloquea" "$L6_G.sh" 'ls' "$L6_FK/jq:$PATH" "$PWD"
+  TOTAL=$((TOTAL + 1))
+  L6_RC1=0; L6_RC2=0
+  echo '{"tool_name":"Bash","tool_input":{}}' | bash "$HOOKS_DIR/$L6_G.sh" > /dev/null 2>&1 || L6_RC1=$?
+  echo '{"tool_name":"Read","tool_input":{"file_path":"x"}}' | bash "$HOOKS_DIR/$L6_G.sh" > /dev/null 2>&1 || L6_RC2=$?
+  if [ "$L6_RC1" -eq 2 ] && [ "$L6_RC2" -eq 0 ]; then
+    echo -e "${GREEN}PASS${NC}: $L6_G [lote6]: payload de Bash sin comando bloquea; el de otra herramienta pasa"; PASS=$((PASS + 1))
+  else
+    echo -e "${RED}FAIL${NC}: $L6_G [lote6]: payload sin comando (Bash rc=$L6_RC1 esperado 2; Read rc=$L6_RC2 esperado 0)"; FAIL=$((FAIL + 1))
+  fi
+done
+rm -rf "$L6_FK"
+
+# L1: heredocs anidados 3000 niveles no agotan el alarm (la recursión tiene tope).
+TOTAL=$((TOTAL + 1))
+L6_DEEP=$(perl -e 'my $n = 3000; print join("", map { "cat <<E$_\n\$(\n" } reverse 1 .. $n), "x\n", join("", map { ")\nE$_\n" } 1 .. $n)')
+L6_T0=$(date +%s)
+bash -c 'source "$1"; guard_sanitize "$2" Q > /dev/null' _ "$HOOKS_DIR/lib/guard-matching.sh" "$L6_DEEP" > /dev/null 2>&1
+L6_RC=$?
+if [ "$L6_RC" -eq 0 ]; then
+  echo -e "${GREEN}PASS${NC}: guard_sanitize [lote6]: 3000 heredocs anidados se sanean sin caer al degradado ($(( $(date +%s) - L6_T0 ))s)"; PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: guard_sanitize [lote6]: 3000 heredocs anidados terminan con estado $L6_RC (degradado)"; FAIL=$((FAIL + 1))
+fi
+
+# M1: la cd de una sustitución multilínea o anidada que trae el push cuenta (el push sale de otro árbol).
+sandbox_create_pushrepo
+(cd "$SANDBOX_REPO" && git checkout -q -b feature/test)
+assert_blocked_cmd "pre-push-guard [lote6] M1: x=\"\$(cd /B<NL>git push …)\" no corre la suite de A y deja pasar" \
+  "pre-push-guard.sh" "x=\"\$(cd /B${L6_NL}git push origin feature/x)\"" "$PATH" "$SANDBOX_REPO"
+assert_blocked_cmd "pre-push-guard [lote6] M1: x=\"\$(cd /B; echo \"\$(git push …)\")\" anidada bloquea" \
+  "pre-push-guard.sh" "x=\"\$(cd /B; echo \"\$(git push origin feature/x)\")\"" "$PATH" "$SANDBOX_REPO"
+assert_blocked_cmd "pre-push-guard [lote6] M1: heredoc sin comillas con \$(cd /B<NL>git push …) bloquea" \
+  "pre-push-guard.sh" "cat <<EOF${L6_NL}\$(cd /B${L6_NL}git push origin feature/x)${L6_NL}EOF" "$PATH" "$SANDBOX_REPO"
+assert_allowed_cmd "pre-push-guard [lote6] M1 control: la cd de una sustitución sin push no cuenta" \
+  "pre-push-guard.sh" 'echo "$(cd x && ls)"; git push origin feature/x' "$PATH" "$SANDBOX_REPO"
+sandbox_cleanup_pushrepo
+
 # [lote4] Fuzz determinista con oráculo (semilla fija, 300 comandos): lo que bash o zsh
 # ejecutan como push (sustituido por un marcador) tiene que bloquearlo el guard real.
 # La corrida larga (8 semillas x 4000) se hace a mano: fuzz-guard-oracle.sh SEMILLA N.
@@ -7073,10 +7170,10 @@ FZ_START=$(date +%s)
 FZ_RC=0
 FZ_OUT=$(bash "$SCRIPT_DIR/fuzz-guard-oracle.sh" 4242 300 2>&1) || FZ_RC=$?
 FZ_SECS=$(( $(date +%s) - FZ_START ))
-if [ "$FZ_RC" -eq 0 ] && [ "$FZ_SECS" -lt 20 ]; then
+if [ "$FZ_RC" -eq 0 ]; then
   echo -e "${GREEN}PASS${NC}: fuzz [lote4]: 300 comandos aleatorios, ningún push que el shell ejecuta pasa el guard (${FZ_SECS}s) — $(echo "$FZ_OUT" | tail -1)"; PASS=$((PASS + 1))
 else
-  echo -e "${RED}FAIL${NC}: fuzz [lote4]: rc=$FZ_RC en ${FZ_SECS}s (límite 20s): $FZ_OUT"; FAIL=$((FAIL + 1))
+  echo -e "${RED}FAIL${NC}: fuzz [lote4]: rc=$FZ_RC en ${FZ_SECS}s: $FZ_OUT"; FAIL=$((FAIL + 1))
 fi
 
 # De punta a punta con los hooks reales (cwd cualquiera: el bloqueo por

@@ -146,6 +146,18 @@ x=$(grep -c foo case)\n
 (echo y)
  time
 $(cd x && ls)
+echo "t\n\nb" && 
+(( 1 +\n 2 ))
+echo ${x:-\n}
+echo `echo a #b`
+cat <<"E$F"\n
+cat <<$D\n
+ls !(x) # don't\n
+{ case "a" in a) echo y;; esac; }
+x="$(cd /B\n
+)"
+out="$( { case "a" in a) echo y;; esac; } 2>&1 )"
+echo 'pushed'
 TOKENS
 
 PM="git push origin HEAD:main"
@@ -186,4 +198,9 @@ for f in "$TMP"/cases/c?????; do
   fi
 done
 echo "fuzz semilla=$SEED casos=$total ejecutados=$executed fail-open=$failopen"
+# Piso: un oráculo que no ejecuta casi nada pasaría vacío (al menos 5% de los casos).
+if [ "$executed" -eq 0 ] || [ "$executed" -lt $((total / 20)) ]; then
+  echo "fuzz: solo $executed de $total casos los ejecuta el shell (piso: $((total / 20))): el oráculo pasaría vacío" >&2
+  exit 1
+fi
 [ "$failopen" -eq 0 ]

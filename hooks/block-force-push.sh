@@ -10,7 +10,7 @@ LIB="${0%/*}/lib/guard-matching.sh"
 [ -r "$LIB" ] || { echo "BLOCKED: block-force-push no operativo: falta hooks/lib/guard-matching.sh" >&2; exit 2; }
 # shellcheck source=lib/guard-matching.sh
 source "$LIB"
-guard_init "block-force-push"
+guard_init "block-force-push" Q "git push"
 
 # Un refspec forzado (+<ref>, ej. "git push origin +main") equivale a
 # --force, igual que -f dentro de un cluster corto ("-fu", "-uf").
@@ -50,7 +50,7 @@ guard_raw_push_has_quote() {
   local joined piece clean
   # Barra+newline se une solo si las barras son impares (una cantidad par son
   # barras literales y el newline separa comandos), igual que guard_sanitize.
-  joined=$(printf '%s' "$COMMAND" | perl -0777 -pe 'BEGIN { alarm 5 } s/(?<!\\)((?:\\\\)*)\\\n/$1/g')
+  joined=$(printf '%s' "$COMMAND" | perl -0777 -pe 'BEGIN { alarm 2 } s/(?<!\\)((?:\\\\)*)\\\n/$1/g')
   joined="${joined//>|/>$'\001'}"
   joined="${joined//&&/;}"
   joined="${joined//||/;}"

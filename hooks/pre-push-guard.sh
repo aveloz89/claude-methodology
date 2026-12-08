@@ -19,7 +19,7 @@ LIB="${0%/*}/lib/guard-matching.sh"
 [ -r "$LIB" ] || { echo "BLOCKED: pre-push-guard no operativo: falta hooks/lib/guard-matching.sh" >&2; exit 2; }
 # shellcheck source=lib/guard-matching.sh
 source "$LIB"
-guard_init "pre-push-guard"
+guard_init "pre-push-guard" Q "git push"
 
 # Solo interceptar git push (una mención quoted no cuenta, E2). Tolera
 # opciones de árbol ("git -C <ruta> push") y prefijo de entorno

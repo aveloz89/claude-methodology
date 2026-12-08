@@ -134,24 +134,22 @@ assert_hook_if() {
 # invocaba para comandos que empiezan por un wrapper (time, env, ...), un
 # if/then, un backtick o un "(" (decisión del usuario, ronda 1 de review). Cada
 # script valida el comando completo; medido, "echo hola" sale 0 en ~15 ms.
-for GIT_GUARD in block-force-push.sh block-hard-reset.sh pre-push-guard.sh; do
+for GIT_GUARD in block-force-push.sh block-hard-reset.sh pre-push-guard.sh block-admin-merge.sh pre-merge-check.sh; do
   assert_hook_if "$GIT_GUARD" "MISSING"
 done
-assert_hook_if "block-admin-merge.sh" "Bash(gh *)"
-assert_hook_if "pre-merge-check.sh" "Bash(gh *)"
 
 # Paridad: el resto de las entradas de hooks.json no cambió (evento, matcher,
-# script, if y timeout de las 10); solo los 3 guards de git perdieron el "if".
+# script, if y timeout de las 10); solo los guards que bloquean (git y gh) perdieron el "if".
 # Los campos se unen con US (0x1f), no con "|": el matcher de SessionStart
 # ("startup|resume|clear|compact") ya trae "|" y con ese separador un campo
 # podía confundirse con otro.
 US=$'\x1f'
 EXPECTED_HANDLERS=$(printf '%s\n' \
-  "PreToolUse${US}Bash${US}block-admin-merge.sh${US}Bash(gh *)${US}10" \
+  "PreToolUse${US}Bash${US}block-admin-merge.sh${US}-${US}10" \
   "PreToolUse${US}Bash${US}block-force-push.sh${US}-${US}10" \
   "PreToolUse${US}Bash${US}block-hard-reset.sh${US}-${US}10" \
   "PreToolUse${US}Bash${US}pre-push-guard.sh${US}-${US}600" \
-  "PreToolUse${US}Bash${US}pre-merge-check.sh${US}Bash(gh *)${US}30" \
+  "PreToolUse${US}Bash${US}pre-merge-check.sh${US}-${US}30" \
   "PostToolUse${US}Bash${US}post-pr-create.sh${US}-${US}15" \
   "PostToolUse${US}Bash${US}docker-refresh.sh${US}-${US}15" \
   "SessionStart${US}startup|resume|clear|compact${US}session-start-context.sh${US}-${US}15" \

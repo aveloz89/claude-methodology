@@ -6,7 +6,6 @@
         "hooks": [
           {
             "type": "command",
-            "if": "Bash(gh *)",
             "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/block-admin-merge.sh\"",
             "timeout": 10
           },
@@ -27,7 +26,6 @@
           },
           {
             "type": "command",
-            "if": "Bash(gh *)",
             "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/pre-merge-check.sh\"",
             "timeout": 30
           }

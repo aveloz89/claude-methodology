@@ -1,8 +1,8 @@
 #!/bin/bash
 # Verifica que un PR no tenga threads de review sin resolver, reviews
 # bloqueantes, ni CI checks fallando antes de permitir el merge.
-# hooks.json filtra con "if": "Bash(gh *)" — no reemplaza la validación de
-# abajo. Contrato PreToolUse, tres estados (único guard con el tercero):
+# hooks.json lo registra SIN "if" (el prefijo "Bash(gh *)" no ve wrappers,
+# redirecciones ni "cd x && gh …"): la validación de abajo mira el comando completo. Contrato PreToolUse, tres estados (único guard con el tercero):
 #   - bloquear: stderr + exit 2, sin stdout (ningún JSON);
 #   - silencio: exit 0 sin stdout cuando no hay nada que decidir (el comando
 #     no es un merge, o `gh pr merge --help`/`-h` exactos);
@@ -60,9 +60,9 @@ guard_init "pre-merge-check" " "
 
 # "perl falló en tiempo de ejecución" y "perl ausente" (chequeado arriba,
 # antes de leer stdin) son el mismo estado para este guard: bloquea. Los
-# otros guards que sanean (block-admin-merge.sh y los de git)
-# toleran el fallback de guard_sanitize (comando sin sanear) porque solo
-# BLOQUEAN de más sobre texto crudo — la dirección segura. Este guard es
+# otros guards que sanean (block-admin-merge.sh y los de git) también
+# bloquean en degradado cuando el texto crudo menciona lo vigilado (guard_init):
+# el texto crudo no es una dirección segura. Este guard además es
 # distinto: EXTRAE el número de PR del texto (abajo) para decidir A CUÁL
 # PR validar, y esa extracción no está anclada con GUARD_ANCHOR como el
 # check de "es una invocación real" — sobre texto sin sanear, un señuelo
