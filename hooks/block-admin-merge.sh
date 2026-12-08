@@ -16,7 +16,7 @@ guard_init "block-admin-merge" " "
 # GUARD_GH_PR_MERGE_RE (lib) tolera hasta 2 tokens entre "gh"/"pr" y entre
 # "pr"/"merge" — detecta "gh -R o/r pr merge --admin" y "gh pr -R o/r merge
 # --admin" como la misma invocación real (#77 comentario 2, D3).
-if echo "$SANITIZED_COMMAND" | grep -qE "${GUARD_ANCHOR}${GUARD_GH_PR_MERGE_RE}\b.*--admin"; then
+if echo "$SANITIZED_COMMAND" | grep -qE "${GUARD_ANCHOR}${GUARD_ENV_PREFIX}${GUARD_GH_PR_MERGE_RE}\b.*--admin"; then
   echo "BLOCKED: --admin bypasses branch protections. PRs must pass all required checks before merging." >&2
   exit 2
 fi

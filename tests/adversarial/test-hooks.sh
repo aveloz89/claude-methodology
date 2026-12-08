@@ -7017,6 +7017,54 @@ assert_allowed_cmd "block-force-push [lote4] C3g: --force-with-lease con una cd 
   "block-force-push.sh" 'echo "$(cd x && ls)"; git push --force-with-lease origin feature/x' "$PATH" "$SANDBOX_REPO"
 sandbox_cleanup_pushrepo
 
+# [lote5] Redirecciones delante del comando: bash y zsh ejecutan el comando igual; el ancla
+# (GUARD_ANCHOR/GUARD_ENV_PREFIX) las acepta. Unitario: el regex del ancla; punta a punta: el guard real.
+assert_blocked_cmd 'pre-push-guard.sh [lote5]: '\''>/dev/null git push origin HEAD:main'\'' bloquea (redirección antes del comando)' 'pre-push-guard.sh' '>/dev/null git push origin HEAD:main' "$PATH" "$PWD"
+assert_blocked_cmd 'pre-push-guard.sh [lote5]: '\''2>&1 git push origin HEAD:main'\'' bloquea (redirección antes del comando)' 'pre-push-guard.sh' '2>&1 git push origin HEAD:main' "$PATH" "$PWD"
+assert_blocked_cmd 'pre-push-guard.sh [lote5]: '\''> /dev/null git push origin HEAD:main'\'' bloquea (redirección antes del comando)' 'pre-push-guard.sh' '> /dev/null git push origin HEAD:main' "$PATH" "$PWD"
+assert_blocked_cmd 'pre-push-guard.sh [lote5]: '\''>|f git push origin HEAD:main'\'' bloquea (redirección antes del comando)' 'pre-push-guard.sh' '>|f git push origin HEAD:main' "$PATH" "$PWD"
+assert_blocked_cmd 'pre-push-guard.sh [lote5]: '\''>>f git push origin HEAD:main'\'' bloquea (redirección antes del comando)' 'pre-push-guard.sh' '>>f git push origin HEAD:main' "$PATH" "$PWD"
+assert_blocked_cmd 'pre-push-guard.sh [lote5]: '\''<<<x git push origin HEAD:main'\'' bloquea (redirección antes del comando)' 'pre-push-guard.sh' '<<<x git push origin HEAD:main' "$PATH" "$PWD"
+assert_blocked_cmd 'pre-push-guard.sh [lote5]: '\''&>log git push origin HEAD:main'\'' bloquea (redirección antes del comando)' 'pre-push-guard.sh' '&>log git push origin HEAD:main' "$PATH" "$PWD"
+assert_blocked_cmd 'pre-push-guard.sh [lote5]: '\''FOO=1 >/dev/null env git push origin HEAD:main'\'' bloquea (redirección antes del comando)' 'pre-push-guard.sh' 'FOO=1 >/dev/null env git push origin HEAD:main' "$PATH" "$PWD"
+assert_blocked_cmd 'pre-push-guard.sh [lote5]: '\''2>/dev/null >out.log git push origin HEAD:main'\'' bloquea (redirección antes del comando)' 'pre-push-guard.sh' '2>/dev/null >out.log git push origin HEAD:main' "$PATH" "$PWD"
+assert_blocked_cmd 'pre-push-guard.sh [lote5]: '\''true && 2>&1 >o git push origin HEAD:main'\'' bloquea (redirección antes del comando)' 'pre-push-guard.sh' 'true && 2>&1 >o git push origin HEAD:main' "$PATH" "$PWD"
+assert_blocked_cmd 'block-force-push.sh [lote5]: '\''2>/dev/null >out.log git push --force origin feat'\'' bloquea (redirección antes del comando)' 'block-force-push.sh' '2>/dev/null >out.log git push --force origin feat' "$PATH" "$PWD"
+assert_blocked_cmd 'block-force-push.sh [lote5]: '\''>/dev/null git push --force origin feat'\'' bloquea (redirección antes del comando)' 'block-force-push.sh' '>/dev/null git push --force origin feat' "$PATH" "$PWD"
+assert_blocked_cmd 'block-force-push.sh [lote5]: '\''&>log git push --force origin feat'\'' bloquea (redirección antes del comando)' 'block-force-push.sh' '&>log git push --force origin feat' "$PATH" "$PWD"
+assert_blocked_cmd 'block-force-push.sh [lote5]: '\''FOO=1 >/dev/null env git push --force origin feat'\'' bloquea (redirección antes del comando)' 'block-force-push.sh' 'FOO=1 >/dev/null env git push --force origin feat' "$PATH" "$PWD"
+assert_blocked_cmd 'block-hard-reset.sh [lote5]: '\''</dev/null git reset --hard HEAD~1'\'' bloquea (redirección antes del comando)' 'block-hard-reset.sh' '</dev/null git reset --hard HEAD~1' "$PATH" "$PWD"
+assert_blocked_cmd 'block-hard-reset.sh [lote5]: '\''>/dev/null git reset --hard HEAD~1'\'' bloquea (redirección antes del comando)' 'block-hard-reset.sh' '>/dev/null git reset --hard HEAD~1' "$PATH" "$PWD"
+assert_blocked_cmd 'block-hard-reset.sh [lote5]: '\''2>&1 git reset --hard HEAD~1'\'' bloquea (redirección antes del comando)' 'block-hard-reset.sh' '2>&1 git reset --hard HEAD~1' "$PATH" "$PWD"
+assert_blocked_cmd 'block-hard-reset.sh [lote5]: '\''true && >f git reset --hard HEAD~1'\'' bloquea (redirección antes del comando)' 'block-hard-reset.sh' 'true && >f git reset --hard HEAD~1' "$PATH" "$PWD"
+assert_bam_blocked 'block-admin-merge [lote5]: '\''&>log gh pr merge 5 --admin'\'' bloquea' '&>log gh pr merge 5 --admin'
+assert_bam_blocked 'block-admin-merge [lote5]: '\''>/dev/null gh pr merge 5 --admin'\'' bloquea' '>/dev/null gh pr merge 5 --admin'
+assert_bam_blocked 'block-admin-merge [lote5]: '\''2>&1 gh pr merge 5 --admin'\'' bloquea' '2>&1 gh pr merge 5 --admin'
+assert_bam_blocked "block-admin-merge [lote5]: 'env gh pr merge 5 --admin' bloquea (wrapper, hallado por el fuzz)" 'env gh pr merge 5 --admin'
+assert_bam_blocked "block-admin-merge [lote5]: 'GH_TOKEN=x >/dev/null gh pr merge 5 --admin' bloquea" 'GH_TOKEN=x >/dev/null gh pr merge 5 --admin'
+assert_blocked_cmd "block-hard-reset [lote5]: 'time>|f git reset --hard' (redirección pegada al wrapper) bloquea" "block-hard-reset.sh" 'time>|f git reset --hard HEAD~1' "$PATH" "$PWD"
+assert_allowed_cmd "pre-push-guard [lote5] control: 'echo x > git push origin main' no es un push" "pre-push-guard.sh" 'echo x > git push origin main' "$PATH" "$PWD"
+assert_allowed_cmd "pre-push-guard [lote5] control: 'git log > out.txt' no es un push" "pre-push-guard.sh" 'git log > out.txt' "$PATH" "$PWD"
+assert_allowed_cmd "block-hard-reset [lote5] control: 'echo x > git reset --hard' no es un reset" "block-hard-reset.sh" 'echo x > git reset --hard' "$PATH" "$PWD"
+assert_allowed_cmd "block-force-push [lote5] control: 'echo x > git push --force' no es un push" "block-force-push.sh" 'echo x > git push --force origin feat' "$PATH" "$PWD"
+sandbox_create_pushrepo
+(cd "$SANDBOX_REPO" && git checkout -q -b feature/test)
+assert_allowed_cmd "pre-push-guard [lote5] control: 'echo \"a\" >/dev/null && git push origin feature/x' rc 0" "pre-push-guard.sh" 'echo "a" >/dev/null && git push origin feature/x' "$PATH" "$SANDBOX_REPO"
+assert_allowed_cmd "pre-push-guard [lote5] control: '>/dev/null git push origin feature/x' rc 0 (la redirección no vuelve main el destino)" "pre-push-guard.sh" '>/dev/null git push origin feature/x' "$PATH" "$SANDBOX_REPO"
+sandbox_cleanup_pushrepo
+# Unitario del ancla: una redirección tras otra palabra no ancla; tras el separador sí.
+TOTAL=$((TOTAL + 1))
+L5_OK=1
+for L5_C in '>/dev/null git push' 'FOO=1 >/dev/null env git push' '2>&1 >o time git push' '&>log git push' '<<<x git push'; do
+  bash -c 'source "$1"; echo "$2" | grep -qE "${GUARD_ANCHOR}${GUARD_ENV_PREFIX}git\s+push"' _ "$HOOKS_DIR/lib/guard-matching.sh" "$L5_C" || { L5_OK=0; echo "  no ancla: $L5_C"; }
+done
+for L5_C in 'echo x > git push' 'git log > out.txt'; do
+  bash -c 'source "$1"; echo "$2" | grep -qE "${GUARD_ANCHOR}${GUARD_ENV_PREFIX}git\s+push"' _ "$HOOKS_DIR/lib/guard-matching.sh" "$L5_C" && { L5_OK=0; echo "  ancla de más: $L5_C"; }
+done
+if [ "$L5_OK" -eq 1 ]; then echo -e "${GREEN}PASS${NC}: guard-matching [lote5]: el ancla acepta redirecciones delante del comando y no ancla tras otra palabra"; PASS=$((PASS + 1))
+else echo -e "${RED}FAIL${NC}: guard-matching [lote5]: ancla y redirecciones"; FAIL=$((FAIL + 1)); fi
+
+
 # [lote4] Fuzz determinista con oráculo (semilla fija, 300 comandos): lo que bash o zsh
 # ejecutan como push (sustituido por un marcador) tiene que bloquearlo el guard real.
 # La corrida larga (8 semillas x 4000) se hace a mano: fuzz-guard-oracle.sh SEMILLA N.
@@ -9550,6 +9598,8 @@ assert_postpr_caso_a "post-pr-create [lote4] C3: --body \"\$(cd /tmp && echo x)\
   "$(postpr_input 'gh pr create --base dev --title "x" --body "$(cd /tmp && echo x)"' "$POSTPR_URL" "$SANDBOX_REPO")"
 assert_postpr_caso_b "post-pr-create [lote4] C3: gh pr create -R dentro de una sustitución entre comillas → CASO B" \
   "$(postpr_input 'echo "$(gh pr create -R o/x --title y)"' "$POSTPR_URL" "$SANDBOX_REPO")" "$POSTPR_REDIR_DIAG"
+assert_postpr_caso_b "post-pr-create [lote5]: '>/dev/null cd X && gh pr create' (redirección antes del cd) → CASO B" \
+  "$(postpr_input ">/dev/null cd /otro/repo && gh pr create --base dev --title 'x'" "$POSTPR_URL" "$SANDBOX_REPO")" "$POSTPR_REDIR_DIAG"
 # Formas de cd/env que cambian el árbol (Sec LOW): cada una, un caso.
 assert_postpr_caso_b "post-pr-create redirección (PR-6a): builtin cd X && gh pr create → CASO B" \
   "$(postpr_input "builtin cd /otro/repo && gh pr create --base dev --title 'x'" "$POSTPR_URL" "$SANDBOX_REPO")" "$POSTPR_REDIR_DIAG"

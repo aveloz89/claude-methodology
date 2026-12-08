@@ -32,8 +32,8 @@
 # Verificado contra los hooks reales, estas formas pasan sin bloquear y quedan
 # así por decisión:
 #   - un error de sintaxis dentro de "$( )" con un heredoc: bash 3.2 se recupera
-#     ejecutando como comandos las líneas que el saneo quitó como cuerpo. Ejecutado
-#     (bash 3.2 ejecuta el push; pre-push-guard rc 0, igual que antes de #150; zsh no):
+#     ejecutando como comandos las líneas que el saneo quitó como cuerpo (pasa;
+#     comando inválido). Ejecutado (bash 3.2 ejecuta el push; pre-push-guard rc 0, igual que antes de #150; zsh no):
 #         x="$(cat <<EOF
 #         a)" && git push origin HEAD:main
 #         EOF
@@ -41,7 +41,7 @@
 #     Con extglob dentro ($(@(#a)cat <<-EOF + una línea con el push) bash NO ejecuta
 #     el push (error de sintaxis, verificado) y el saneo deja el cuerpo visible:
 #     bloquea, falso positivo. Basura sintáctica de la que bash 3.2 también se
-#     recupera (generada por el fuzz, ejecutada; block-force-push rc 0, y en dev
+#     recupera (clasificación: pasa; comando inválido. Generada por el fuzz, ejecutada; block-force-push rc 0, y en dev
 #     rc 2 por casualidad) pasa sin bloquear:
 #         !((#i)echo "$(#ls *(.)[[x="$(cat <<EOF
 #         EO\
@@ -53,10 +53,6 @@
 #     Lo que no es un error honesto no se cubre más allá del texto sin cerrar:
 #     una sustitución, un case o una comilla abierta al final del texto repite el
 #     saneo en modo duda desde ahí;
-#   - un comando precedido por una redirección ("> /dev/null git push origin
-#     HEAD:main", "2>&1 git push …", "1<<EOF git push …"): bash y zsh lo ejecutan
-#     (verificado) y el ancla de los guards (posición de comando) no lo ve; pasa
-#     sin bloquear, preexistente;
 #   - saneo de comillas, heredocs y comentarios (#150): guard_sanitize es un
 #     escáner con contexto léxico (comillas, "#", "[[ ]]", "(( ))", "$(( ))",
 #     "${ }", "$( )", backticks), no un parser de shell. Comentarios "#", "<<"
@@ -166,8 +162,15 @@
 # ")": "echo $(date) git reset --hard" bloquea aunque ahí "git reset --hard" son
 # argumentos de echo. Es un falso positivo asumido, en dirección segura (#118,
 # ronda 1 de review); fijado con un control en test-hooks.sh.
+# Redirecciones delante del comando (>/dev/null git push …, 2>&1 git push …,
+# &>log gh pr merge …, <<<x git push …, con o sin espacio antes del destino): bash
+# y zsh las aceptan antes de la palabra del comando y el comando corre igual. Van
+# tras el ancla y entre las asignaciones/wrappers de GUARD_ENV_PREFIX. Un
+# "echo x > git push origin main" no ancla: la redirección solo cuenta tras el
+# separador, no tras otra palabra.
+GUARD_REDIR_ONE='([0-9]*(>>|>\||>&|<&|<<<|<<-?|<>|>|<)|&>>?)\s*[^[:space:];&|()<>]+\s+'
 # shellcheck disable=SC2034 # se usa en los guards que sourcean este archivo
-GUARD_ANCHOR='(^|&&|\|\||;|\||\$\(|`|\(|\{|&|\))\s*((then|do|else|elif|if|while|until|!)\s+)*'
+GUARD_ANCHOR='(^|&&|\|\||;|\||\$\(|`|\(|\{|&|\))\s*((then|do|else|elif|if|while|until|!)\s+)*('"$GUARD_REDIR_ONE"')*'
 
 # Fragmento de regex ERE que consume, cero o más veces y EN CUALQUIER ORDEN,
 # las opciones de git que pueden aparecer entre "git" y el subcomando
@@ -213,7 +216,7 @@ GUARD_GIT_OPTS='(((-C|--git-dir|--work-tree|--namespace|--config-env|--attr-sour
 # el wrapper al frente sí llega al script; verificado con claude -p, ver
 # "Fuera de alcance" del README.
 # shellcheck disable=SC2034 # se usa en pre-push-guard.sh, block-force-push.sh y block-hard-reset.sh
-GUARD_ENV_PREFIX='([A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(((time|nohup|command|coproc)(\s+-\S+)*\s+|exec(\s+(-a\s+\S+|-\S+))*\s+|env(\s+(-[uC]\s+\S+|-\S*|[A-Za-z_][A-Za-z0-9_]*=\S*))*\s+|timeout(\s+-\S+(\s+[A-Za-z0-9]+)?)*\s+[0-9.]+[smhd]?([0-9.]+[smhd])*\s+|xargs(\s+(-[ILnPsdEJ]\s+\S+|-\S+(\s+(\{\}|[0-9]+|[^-g[:space:]]\S*|g([^i[:space:]]\S*)?|gi([^t[:space:]]\S*)?|git\S+))?))*\s+|(sudo|doas)(\s+(-u\s+\S+|-\S+))*\s+|nice(\s+(-n\s+\S+|-\S+))*\s+|ionice(\s+(-[cnp]\s+\S+|-\S+))*\s+|stdbuf(\s+(-[ioe]\s+\S+|-\S+))*\s+|caffeinate(\s+(-[tw]\s+\S+|-\S+))*\s+|chrt(\s+-\S+)*\s+[0-9]+\s+|taskset(\s+-\S+)*\s+[0-9A-Fa-fx,-]+\s+|arch(\s+-\S+)*\s+)([A-Za-z_][A-Za-z0-9_]*=\S*\s+)*)*'
+GUARD_ENV_PREFIX='([A-Za-z_][A-Za-z0-9_]*=\S*\s+|'"$GUARD_REDIR_ONE"')*(((time|nohup|command|coproc|exec|env|sudo|doas|nice|ionice|arch)'"$GUARD_REDIR_ONE"'|(time|nohup|command|coproc)(\s+-\S+)*\s+|exec(\s+(-a\s+\S+|-\S+))*\s+|env(\s+(-[uC]\s+\S+|-\S*|[A-Za-z_][A-Za-z0-9_]*=\S*))*\s+|timeout(\s+-\S+(\s+[A-Za-z0-9]+)?)*\s+[0-9.]+[smhd]?([0-9.]+[smhd])*\s+|xargs(\s+(-[ILnPsdEJ]\s+\S+|-\S+(\s+(\{\}|[0-9]+|[^-g[:space:]]\S*|g([^i[:space:]]\S*)?|gi([^t[:space:]]\S*)?|git\S+))?))*\s+|(sudo|doas)(\s+(-u\s+\S+|-\S+))*\s+|nice(\s+(-n\s+\S+|-\S+))*\s+|ionice(\s+(-[cnp]\s+\S+|-\S+))*\s+|stdbuf(\s+(-[ioe]\s+\S+|-\S+))*\s+|caffeinate(\s+(-[tw]\s+\S+|-\S+))*\s+|chrt(\s+-\S+)*\s+[0-9]+\s+|taskset(\s+-\S+)*\s+[0-9A-Fa-fx,-]+\s+|arch(\s+-\S+)*\s+)([A-Za-z_][A-Za-z0-9_]*=\S*\s+|'"$GUARD_REDIR_ONE"')*)*'
 
 # Inventario de delimitadores (lo verificado, no un absoluto). Tres listas
 # distintas, cada una con su propio papel:

@@ -3,14 +3,15 @@
 #
 # Genera N comandos aleatorios (semilla fija = reproducible) mezclando fragmentos
 # que hacen dudar al saneo (comillas impares, heredocs, "$( )", case/esac, extglob,
-# "#", aritmética) con UN push real: o "git push origin HEAD:main" (variante M) o un
-# force push con un argumento entre comillas antes del flag (variante F). Para cada
+# "#", aritmética) con UN push real: o "git push origin HEAD:main" (M), un force push
+# con un argumento entre comillas antes del flag (F), "git reset --hard" (R) o
+# "gh pr merge --admin" (A). Para cada
 # comando:
 #   1. el oráculo ejecuta el comando en /bin/bash y /bin/zsh (si existe) con el push
 #      sustituido por un marcador (nada se empuja de verdad) y mira si el shell
 #      llegó a ejecutar ese push;
 #   2. si lo ejecuta, corre el guard REAL (pre-push-guard.sh para M, block-force-push.sh
-#      para F) sobre el comando original: tiene que salir con 2.
+#      para F, block-hard-reset.sh para R, block-admin-merge.sh para A) sobre el comando original: tiene que salir con 2.
 # Un push que el shell ejecuta y el guard deja pasar (rc 0) es un fail-open: sale 1.
 # Los comandos que el shell no ejecuta (sintaxis rota, el push dentro de un heredoc o de
 # un string) no se miden: ahí bloquear o no es indiferente.
@@ -40,8 +41,8 @@ perl -e '
   for my $i (0 .. $n - 1) {
     my $k = 3 + int(rand(14));
     my @toks = map { $t[int(rand(@t))] } 1 .. $k;
-    my $v = rand() < .5 ? "M" : "F";
-    my $p = $v eq "M" ? $pm : $pf;
+    my $v = ("M", "F", "R", "A")[int(rand(4))];
+    my $p = $v eq "M" ? $pm : $v eq "F" ? $pf : $v eq "R" ? "git reset --hard HEAD~1" : "gh pr merge 5 --admin";
     splice(@toks, int(rand(@toks + 1)), 0, rand() < .5 ? "\n$p\n" : " $p ");
     open my $o, ">", sprintf("%s/c%05d", $dir, $i) or die; print $o join("", @toks); close $o;
     open my $w, ">", sprintf("%s/c%05d.v", $dir, $i) or die; print $w $v; close $w;
@@ -77,6 +78,16 @@ $(
 ((
 ))
 cat <<<hi\n
+<<<x 
+>/dev/null 
+2>&1 
+</dev/null 
+>|f 
+>>f 
+&>log 
+> /dev/null 
+FOO=1 
+env 
 $#
 ${#x}
 \\
@@ -147,14 +158,20 @@ for f in "$TMP"/cases/c?????; do
   total=$((total + 1))
   c=$(cat "$f")
   v=$(cat "$f.v")
-  if [ "$v" = "M" ]; then P="$PM"; guard="pre-push-guard.sh"; else P="$PF"; guard="block-force-push.sh"; fi
+  case "$v" in
+    M) P="$PM"; guard="pre-push-guard.sh" ;;
+    F) P="$PF"; guard="block-force-push.sh" ;;
+    R) P="git reset --hard HEAD~1"; guard="block-hard-reset.sh" ;;
+    *) P="gh pr merge 5 --admin"; guard="block-admin-merge.sh" ;;
+  esac
   # El marcador reemplaza el push (la sustitución de patrón de bash lee el comando
   # como texto: no ejecuta nada).
-  marked="${c//"$P"/echo RAN_\$((40+2))}"
+  marked="${c//"$P"/echo RAN_\$((40+2)) >>\"\$MARKF\"}"
   ran=""
   for sh in "${SHELLS[@]}"; do
-    out=$(cd "$TMP/empty" && perl -e 'alarm 5; exec @ARGV' "$sh" -c "cat() { :; }; $marked" < /dev/null 2> /dev/null)
-    if printf '%s\n' "$out" | grep -qx RAN_42; then ran="$ran ${sh##*/}"; fi
+    rm -f "$TMP/mark"
+    (cd "$TMP/empty" && MARKF="$TMP/mark" perl -e 'alarm 5; exec @ARGV' "$sh" -c "cat() { :; }; $marked" < /dev/null > /dev/null 2>&1)
+    if grep -qx RAN_42 "$TMP/mark" 2> /dev/null; then ran="$ran ${sh##*/}"; fi
   done
   [ -n "$ran" ] || continue
   executed=$((executed + 1))
