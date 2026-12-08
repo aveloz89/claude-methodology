@@ -3,8 +3,10 @@
 #
 # hooks.json lo registra SIN "if": el filtro "Bash(gh *)" es por prefijo y no
 # ve "env gh pr merge --admin", ">/dev/null gh …", "GH_TOKEN=x gh …" ni
-# "cd x && gh …". El script valida el comando completo y sale rápido si no
-# menciona gh y merge.
+# "cd x && gh …". El script valida el comando completo: lo sanea (un perl por
+# lectura, ~20 ms medidos) y sale 0 si el texto no trae "gh … pr … merge … --admin"
+# en posición de comando. No hay salida temprana sobre el texto crudo: "g\h", "g''h"
+# o "mer\ge" no contienen la palabra y aun así ejecutan el merge.
 LIB="${0%/*}/lib/guard-matching.sh"
 [ -r "$LIB" ] || { echo "BLOCKED: block-admin-merge no operativo: falta hooks/lib/guard-matching.sh" >&2; exit 2; }
 # shellcheck source=lib/guard-matching.sh

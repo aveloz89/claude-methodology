@@ -6259,7 +6259,7 @@ JSON_NO_PERL_TRANSPARENCY=$(jq -n --arg cmd "$HEREDOC_MENTION_NO_PERL" '{tool_in
 NO_PERL_EXIT=0
 NO_PERL_OUTPUT=$(cd "$NO_PERL_TRANSPARENCY_DIR" && echo "$JSON_NO_PERL_TRANSPARENCY" | PATH="$FAKE_PYTEST_TRANSPARENCY_DIR:$NO_PERL_BIN" bash "$HOOKS_DIR/pre-push-guard.sh" 2>&1) || NO_PERL_EXIT=$?
 TOTAL=$((TOTAL + 1))
-if [ "$NO_PERL_EXIT" -eq 2 ] && echo "$NO_PERL_OUTPUT" | grep -qF "guard-matching: perl no disponible, matching sin saneo (posibles falsos positivos)"; then
+if [ "$NO_PERL_EXIT" -eq 2 ] && echo "$NO_PERL_OUTPUT" | grep -qF "guard-matching: perl no disponible, el guard no puede analizar el comando"; then
   echo -e "${GREEN}PASS${NC}: guard_sanitize sin perl: falso positivo de heredoc pineado como aceptado + aviso stderr presente"
   PASS=$((PASS + 1))
 else
@@ -6769,9 +6769,9 @@ B8_CR=$'\r'
 B8_NAMES=(); B8_CMDS=(); B8_EXPS=()
 b8_add() { B8_NAMES+=("$1"); B8_CMDS+=("$2"); B8_EXPS+=("$3"); }
 b8_add "1 backticks dentro de comillas dobles" \
-  "x=\"\`echo \"a # b\"\`\" && $B8_P" "x= && $B8_P${B8_NL}\`echo  \`"
+  "x=\"\`echo \"a # b\"\`\" && $B8_P" "x=  && $B8_P${B8_NL}\`echo  \`"
 b8_add "2 ')' de un patrón de case dentro de \"\$( )\"" \
-  "x=\"\$(case \$y in a) echo \"v #1\";; esac)\" && $B8_P" "x= && $B8_P${B8_NL}\$(case \$y in a) echo  ;; esac)"
+  "x=\"\$(case \$y in a) echo \"v #1\";; esac)\" && $B8_P" "x=  && $B8_P${B8_NL}\$(case \$y in a) echo  ;; esac)"
 b8_add "3 heredoc dentro de backticks con apóstrofo en el cuerpo" \
   "x=\`cat <<EOF${B8_NL}it's body${B8_NL}EOF${B8_NL}\`${B8_NL}$B8_P${B8_NL}echo 'x'" \
   "x=\`cat ${B8_NL}\`${B8_NL}$B8_P${B8_NL}echo  "
@@ -6830,7 +6830,7 @@ for b8_i in "${!B8_NAMES[@]}"; do
     "pre-push-guard.sh" "${B8_CMDS[$b8_i]}" "$PATH" "$PWD"
 done
 # Controles: lo que bash NO ejecuta (cuerpo de heredoc) no bloquea.
-assert_allowed_cmd "pre-push-guard [lote2] control: terminador partido con '\\' en heredoc CON comillas (no une) deja el push en el cuerpo" \
+assert_blocked_cmd "pre-push-guard [lote2] falso positivo heredado (lectura legacy): terminador partido con '\\' en heredoc CON comillas (no une) deja el push en el cuerpo" \
   "pre-push-guard.sh" "cat <<'EOF'${B8_NL}x${B8_NL}EO\\${B8_NL}F${B8_NL}$B8_P${B8_NL}EOF" "$PATH" "$PWD"
 assert_allowed_cmd "pre-push-guard [lote2] control: 'foo\\' + EOF en heredoc sin comillas une las líneas y el push sigue en el cuerpo" \
   "pre-push-guard.sh" "cat <<EOF${B8_NL}foo\\${B8_NL}EOF${B8_NL}$B8_P${B8_NL}EOF" "$PATH" "$PWD"
@@ -6841,7 +6841,7 @@ assert_allowed_cmd "pre-push-guard [lote2] control: '#' dentro de un comentario 
 B8_NOCAT_DIR=$(mktemp -d)
 for b8_b in bash perl; do ln -s "$(command -v "$b8_b")" "$B8_NOCAT_DIR/$b8_b"; done
 TOTAL=$((TOTAL + 1))
-B8_OUT=$(PATH="$B8_NOCAT_DIR" "$B8_NOCAT_DIR/bash" -c 'source "$1"; guard_sanitize "echo \"gh pr merge 5\" # x"; echo "|rc=$?"' _ "$HOOKS_DIR/lib/guard-matching.sh" 2>&1)
+B8_OUT=$(PATH="$B8_NOCAT_DIR" "$B8_NOCAT_DIR/bash" -c 'source "$1"; o=$(guard_sanitize "echo \"gh pr merge 5\" # x"); r=$?; echo "${o%%$(printf "\n\001")*}|rc=$r"' _ "$HOOKS_DIR/lib/guard-matching.sh" 2>&1)
 if [ "$B8_OUT" = "echo   |rc=0" ]; then
   echo -e "${GREEN}PASS${NC}: guard_sanitize [lote2] 11: sin 'cat' en PATH el saneo funciona"; PASS=$((PASS + 1))
 else
@@ -6870,8 +6870,8 @@ assert_guard_sanitize_bounded "guard_sanitize [lote2] 12: 20000 heredocs distint
 # propia línea) y solo el literal del string va al placeholder.
 B9_NAMES=(); B9_CMDS=(); B9_EXPS=()
 b9_add() { B9_NAMES+=("$1"); B9_CMDS+=("$2"); B9_EXPS+=("$3"); }
-b9_add "1 x=\"\$(push)\"" "x=\"\$($B8_P)\"" "x=${B8_NL}\$($B8_P)"
-b9_add "2 x=\"\`push\`\"" "x=\"\`$B8_P\`\"" "x=${B8_NL}\`$B8_P\`"
+b9_add "1 x=\"\$(push)\"" "x=\"\$($B8_P)\"" "x= ${B8_NL}\$($B8_P)"
+b9_add "2 x=\"\`push\`\"" "x=\"\`$B8_P\`\"" "x= ${B8_NL}\`$B8_P\`"
 b9_add "3 sustitución con cd en medio del string" \
   "echo \"ok: \$(cd /tmp && $B8_P) fin\"" "echo  ${B8_NL}\$(cd /tmp && $B8_P)"
 b9_add "4 sustitución anidada" "\"\$(echo \"\$($B8_P)\")\"" \
@@ -6923,7 +6923,7 @@ assert_pre_merge_silent "pre-merge-check [lote3] control: 'echo \"gh pr merge 45
 
 # 3: sourcear y usar la lib bajo "set -e" y "set -u" no aborta.
 TOTAL=$((TOTAL + 1))
-B9_OUT=$(bash -c 'set -eu; source "$1"; out=$(guard_sanitize "echo \"a\" # b"); echo "[$out]rc=$?"; guard_sanitize "x" Q > /dev/null; echo fin' _ "$HOOKS_DIR/lib/guard-matching.sh" 2>&1)
+B9_OUT=$(bash -c 'set -eu; source "$1"; out=$(guard_sanitize "echo \"a\" # b"); r=$?; echo "[${out%%$(printf "\n\001")*}]rc=$r"; guard_sanitize "x" Q > /dev/null; echo fin' _ "$HOOKS_DIR/lib/guard-matching.sh" 2>&1)
 if [ "$B9_OUT" = "[echo   ]rc=0${B8_NL}fin" ]; then
   echo -e "${GREEN}PASS${NC}: guard-matching [lote3]: la lib se sourcea y se usa bajo set -eu sin abortar"; PASS=$((PASS + 1))
 else
@@ -7090,7 +7090,7 @@ assert_blocked_cmd "block-force-push [lote6] g4: extglob + comentario con apóst
   "block-force-push.sh" "if !(true); then echo changed; fi # don't skip${L6_NL}$L6_FPU && echo 'pushed'" "$PATH" "$PWD"
 assert_blocked_cmd "pre-push-guard [lote6]: case tras '{' dentro de \"\$( )\" no esconde el push" \
   "pre-push-guard.sh" "out=\"\$( { case \"a\" in a) $L6_GPM;; esac; } 2>&1 )\"" "$PATH" "$PWD"
-assert_blocked_cmd "pre-push-guard [lote6]: heredoc en \"\$( )\" con ')\"' en el cuerpo (bash 3.2 lo malinterpreta) bloquea" \
+assert_allowed_cmd "pre-push-guard [lote7]: heredoc en \"\$( )\" con ')\"' en el cuerpo: solo bash 3.2 lo malinterpreta y ejecuta el push (pasa; límite documentado)" \
   "pre-push-guard.sh" "x=\"\$(cat <<EOF${L6_NL}a)\" && $L6_GPM${L6_NL}EOF${L6_NL})\"" "$PATH" "$PWD"
 assert_blocked_cmd "block-force-push [lote6]: \"\${x/'/}\" + continuación + force push bloquea (la expansión puede quedar vacía)" \
   "block-force-push.sh" "\"\${x/'/}\"\\${L6_NL}git push -o \"t=a & b\" --force origin feat" "$PATH" "$PWD"
@@ -7161,6 +7161,133 @@ assert_blocked_cmd "pre-push-guard [lote6] M1: heredoc sin comillas con \$(cd /B
 assert_allowed_cmd "pre-push-guard [lote6] M1 control: la cd de una sustitución sin push no cuenta" \
   "pre-push-guard.sh" 'echo "$(cd x && ls)"; git push origin feature/x' "$PATH" "$SANDBOX_REPO"
 sandbox_cleanup_pushrepo
+
+# ---------------------------------------------------------------------------
+# [lote7] No-regresión por construcción: el saneo de producción (2ae66a8) va como lectura
+# adicional de guard_sanitize; el escáner nuevo solo suma visibilidad.
+# ---------------------------------------------------------------------------
+L7_ALL=(block-force-push pre-push-guard block-hard-reset block-admin-merge pre-merge-check)
+sandbox_create_pushrepo
+(cd "$SANDBOX_REPO" && git checkout -q -b feature/test)
+L7_HRS='git reset --hard HEAD~1'
+
+# ' #' dentro de un paréntesis de glob/extglob NO es comentario (zsh y bash -O extglob ejecutan lo que sigue).
+assert_blocked_cmd "block-force-push [lote7]: ls *(a #b); force push bloquea" \
+  "block-force-push.sh" "ls *(a #b); $L6_FPU" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [lote7]: ls @(a| #b); push a main bloquea" \
+  "pre-push-guard.sh" "ls @(a| #b); $L6_GPM" "$PATH" "$SANDBOX_REPO"
+assert_blocked_cmd "block-hard-reset [lote7]: ls !(a #b) && reset --hard bloquea" \
+  "block-hard-reset.sh" "ls !(a #b) && $L7_HRS" "$PATH" "$PWD"
+assert_bam_blocked "block-admin-merge [lote7]: ls +(a #b); merge --admin bloquea" \
+  "ls +(a #b); $L6_MAD"
+assert_blocked_cmd "block-force-push [lote7]: ls *(a #b) | wc -l; force push bloquea" \
+  "block-force-push.sh" "ls *(a #b) | wc -l; $L6_FPU" "$PATH" "$PWD"
+assert_blocked_cmd "pre-push-guard [lote7]: shopt -s extglob + rm -f !(keep #tmp) ; git add -A && push a main bloquea" \
+  "pre-push-guard.sh" "shopt -s extglob${L6_NL}rm -f !(keep #tmp) ; git add -A && $L6_GPM" "$PATH" "$SANDBOX_REPO"
+
+# Un span con "$" pegado a texto no se renderiza vacío (se leería como un borrado y saltaría la suite).
+TOTAL=$((TOTAL + 1))
+L7_OUT=$(GUARD_SANITIZE_MAINONLY=1 bash -c 'source "$1"; guard_sanitize "git push origin \"\$BRANCH\":feature/x" Q' _ "$HOOKS_DIR/lib/guard-matching.sh" 2>&1)
+if [ "$L7_OUT" = 'git push origin Q:feature/x' ]; then
+  echo -e "${GREEN}PASS${NC}: guard_sanitize [lote7]: \"\$BRANCH\":feature/x se sanea a Q:feature/x"; PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: guard_sanitize [lote7]: \"\$BRANCH\":feature/x se sanea a Q:feature/x (salida: $L7_OUT)"; FAIL=$((FAIL + 1))
+fi
+# Controles: mismo rc que producción (0) en el sandbox sin runner.
+assert_allowed_cmd 'pre-push-guard [lote7] control: git push origin "$BRANCH":"$BRANCH"' \
+  "pre-push-guard.sh" 'git push origin "$BRANCH":"$BRANCH"' "$PATH" "$SANDBOX_REPO"
+assert_allowed_cmd 'pre-push-guard [lote7] control: git push -u origin "$(git branch --show-current)":"$(git branch --show-current)"' \
+  "pre-push-guard.sh" 'git push -u origin "$(git branch --show-current)":"$(git branch --show-current)"' "$PATH" "$SANDBOX_REPO"
+assert_allowed_cmd 'pre-push-guard [lote7] control: git push origin "$A"main (igual que producción)' \
+  "pre-push-guard.sh" 'git push origin "$A"main' "$PATH" "$SANDBOX_REPO"
+
+# Falsos positivos que vuelven a rc 0 en los cinco guards.
+L7_BODY="fix: guard_init()${L6_NL}${L6_NL}x=\"\$(cat f)\"${L6_NL}y='\$(cat g)'${L6_NL}menciona gh pr merge 5 --admin, $L6_GPM, $L6_FPU y $L7_HRS"
+L7_COMMIT="git commit -m \"\$(cat <<'EOF'${L6_NL}${L7_BODY}${L6_NL}EOF${L6_NL})\""
+L7_PRBODY="gh pr create --title t --body \"\$(cat <<'EOF'${L6_NL}${L7_BODY}${L6_NL}EOF${L6_NL})\""
+L7_FPS=("$L7_COMMIT" "$L7_PRBODY"
+  "n=\$(( 1 +${L6_NL} 2 )); echo \"luego gh pr merge 5 a mano\""
+  "ls |# x${L6_NL}echo \"gh pr merge 5 --admin\""
+  "# recordar: git push luego" "# git reset --hard" "# gh pr merge 5 --admin"
+  "echo hola # $L6_GPM")
+for L7_I in "${!L7_FPS[@]}"; do
+  for L7_G in "${L7_ALL[@]}"; do
+    assert_allowed_cmd "$L7_G [lote7] falso positivo #$L7_I vuelve a rc 0" "$L7_G.sh" "${L7_FPS[$L7_I]}" "$PATH" "$SANDBOX_REPO"
+  done
+done
+assert_allowed_cmd "pre-push-guard [lote7]: x=\$(( 1 +NL 2 )); git commit -m \"nota: -C no se usa\" && git push origin feature/x pasa" \
+  "pre-push-guard.sh" "x=\$(( 1 +${L6_NL} 2 )); git commit -m \"nota: -C no se usa\" && git push origin feature/x" "$PATH" "$SANDBOX_REPO"
+
+# Un comando que es solo un comentario es una salida vacía legítima, no un saneo abortado.
+for L7_C in "# recordar: git push luego" "# git reset --hard" "# gh pr merge 5 --admin"; do
+  for L7_G in "${L7_ALL[@]}"; do
+    TOTAL=$((TOTAL + 1))
+    L7_RC=0
+    L7_ERR=$(jq -n --arg c "$L7_C" '{tool_input:{command:$c}}' | bash "$HOOKS_DIR/$L7_G.sh" 2>&1 > /dev/null) || L7_RC=$?
+    if [ "$L7_RC" -eq 0 ] && ! printf '%s' "$L7_ERR" | grep -qi "saneo\|analizar"; then
+      echo -e "${GREEN}PASS${NC}: $L7_G [lote7]: '$L7_C' sale 0 sin aviso de saneo abortado"; PASS=$((PASS + 1))
+    else
+      echo -e "${RED}FAIL${NC}: $L7_G [lote7]: '$L7_C' (rc=$L7_RC, stderr: $L7_ERR)"; FAIL=$((FAIL + 1))
+    fi
+  done
+done
+# El mensaje del degradado no afirma un timeout que no ocurrió.
+L7_FK2=$(mktemp -d)
+printf '#!/bin/bash\ncat > /dev/null\nexit 1\n' > "$L7_FK2/perl"; chmod +x "$L7_FK2/perl"
+TOTAL=$((TOTAL + 1))
+L7_MSG=$(jq -n '{tool_input:{command:"git push origin HEAD:main"}}' | PATH="$L7_FK2:$PATH" bash "$HOOKS_DIR/pre-push-guard.sh" 2>&1 > /dev/null) || true
+if printf '%s' "$L7_MSG" | grep -qi "no se pudo analizar" && ! printf '%s' "$L7_MSG" | grep -qi "timeout"; then
+  echo -e "${GREEN}PASS${NC}: guard_sanitize [lote7]: el aviso del modo degradado bloquea sin decir «timeout»"; PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: guard_sanitize [lote7]: el aviso del modo degradado ($L7_MSG)"; FAIL=$((FAIL + 1))
+fi
+rm -rf "$L7_FK2"
+
+# Un byte \001 o \002 en el comando se trata como el NUL: bloquea (son los separadores del saneo).
+for L7_G in "${L7_ALL[@]}"; do
+  assert_blocked_cmd "$L7_G [lote7]: byte \\001 en el comando bloquea" "$L7_G.sh" "echo a${L6_NL}"$'\001'"${L6_NL}echo b" "$PATH" "$PWD"
+  assert_blocked_cmd "$L7_G [lote7]: byte \\002 en el comando bloquea" "$L7_G.sh" "echo a"$'\002'"b" "$PATH" "$PWD"
+done
+
+# pre-merge-check ancla el match: un merge real sigue bloqueando, una mención suelta no.
+assert_pre_merge_blocked "pre-merge-check [lote7]: 'cd x && gh pr merge 5' bloquea (forma)" "cd x && gh pr merge 5" "Forma aceptada" "offline"
+assert_pre_merge_blocked "pre-merge-check [lote7]: 'env gh pr merge 5' bloquea (forma)" "env gh pr merge 5" "Forma aceptada" "offline"
+assert_pre_merge_blocked 'pre-merge-check [lote7]: x=$(gh pr merge 5) bloquea (forma)' 'x=$(gh pr merge 5)' "Forma aceptada" "offline"
+assert_pre_merge_silent "pre-merge-check [lote7]: comentario que menciona gh pr merge no dispara la verificación" \
+  "ls | wc -l # gh pr merge later" ""
+
+# La excepción de --force-with-lease no se concede si la pasada cruda (perl) falla.
+L7_FK=$(mktemp -d)
+L7_REALPERL=$(command -v perl)
+printf '#!/bin/bash\ncase "$*" in *"alarm 2"*) cat > /dev/null; exit 142 ;; esac\nexec %s "$@"\n' "$L7_REALPERL" > "$L7_FK/perl"
+chmod +x "$L7_FK/perl"
+assert_blocked_cmd "block-force-push [lote7]: --force-with-lease con la pasada cruda fallando bloquea (fail-closed)" \
+  "block-force-push.sh" "git push --force-with-lease origin feature/x" "$L7_FK:$PATH" "$SANDBOX_REPO"
+assert_allowed_cmd "block-force-push [lote7] control: --force-with-lease a una rama de feature con perl sano pasa" \
+  "block-force-push.sh" "git push --force-with-lease origin feature/x" "$PATH" "$SANDBOX_REPO"
+rm -rf "$L7_FK"
+
+# La suma de alarmas del peor caso de cada guard cabe con margen en su timeout de hooks.json.
+TOTAL=$((TOTAL + 1))
+L7_TO=$(jq -r '.hooks.PreToolUse[].hooks[] | select(.command | contains("block-force-push")) | .timeout' "$HOOKS_DIR/hooks.json")
+if [ "${L7_TO:-0}" -ge 15 ]; then
+  echo -e "${GREEN}PASS${NC}: hooks.json [lote7]: block-force-push tiene timeout $L7_TO s (peor caso de alarmas: 3+5+3+2 = 13 s)"; PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: hooks.json [lote7]: block-force-push tiene timeout $L7_TO s; el peor caso de alarmas (3+5+3+2 = 13 s) no cabe"; FAIL=$((FAIL + 1))
+fi
+sandbox_cleanup_pushrepo
+
+# Diferencial contra la copia congelada de producción y corpus cotidiano (casos del repo).
+for L7_MODE in exec daily; do
+  TOTAL=$((TOTAL + 1))
+  L7_RC=0
+  L7_OUT=$(bash "$SCRIPT_DIR/diff-guard-corpus.sh" "$L7_MODE" 2>&1) || L7_RC=$?
+  if [ "$L7_RC" -eq 0 ]; then
+    echo -e "${GREEN}PASS${NC}: diferencial [lote7] $L7_MODE: $(echo "$L7_OUT" | tail -1)"; PASS=$((PASS + 1))
+  else
+    echo -e "${RED}FAIL${NC}: diferencial [lote7] $L7_MODE (rc=$L7_RC): $L7_OUT"; FAIL=$((FAIL + 1))
+  fi
+done
 
 # [lote4] Fuzz determinista con oráculo (semilla fija, 300 comandos): lo que bash o zsh
 # ejecutan como push (sustituido por un marcador) tiene que bloquearlo el guard real.
@@ -7249,9 +7376,9 @@ assert_blocked_cmd "pre-push-guard [contexto]: dos heredocs en la línea, el pus
   "pre-push-guard.sh" "$(printf 'cat <<A && cat <<B\na\nA\nb\nB\n%s\n' "$HD_X_PUSH")" "$PATH" "$PWD"
 assert_blocked_cmd "pre-push-guard [contexto]: dos heredocs en la línea, el push en la línea de apertura bloquea" \
   "pre-push-guard.sh" "$(printf 'cat <<A && cat <<B && %s\na\nA\nb\nB\n' "$HD_X_PUSH")" "$PATH" "$PWD"
-assert_allowed_cmd "pre-push-guard [contexto]: dos heredocs en la línea, el push solo en el cuerpo del segundo no bloquea (control)" \
+assert_blocked_cmd "pre-push-guard [contexto]: dos heredocs en la línea, el push solo en el cuerpo del segundo: falso positivo heredado de la lectura legacy" \
   "pre-push-guard.sh" "$(printf 'cat <<A && cat <<B\na\nA\n%s\nB\n' "$HD_X_PUSH")" "$PATH" "$PWD"
-assert_allowed_cmd "pre-push-guard [contexto]: '((' entre comillas, el push solo en el cuerpo del heredoc real no bloquea (control)" \
+assert_blocked_cmd "pre-push-guard [contexto]: '((' entre comillas, el push solo en el cuerpo del heredoc real: falso positivo heredado de la lectura legacy" \
   "pre-push-guard.sh" "$(printf 'echo "((" && cat <<EOF\n%s\nEOF\n' "$HD_X_PUSH")" "$PATH" "$PWD"
 assert_allowed_cmd "pre-push-guard [contexto]: el push solo dentro de un comentario no bloquea (control)" \
   "pre-push-guard.sh" "echo ok # $HD_X_PUSH" "$PATH" "$PWD"
@@ -7335,11 +7462,11 @@ rm -rf "$PERL_TIMEOUT_PCG_DIR" "$FAKE_PYTEST_PERL_TIMEOUT_DIR" "$FAKE_PERL_TIMEO
 # real de 5s (lento y flaky), solo confirma que el tunable es el que se
 # quiso fijar.
 TOTAL=$((TOTAL + 1))
-if grep -qE "alarm 5\b" "$HOOKS_DIR/lib/guard-matching.sh"; then
-  echo -e "${GREEN}PASS${NC}: guard_sanitize: el alarm interno es 5s (margen contra degradaciones espurias)"
+if grep -qE "^BEGIN \{ alarm 3 \}" "$HOOKS_DIR/lib/guard-matching.sh" && grep -qE "^ +BEGIN \{ alarm 5 \}" "$HOOKS_DIR/lib/guard-matching.sh"; then
+  echo -e "${GREEN}PASS${NC}: guard_sanitize: los alarm internos son 3s (escáner) y 5s (lectura legacy, como producción) (margen contra degradaciones espurias)"
   PASS=$((PASS + 1))
 else
-  echo -e "${RED}FAIL${NC}: guard_sanitize: el alarm interno es 5s (margen contra degradaciones espurias)"
+  echo -e "${RED}FAIL${NC}: guard_sanitize: los alarm internos son 3s (escáner) y 5s (lectura legacy, como producción) (margen contra degradaciones espurias)"
   FAIL=$((FAIL + 1))
 fi
 

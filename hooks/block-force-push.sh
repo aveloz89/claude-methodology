@@ -50,7 +50,11 @@ guard_raw_push_has_quote() {
   local joined piece clean
   # Barra+newline se une solo si las barras son impares (una cantidad par son
   # barras literales y el newline separa comandos), igual que guard_sanitize.
-  joined=$(printf '%s' "$COMMAND" | perl -0777 -pe 'BEGIN { alarm 2 } s/(?<!\\)((?:\\\\)*)\\\n/$1/g')
+  # Si perl falla o se agota, no se puede decidir: se trata como "lleva comilla" (bloquea). Sin
+  # esto la excepción de --force-with-lease dejaba pasar el push al quedar "joined" vacío.
+  joined=$(printf '%s' "$COMMAND" | perl -0777 -pe 'BEGIN { alarm 2 } s/(?<!\\)((?:\\\\)*)\\\n/$1/g; $_ .= "\x02"') || return 0
+  [[ "$joined" == *$'\002' ]] || return 0
+  joined="${joined%$'\002'}"
   joined="${joined//>|/>$'\001'}"
   joined="${joined//&&/;}"
   joined="${joined//||/;}"
@@ -83,7 +87,8 @@ guard_force_with_lease_allowed() {
   local dir branch push_segment push_segments
   # Una "cd" de una sustitución entre comillas (subshell) no cuenta salvo que traiga un push.
   CD_TEXT=$(guard_sanitize_scope "$COMMAND" "$SANITIZED_COMMAND" "${GUARD_ANCHOR}${GUARD_ENV_PREFIX}git\s+${GUARD_GIT_OPTS}push\b" Q)
-  if echo "$CD_TEXT" | grep -qE "$CD_PUSHD_RE"; then
+  # La lectura legacy (tras el último \001) también cuenta.
+  if printf '%s\n%s\n' "$CD_TEXT" "${SANITIZED_COMMAND##*$'\001'}" | grep -qE "$CD_PUSHD_RE"; then
     LEASE_CD_BLOCK=1
     return 1
   fi

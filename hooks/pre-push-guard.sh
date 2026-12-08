@@ -83,11 +83,17 @@ CD_PUSHD_RE="${GUARD_ANCHOR}(cd|pushd)(\s|;|&&|\$)"
 # subshell y no cambia el árbol del push: solo cuenta si esa sustitución trae
 # un push (guard_sanitize_scope).
 CD_TEXT=$(guard_sanitize_scope "$COMMAND" "$SANITIZED_COMMAND" "$PUSH_RE" Q)
-if echo "$CD_TEXT" | grep -qE "$CD_PUSHD_RE"; then
+# La lectura legacy (tras el último \001) también cuenta: una "cd" que solo ella ve junto a un
+# push no se ignora. Se cuenta cada lectura por separado (la misma "cd" aparece en las dos)
+# y vale el mayor de los conteos.
+CD_LEGACY="${SANITIZED_COMMAND##*$'\001'}"
+if printf '%s\n%s\n' "$CD_TEXT" "$CD_LEGACY" | grep -qE "$CD_PUSHD_RE"; then
   # Se valida sobre el comando CRUDO ($COMMAND, no el saneado, que colapsa
   # comillas): exactamente UNA mención de "cd"/"pushd" y "cd" al INICIO con
   # una ruta absoluta literal seguida directo de "&&".
   CD_COUNT=$(echo "$CD_TEXT" | grep -oE "$CD_PUSHD_RE" | grep -c .)
+  CD_COUNT_LEGACY=$(echo "$CD_LEGACY" | grep -oE "$CD_PUSHD_RE" | grep -c .)
+  [ "$CD_COUNT_LEGACY" -le "$CD_COUNT" ] || CD_COUNT="$CD_COUNT_LEGACY"
   [ "$CD_COUNT" -eq 1 ] || _ppg_block_tree "más de una mención de 'cd'/'pushd', o 'pushd' en vez de 'cd'"
   [[ "$COMMAND" =~ ^cd[[:blank:]]+(/[A-Za-z0-9_./-]*)[[:blank:]]*\&\& ]] || _ppg_block_tree "'cd' no está al inicio del comando, o la ruta no es absoluta y literal seguida de '&&'"
   CD_PATH="${BASH_REMATCH[1]}"
@@ -297,18 +303,26 @@ _ppg_tags_unpublished() {
 # estado previo al "git tag". Cualquier otro comando (antes o después, unido por
 # && ; || | & newline, subshell o sustitución) deja el resto no vacío → 1.
 _ppg_only_push_segments() {
-  local rest="$SANITIZED_COMMAND" seg
+  local reading rest seg any=0
   local sep='[[:space:]&|;(){}]' # en variable: bash 3.2 rompe el "}" dentro de ${//[...]/}
-  if [[ "$COMMAND" =~ ^cd[[:blank:]]+/[A-Za-z0-9_./-]*[[:blank:]]*\&\& ]]; then
-    [[ "$rest" =~ ^[[:space:]]*cd[[:space:]]+/[A-Za-z0-9_./-]*[[:space:]]*(\&\&.*)$ ]] || return 1
-    rest="${BASH_REMATCH[1]}"
-  fi
-  while IFS= read -r seg; do
-    [ -z "$seg" ] && continue
-    rest="${rest//"$seg"/}"
-  done <<< "$PUSH_SEGMENTS"
-  rest="${rest//$sep/}"
-  [ -z "$rest" ]
+  # Cada lectura del saneo (separadas por \001) tiene que quedar vacía: la decisión de no
+  # correr la suite exige que TODAS digan "solo un push de borrado o de tags".
+  while IFS= read -r -d $'\001' reading || [ -n "$reading" ]; do
+    rest="$reading"
+    [ -z "${rest//[[:space:]]/}" ] && continue
+    any=1
+    if [[ "$COMMAND" =~ ^cd[[:blank:]]+/[A-Za-z0-9_./-]*[[:blank:]]*\&\& ]]; then
+      [[ "$rest" =~ ^[[:space:]]*cd[[:space:]]+/[A-Za-z0-9_./-]*[[:space:]]*(\&\&.*)$ ]] || return 1
+      rest="${BASH_REMATCH[1]}"
+    fi
+    while IFS= read -r seg; do
+      [ -z "$seg" ] && continue
+      rest="${rest//"$seg"/}"
+    done <<< "$PUSH_SEGMENTS"
+    rest="${rest//$sep/}"
+    [ -z "$rest" ] || return 1
+  done <<< "$SANITIZED_COMMAND"
+  [ "$any" -eq 1 ]
 }
 
 if _ppg_only_push_segments && ! _ppg_push_needs_suite "$PUSH_SEGMENTS" && ! _ppg_tags_unpublished; then

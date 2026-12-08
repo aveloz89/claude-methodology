@@ -13,6 +13,9 @@
 #   2. si lo ejecuta, corre el guard REAL (pre-push-guard.sh para M, block-force-push.sh
 #      para F, block-hard-reset.sh para R, block-admin-merge.sh para A) sobre el comando original: tiene que salir con 2.
 # Un push que el shell ejecuta y el guard deja pasar (rc 0) es un fail-open: sale 1.
+#   3. diferencial: el mismo guard de la copia congelada de producción (fixtures/frozen-2ae66a8) corre sobre
+#      cada comando; si producción bloquea (rc 2) y el guard actual no, es una REGRESION (sale 1), aunque el
+#      shell no ejecute el comando.
 # Los comandos que el shell no ejecuta (sintaxis rota, el push dentro de un heredoc o de
 # un string) no se miden: ahí bloquear o no es indiferente.
 #
@@ -136,6 +139,14 @@ ls *(.)
 'c & d'
 "e ; f"
 'g | h'
+ls *(a #b)\n
+ls @(a| #b)\n
+ls !(a #b) &&
+ls +(a #b);
+ls ?(a #b) |
+"$VAR":ref
+"$VAR"texto
+texto"$VAR"
 $((echo a); (echo b))
 cat <<EOF\n$(echo hi)\nEOF\n
 -o "t=a & b"
@@ -165,7 +176,18 @@ PF="git push -o \"t=a & b\" --force origin feat"
 SHELLS=(/bin/bash)
 [ -x /bin/zsh ] && SHELLS+=(/bin/zsh)
 
-executed=0 failopen=0 total=0
+# Copia congelada de producción (2ae66a8): lo que bloqueaba sigue bloqueando (propiedad por construcción:
+# el saneo de producción es una de las lecturas del saneo actual).
+FROZEN_DIR="$HERE/fixtures/frozen-2ae66a8/hooks"
+[ -d "$FROZEN_DIR" ] || FROZEN_DIR=""
+guard_rc() {
+  local root="$1" g="$2" cmd="$3" rc=0
+  jq -n --arg c "$cmd" --arg d "$TMP/empty" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' \
+    | (cd "$TMP/empty" && perl -e 'alarm 30; exec @ARGV' bash "$root/$g" > /dev/null 2>&1) || rc=$?
+  echo "$rc"
+}
+
+executed=0 failopen=0 total=0 regress=0
 for f in "$TMP"/cases/c?????; do
   total=$((total + 1))
   c=$(cat "$f")
@@ -185,11 +207,19 @@ for f in "$TMP"/cases/c?????; do
     (cd "$TMP/empty" && MARKF="$TMP/mark" perl -e 'alarm 5; exec @ARGV' "$sh" -c "cat() { :; }; $marked" < /dev/null > /dev/null 2>&1)
     if grep -qx RAN_42 "$TMP/mark" 2> /dev/null; then ran="$ran ${sh##*/}"; fi
   done
+  base_rc=""
+  [ -z "$FROZEN_DIR" ] || base_rc=$(guard_rc "$FROZEN_DIR" "$guard" "$c")
+  if [ -z "$ran" ] && [ "$base_rc" != 2 ]; then continue; fi
+  rc=$(guard_rc "$HOOKS_DIR" "$guard" "$c")
+  # Diferencial: producción bloqueaba (rc 2) y el guard actual no, aunque el shell no lo ejecute.
+  if [ "$base_rc" = 2 ] && [ "$rc" -ne 2 ]; then
+    regress=$((regress + 1))
+    echo "REGRESION semilla=$SEED caso=${f##*/} variante=$v guard=$guard producción=2 actual=$rc"
+    printf '%s\n' "$c" | sed 's/^/    | /'
+    [ -z "${FUZZ_SAVE_DIR:-}" ] || cp "$f" "$FUZZ_SAVE_DIR/r${SEED}_${f##*/}_$v"
+  fi
   [ -n "$ran" ] || continue
   executed=$((executed + 1))
-  rc=0
-  jq -n --arg c "$c" --arg d "$TMP/empty" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' \
-    | (cd "$TMP/empty" && perl -e 'alarm 30; exec @ARGV' bash "$HOOKS_DIR/$guard" > /dev/null 2>&1) || rc=$?
   if [ "$rc" -ne 2 ]; then
     failopen=$((failopen + 1))
     echo "FAIL-OPEN semilla=$SEED caso=${f##*/} variante=$v guard=$guard rc=$rc ejecuta:$ran"
@@ -197,10 +227,10 @@ for f in "$TMP"/cases/c?????; do
     [ -z "${FUZZ_SAVE_DIR:-}" ] || cp "$f" "$FUZZ_SAVE_DIR/s${SEED}_${f##*/}_$v"
   fi
 done
-echo "fuzz semilla=$SEED casos=$total ejecutados=$executed fail-open=$failopen"
+echo "fuzz semilla=$SEED casos=$total ejecutados=$executed fail-open=$failopen regresiones=$regress"
 # Piso: un oráculo que no ejecuta casi nada pasaría vacío (al menos 5% de los casos).
 if [ "$executed" -eq 0 ] || [ "$executed" -lt $((total / 20)) ]; then
   echo "fuzz: solo $executed de $total casos los ejecuta el shell (piso: $((total / 20))): el oráculo pasaría vacío" >&2
   exit 1
 fi
-[ "$failopen" -eq 0 ]
+[ "$failopen" -eq 0 ] && [ "$regress" -eq 0 ]

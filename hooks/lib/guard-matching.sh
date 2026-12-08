@@ -33,24 +33,41 @@
 # así por decisión:
 #   - un heredoc dentro de "$( )" cuyo cuerpo trae un ")" seguido de comilla: bash
 #     3.2 cierra el "$(" en ese ")" y ejecuta lo que sigue; zsh lo parsea como
-#     heredoc y NO ejecuta ese push. Forma VÁLIDA (también con <<'EOF'):
+#     heredoc y NO ejecuta ese push. Forma VÁLIDA (también con <<'EOF', y sin
+#     comillas: x=$(cat <<EOF / a) && git push … / EOF / ) ):
 #         x="$(cat <<EOF
 #         a)" && git push origin HEAD:main
 #         EOF
 #         )"
-#     Ejecutado: bash 3.2 corre el push, zsh no. El saneo ya no la deja pasar:
-#     un cuerpo con ")" + comilla entra en el modo duda aditivo (ver abajo) y las
-#     lecturas alternativas muestran el push (pre-push-guard rc 2, verificado).
+#     Ejecutado: bash 3.2 corre el push, zsh no. Ni producción (2ae66a8) ni el saneo
+#     actual la ven: PASA. Un disparador por ")" + comilla en el cuerpo la cerraba,
+#     pero daba falsos positivos en mensajes de commit y de PR ("guard_init()",
+#     x="$(cat f)") y se quitó.
 #     Con extglob dentro ($(@(#a)cat <<-EOF + línea con el push) bash NO ejecuta el
 #     push (error de sintaxis, verificado) y el saneo bloquea: falso positivo.
 #     Basura sintáctica de la que bash 3.2 se recupera (pasa; comando inválido;
 #     ejecutada con bash 3.2, zsh no): `!((#i)echo "$(#ls *(.)[[x="$(cat <<EOF`,
-#     `EO\` + `F`, `x=$(grep -c foo case)`, `"${x/'/}"$'echo} esac)"` + push (bash 3.2 toma la `'` de `${ }` como comilla; zsh: unmatched), `"e ; f"--force))`,
+#     `EO\` + `F`, `x=$(grep -c foo case)`, `"${x/'/}"$'echo} esac)"` + push (bash 3.2
+#     toma la `'` de `${ }` como comilla; zsh: unmatched), `"e ; f"--force))`,
 #     `git push -o "t=a & b" --force origin feat`, `}`, una por línea;
-#   - saneo de comillas, heredocs y comentarios (#150): guard_sanitize es un
-#     escáner con contexto léxico (comillas, "#", "[[ ]]", "(( ))", "$(( ))",
-#     "${ }", "$( )", backticks), no un parser de shell. Comentarios "#", "<<"
-#     en posición de operador, aritmética (una "$((" o "((" cuyo contenido no es
+#   - saneo de comillas, heredocs y comentarios (#150), DOBLE LECTURA. guard_sanitize
+#     emite (1) la lectura del escáner nuevo, (2) tras un \001, las lecturas
+#     alternativas del modo duda y (3) tras el ÚLTIMO \001 la lectura legacy: el saneo
+#     de producción de la 4.2.1 (2ae66a8) congelado (GUARD_SANITIZE_LEGACY_PERL_SRC).
+#     Los guards casan sobre todo el texto: lo que producción bloqueaba sigue
+#     bloqueando sin depender de que el escáner acierte, y el escáner solo suma
+#     visibilidad. Garantiza monotonía respecto de producción (copia congelada en
+#     tests/adversarial/fixtures/frozen-2ae66a8; diff-guard-corpus.sh y el fuzz la
+#     comprueban); NO garantiza que el escáner lea como el shell, y hereda los falsos
+#     positivos de producción (dos heredocs en una línea con el push solo en el cuerpo
+#     del segundo; terminador partido con "\" en heredoc con comillas). Las
+#     decisiones que exigen ver todo (no correr la suite en un push que solo borra
+#     refs o sube tags) piden que TODAS las lecturas lo digan; el conteo de "cd"
+#     cuenta cada lectura por separado y vale el mayor. Un byte \001 o \002 en el
+#     comando se bloquea como el NUL. El escáner es un escáner con contexto léxico
+#     (comillas, "#", "[[ ]]", "(( ))", "$(( ))", "${ }", "$( )", backticks), no un
+#     parser de shell. Comentarios "#" (un " #" dentro de un paréntesis de glob o
+#     extglob NO lo es), "<<" en posición de operador, aritmética (una "$((" o "((" cuyo contenido no es
 #     aritmética cerrada es "$( ("), varios heredocs por línea, "\"+newline en el
 #     cuerpo, comillas escapadas (\'), "case … esac" dentro de "$( )" (también
 #     un "esac" tras "}", ")" o "fi" y un "case" tras "{", "(", ";", "&&", "||", "|",
@@ -58,25 +75,24 @@
 #     comando dentro de comillas dobles ("$( )", backticks, "${x:-$( )}") y en
 #     cuerpos de heredoc SIN comillas en el delimitador es código y queda VISIBLE al
 #     final, una unidad por sustitución, mientras el literal del string va al
-#     placeholder. guard_sanitize_scope trata cada sustitución (con sus líneas y
-#     anidadas) como unidad para los conteos de "cd"/"-R" (subshell).
+#     placeholder. Un span con "$" o backtick pegado a texto ("$BRANCH":feature/x)
+#     queda como Q:feature/x; solo se funde sin placeholder si completa una palabra
+#     (--force"$x", o "${x}"git en posición de comando). guard_sanitize_scope trata cada
+#     sustitución (con sus líneas y anidadas) como unidad para los conteos de
+#     "cd"/"-R" (subshell).
 #     MODO DUDA ADITIVO: ante un disparador (un "#" tras ")", "<", ">", "(" o "|";
 #     un heredoc sin terminador o con delimitador no reconocible; "[[", "${ }" o
 #     "(( ))" abiertos a través de un salto de línea; un backtick tras "#"; una
-#     sustitución, case o comilla sin cerrar al final) el saneo emite la lectura
-#     principal Y, tras una línea con \001, lecturas alternativas del tramo desde la
-#     línea del disparador: (a) el saneo normal sin duda y (b) las comillas
-#     emparejadas de forma plana asumiendo que el tramo empieza fuera de comillas,
-#     dentro de una "\"" y dentro de una "'". Los guards casan sobre todo el texto,
-#     así que bloquean si CUALQUIER lectura trae el comando: la duda solo suma
-#     visibilidad. El extglob ("!(", "*(") por sí solo no activa lecturas
-#     alternativas (no cambia cómo se leen las comillas). Una expansión entre
-#     comillas pegada a texto ("${x}"git) puede quedar vacía: se une sin
-#     placeholder. Inventario de lo EJECUTADO (shells /bin/bash 3.2 y /bin/zsh):
-#     tests/adversarial/fuzz-guard-oracle.sh genera comandos aleatorios, los corre
-#     con el push sustituido por un marcador y exige rc 2 del guard real si el shell
-#     lo ejecutó; ver el reporte del lote para semillas y N. Fuera de eso no se
-#     verificó nada más;
+#     sustitución, case o comilla sin cerrar al final) el escáner añade una lectura
+#     alternativa desde la línea del disparador: el saneo normal sin duda. Un comando
+#     que es solo un comentario es válido (salida vacía): el programa termina su
+#     salida con un centinela \002 y solo su ausencia cuenta como saneo abortado.
+#     Inventario de lo EJECUTADO (shells /bin/bash 3.2 y /bin/zsh; bash 5 no estaba
+#     disponible): tests/adversarial/fuzz-guard-oracle.sh genera comandos aleatorios,
+#     los corre con el push sustituido por un marcador y exige rc 2 del guard real si el
+#     shell lo ejecutó (y rc 2 donde producción lo daba); diff-guard-corpus.sh hace lo
+#     mismo con los casos del repo y compara los cotidianos con producción; ver el
+#     reporte del lote para semillas y N. Fuera de eso no se verificó nada más;
 #   - la flag o el subcomando en una variable (F=--force; git push $F),
 #     eval, bash -c '...'/sh -c, alias y funciones de git/gh definidas en
 #     el mismo comando o en uno anterior (w() { gh "$@"; }; w pr merge 5
@@ -361,7 +377,7 @@ GUARD_GH_PR_MERGE_RE='gh\s+(\S+\s+){0,2}pr\s+(\S+\s+){0,2}merge'
 # "cat" un programa vacío haría que "perl -pe ''" devolviera la entrada sin
 # sanear con estado 0). guard_sanitize trata un programa vacío como fallo.
 IFS= read -r -d '' GUARD_SANITIZE_PERL_SRC <<'PERL' || true
-BEGIN { alarm 5 }
+BEGIN { alarm 3 }
 # Escáner con contexto léxico que emite el resultado final (ver guard_sanitize).
 # @out: strings (texto visible) o ['q', $dolar, $interior] (span entrecomillado
 # reconocido, que el ensamblado final reemplaza por el placeholder).
@@ -379,8 +395,16 @@ my $render = sub {
     my $post = $j < @o ? substr($o[$j], 0, 1) : '';
     my $attached = ($pre ne '' && $pre !~ $dre) || ($post ne '' && $post !~ $dre) || $sp[0][1] ne '';
     my $text = join '', map { $_->[2] } @sp;
-    # Una expansión puede quedar vacía ("${x}"git es git): pegada a texto no se deja el placeholder.
-    push @res, ($attached && $text =~ m{\A[A-Za-z0-9._/:+=@%,-]*\z}) ? $text : ($attached && $text =~ /[\$\x60]/) ? '' : $ph;
+    # Un span con "$" o backtick pegado a texto es un valor desconocido: placeholder, como el
+    # saneo de producción ("$BRANCH":feature/x queda Q:feature/x, no :feature/x, que se leería
+    # como un borrado). Solo se funde sin placeholder cuando el valor puede completar una
+    # palabra: pegado a una letra anterior ("--force"$x"") o, en posición de comando, a la
+    # palabra siguiente ("${x}"git es git).
+    my $lead = '';
+    for (my $k = $#res; $k >= 0 && length($lead) < 64; $k--) { $lead = $res[$k] . $lead; }
+    my $cmdpos = $lead =~ /(?:\A|[\n;&|({])[ \t]*\z/;
+    my $glue = ($pre =~ /\A[A-Za-z0-9._-]\z/) || ($cmdpos && $post =~ /\A[A-Za-z]\z/);
+    push @res, ($attached && $text =~ m{\A[A-Za-z0-9._/:+=@%,-]*\z}) ? $text : ($attached && $text =~ /[\$\x60]/ && $glue) ? '' : $ph;
     $i = $j;
   }
   return join '', @res;
@@ -392,21 +416,6 @@ my $arith = qr/\G\$?\(\(((?:[^()\\;\x27"\x60\$]|\$[\w#?!\$@*-]|\$\{[^{}()]*\}|\(
 # visibilidad. Van al final tras una línea con \x01.
 my @ALT;
 my $depth = 0;
-my $flat = sub {
-  my ($t, $mode) = @_;
-  my ($o, $n) = ('', length $t);
-  pos($t) = 0;
-  if ($mode eq 'd') { return '' unless $t =~ /\G(?:[^"\\]|\\.)*+"/gcs; }
-  elsif ($mode eq 's') { return '' unless $t =~ /\G[^\x27]*+\x27/gc; }
-  while (pos($t) < $n) {
-    if ($t =~ /\G([^"\x27\\]++)/gc) { $o .= $1; }
-    elsif ($t =~ /\G(\\.?)/gcs) { $o .= $1; }
-    elsif ($t =~ /\G"(?:[^"\\]|\\.)*+(?:"|\z)/gcs) { $o .= $ph; }
-    elsif ($t =~ /\G\x27[^\x27]*+(?:\x27|\z)/gc) { $o .= $ph; }
-    else { last; }
-  }
-  return $o;
-};
 my $san; $san = sub {
 my ($s, $force, $nd) = @_;
 $depth++;
@@ -452,7 +461,7 @@ my $isarith = sub {
 };
 my $canq = sub {
   my ($k) = @_;
-  return 1 unless $doubt || $dq;
+  return 1 unless $doubt || $dq || $dl;
   pos($s) = $pos;
   return $k eq 'S' ? scalar($s =~ /\G[^\x27\n]*+\x27/gc)
     : $k eq 'C' ? scalar($s =~ /\G(?:[^\x27\\\n]++|\\[^\n])*+\x27/gc)
@@ -625,7 +634,7 @@ while ($pos < $n) {
   }
   elsif ($ch eq '#') {
     my $inN = ($t eq 'N' || $t eq 'P');
-    if ($inN && !$db && !$doubt && !$dq && $prev =~ /\A[\s;&]\z/) {
+    if ($inN && !$db && !$doubt && !$dq && !$dl && $prev =~ /\A[\s;&]\z/) {
       my $e = index($s, "\n", $pos);
       $pos = $e < 0 ? $n : $e;
     } else {
@@ -728,7 +737,6 @@ while ($pos < $n) {
           while ($lo < $hi) { my $m = ($lo + $hi) >> 1; if ($arr->[$m] < $from) { $lo = $m + 1; } else { $hi = $m; } }
           if ($lo < @$arr) { $tstart = $arr->[$lo]; $pos = $ix->{end}{$arr->[$lo]}; $found = 1; }
         }
-        if ($found && $h->{depth} > 1 && $trig < 0 && substr($s, $bstart, $tstart - $bstart) =~ /\)["\x27]/) { $trig = $bstart; }
         if ($found && !$h->{quoted}) { push @extra, $depth > 12 ? $hcode->(substr($s, $bstart, $tstart - $bstart)) : map { $san->($_) } $hcode->(substr($s, $bstart, $tstart - $bstart)); }
         unless ($found) { $out[$h->{slot}] = $h->{text} if $h->{slot} >= 0; $doubt = 1; $dead = 1; }
       }
@@ -759,7 +767,7 @@ last;
 if (!$nd && ($trig >= 0 || $doubt)) {
   $trig = 0 if $trig < 0;
   my $tail = substr($s, $trig);
-  push @ALT, $san->($tail, -1, 1), $flat->($tail, 'o'), $flat->($tail, 'd'), $flat->($tail, 's');
+  push @ALT, $san->($tail, -1, 1);
 }
 $depth--;
 return ($render->(@out), map { ref $_ ? $render->(@$_) : $_ } @extra);
@@ -771,11 +779,44 @@ $_ = join "\n", @r;
 s/\\\z//;
 s/&(>>?)/ $1/g;
 s{\\([^;&|\x27"<>()\$\x60\s\\])}{$1}g;
+s/\n+\z//;
+$_ .= "\x02";
+PERL
+
+# GUARD_SANITIZE_LEGACY_PERL_SRC: el saneo de producción de la versión 4.2.1 (2ae66a8),
+# congelado. Va como LECTURA ADICIONAL de guard_sanitize: todo lo que ese saneo hacía
+# visible a los guards lo sigue siendo, sin depender de que el escáner nuevo acierte.
+# Solo se añadieron la normalización de &> (igual que el escáner) y el centinela.
+IFS= read -r -d '' GUARD_SANITIZE_LEGACY_PERL_SRC <<'PERL' || true
+      BEGIN { alarm 5 }
+      s/(?<!\\)((?:\\\\)*)\\\n/$1/g;
+      s/\\\z//;
+      s{(?<!<)<<(?!<)-?[ \t]*[\x27"]?([A-Za-z0-9_-]+)[\x27"]?([^\n]*)\n(?:(?!^[ \t]*\1[ \t]*$)[^\n]*\n)*?[ \t]*\1(?:\n|$)}{
+        my ($whole, $tail, $line) = ($&, $2, substr($_, 0, $-[0]));
+        $line =~ s/\A.*\n//s;
+        if ($line =~ m{\(\([^)]*\z}) { $whole }
+        else {
+          if ($tail =~ m{(?<!\\)[ \t]#}) { my $pre = substr($tail, 0, $+[0] - 1); $tail = $pre if $pre !~ m{[\x27"\x60\$]|\(\(}; }
+          "$tail\n";
+        }
+      }gsme;
+      s{((?:\$?\x27[^\x27]*\x27|\$?"(?:[^"\\]|\\.)*")+)}{
+        my ($run, $ph, $d) = ($1, $ENV{GUARD_SANITIZE_PH}, q{[\s;&|(){}<>\x60]});
+        my $pre = $-[0] > 0 ? substr($_, $-[0] - 1, 1) : q{};
+        my $post = $+[0] < length($_) ? substr($_, $+[0], 1) : q{};
+        my $attached = ($pre ne q{} && $pre !~ m{$d}) || ($post ne q{} && $post !~ m{$d}) || $run =~ m{\A\$};
+        my $text = join q{}, map { my $t = $_; $t =~ s/\A\$//; substr($t, 1, length($t) - 2) } ($run =~ m{\$?\x27[^\x27]*\x27|\$?"(?:[^"\\]|\\.)*"}g);
+        ($attached && $text =~ m{\A[A-Za-z0-9._/:+=@%,-]*\z}) ? $text : $ph;
+      }ge;
+      s{\\([^;&|\x27"<>()\$\x60\s\\])}{$1}g;
+      s/&(>>?)/ $1/g;
+      s/\n+\z//;
+      $_ .= "\x02";
 PERL
 
 guard_sanitize() {
   if [ -z "${GUARD_SANITIZE_PERL_SRC:-}" ]; then
-    echo "guard-matching: programa de saneo vacío, matching sin saneo (posibles falsos positivos)" >&2
+    echo "guard-matching: programa de saneo vacío, el guard no puede analizar el comando" >&2
     printf '%s' "$1"
     return 1
   fi
@@ -855,36 +896,48 @@ guard_sanitize() {
     # push.default\=matching es push.default=matching. No toca \; \& \| ni \'.
     # Los guards de gh lo reciben igual:
     # g\h pr merge --admin ahora bloquea, como en el shell.
-    local sanitized status placeholder="${2:- }"
-    sanitized=$(printf '%s' "$1" | GUARD_SANITIZE_PH="$placeholder" perl -0777 -pe "$GUARD_SANITIZE_PERL_SRC")
-    status=$?
-    # Red de seguridad para cualquier patológico futuro no anticipado por
-    # el fix de arriba: si perl no vuelve a tiempo, alarm(5) lo mata (sin
-    # $SIG{ALRM} instalado, la señal termina el proceso — perl sale con
-    # 128+14). 5s da margen contra degradaciones espurias por máquina
-    # cargada sin debilitar la protección: medido, un caso lineal de
-    # 348 KB tarda 0s. Si perl falla por cualquier motivo (timeout o
-    # error), NO se puede devolver su stdout (vacío o parcial): eso
-    # equivaldría a sanear todo el comando a la nada, y el grep de cada
-    # guard nunca matchearía nada — fail-open silencioso. Se cae al mismo
-    # fallback que "perl no disponible": se devuelve el comando sin sanear con
-    # estado 1 y avisado por stderr. El texto crudo NO es una dirección segura
-    # (un ";", "&" o "|" dentro de comillas corta el segmento y esconde el flag
-    # que sigue): cada guard consulta GUARD_SANITIZE_STATUS en guard_init y
-    # bloquea si el comando crudo menciona lo vigilado.
-    if [ "$status" -eq 0 ] && [ -z "$sanitized" ] && [ -n "$1" ]; then
+    local sanitized legacy="" status placeholder="${2:- }" nl=$'\n'
+    # Entrada vacía: el programa -p no corre ningún ciclo, no hay nada que sanear.
+    [ -n "$1" ] || return 0
+    # "&& status=0 || status=$?": con "set -e" en quien sourcea la lib, una asignación que falla
+    # no puede abortar la función antes de devolver el texto crudo.
+    sanitized=$(printf '%s' "$1" | GUARD_SANITIZE_PH="$placeholder" perl -0777 -pe "$GUARD_SANITIZE_PERL_SRC") && status=0 || status=$?
+    # El programa termina su salida con el centinela \002: sin él, perl no llegó al
+    # final (alarma, error de ejecución) y la salida, vacía o parcial, no vale. Una
+    # salida vacía CON centinela es legítima (un comando que es solo un comentario).
+    if [ "$status" -eq 0 ] && [[ "$sanitized" != *$'\002' ]]; then
       status=99
     fi
+    sanitized="${sanitized%$'\002'}"
+    # Segunda lectura: el saneo de la versión 4.2.1 congelado (ver
+    # GUARD_SANITIZE_LEGACY_PERL_SRC). Los guards casan sobre todo el texto, así que
+    # todo lo que ese saneo hacía visible sigue visible aunque el escáner nuevo se
+    # equivoque. Va tras el ÚLTIMO \001. GUARD_SANITIZE_MAINONLY la omite (solo la
+    # lectura principal, para guard_sanitize_scope).
+    if [ "$status" -eq 0 ] && [ -z "${GUARD_SANITIZE_MAINONLY:-}" ]; then
+      legacy=$(printf '%s' "$1" | GUARD_SANITIZE_PH="$placeholder" perl -0777 -pe "$GUARD_SANITIZE_LEGACY_PERL_SRC") && status=0 || status=$?
+      if [ "$status" -eq 0 ] && [[ "$legacy" != *$'\002' ]]; then
+        status=98
+      fi
+      legacy="${legacy%$'\002'}"
+      sanitized="${sanitized}${nl}"$'\001'"${nl}${legacy}"
+    fi
+    # Red de seguridad: si perl no vuelve a tiempo, la alarma lo mata (perl sale con
+    # 128+14). Su stdout, vacío o parcial, no se usa: equivaldría a sanear todo el
+    # comando a la nada y el match de cada guard no vería nada. Se devuelve el comando
+    # sin sanear con estado 1 y aviso por stderr; ese texto crudo NO sirve para
+    # decidir que un comando es inocuo (un ";", "&" o "|" dentro de comillas corta el
+    # segmento y esconde el flag que sigue): cada guard consulta GUARD_SANITIZE_STATUS
+    # en guard_init y bloquea si el comando crudo menciona lo vigilado.
     if [ "$status" -ne 0 ]; then
-      echo "guard-matching: saneo abortado (perl salió con estado $status, posible timeout), el guard no puede analizar el comando" >&2
+      echo "guard-matching: saneo abortado (perl salió con estado $status), el guard no puede analizar el comando" >&2
       printf '%s' "$1"
       return 1
-    else
-      printf '%s' "$sanitized"
-      return 0
     fi
+    printf '%s' "$sanitized"
+    return 0
   else
-    echo "guard-matching: perl no disponible, matching sin saneo (posibles falsos positivos)" >&2
+    echo "guard-matching: perl no disponible, el guard no puede analizar el comando" >&2
     printf '%s' "$1"
     return 1
   fi
@@ -904,7 +957,7 @@ guard_sanitize() {
 # veredicto sin que quien lo escribió sepa que una parte de su comando es
 # invisible para el guard.
 guard_command_has_nul() {
-  echo "$1" | jq -e '.tool_input.command // "" | contains("\u0000")' > /dev/null 2>&1
+  echo "$1" | jq -e '.tool_input.command // "" | contains("\u0000") or contains("\u0001") or contains("\u0002")' > /dev/null 2>&1
 }
 
 # guard_sanitize_scope CMD FULL RE [PLACEHOLDER]: FULL es guard_sanitize de CMD
@@ -963,7 +1016,8 @@ guard_init() {
     tool_name=$(echo "$INPUT" | jq -r '.tool_name // empty' 2> /dev/null)
     [ "$tool_name" != "Bash" ] || guard_block "el payload de Bash no trae comando; no se puede analizar"
   fi
-  guard_command_has_nul "$INPUT" && guard_block "el comando trae un byte NUL"
+  guard_command_has_nul "$INPUT" && guard_block "el comando trae un byte NUL o un byte de control reservado por el saneo (\\001, \\002)"
+  # shellcheck disable=SC2034 # lo usan los guards que sourcean este archivo
   SANITIZED_COMMAND=$(guard_sanitize "$COMMAND" "${2-Q}")
   GUARD_SANITIZE_STATUS=$?
   # Saneo degradado (perl ausente, abortado o sin salida): el texto crudo no sirve
@@ -1007,6 +1061,7 @@ guard_session_dir() {
 # mensaje con el motivo y nunca cae al árbol del proceso tras un fallo: sería
 # actuar sobre el repo equivocado. Setea INPUT_CWD, SESSION_DIR y
 # GUARD_SESSION_DIR_REASON en el shell del caller (no la llames en subshell).
+# shellcheck disable=SC2034 # GUARD_SESSION_DIR_REASON lo leen los scripts que sourcean este archivo
 guard_resolve_session_dir() {
   INPUT_CWD=$(echo "$1" | jq -r '.cwd // empty' 2> /dev/null)
   SESSION_DIR=""

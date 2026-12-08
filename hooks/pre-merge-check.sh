@@ -109,31 +109,22 @@ fi
 # validar la forma, y esa forma — que la gramática de abajo rechaza —
 # pasaría sin bloquear en vez de bloquear explicando.
 #
-# SIN anclar a posición de comando (a propósito, a diferencia del resto
-# de este archivo y de otros guards que sourcean guard-matching.sh):
-# anclar asume que lo que antecede a "gh" es un separador real o el
-# inicio del string, pero guard_sanitize colapsa un span quoted A UN
-# ESPACIO, no lo borra — un prefijo como GH_REP""O=x (concatenación de
-# comillas adyacentes sin espacio, sintaxis de shell real para formar UNA
-# sola palabra "GH_REPO=x") queda como "GH_REP O=x" en el texto saneado:
-# ya no hay separador real antes de "gh", y un ancla de posición de
-# comando dejaba pasar esto sin detectar (mismo problema con
-# GH_REP\O=x — backslash intacto — y GH_REP${x}O=x — expansión intacta:
-# guard_sanitize no toca ninguno de los dos). Sin ancla, alcanza con que
-# "gh...pr...merge" aparezca en CUALQUIER posición del texto saneado.
-# Sigue siendo seguro: guard_sanitize no solo colapsa comillas a un
-# espacio, TAMBIÉN BORRA el cuerpo completo de un heredoc — un mensaje de
-# commit que menciona la frase entre comillas o dentro de un heredoc
-# desaparece del texto saneado, con o sin ancla, así que el falso
-# positivo que motivó el ancla original (2026-08-13, punto 3 del header)
-# sigue cubierto. El costo aceptado: un comando genuinamente ajeno que
-# por coincidencia trae las palabras sueltas "gh"/"pr"/"merge" sin
-# comillas entra a validar la gramática y bloquea con el mensaje de forma
-# — sobre-bloqueo, no sub-bloqueo, la dirección segura de este archivo.
+# Anclado a posición de comando (GUARD_ANCHOR + GUARD_ENV_PREFIX), como los
+# otros guards: este guard corre en TODAS las llamadas Bash (hooks.json no lleva
+# "if"), y un comentario o un texto suelto que menciona "gh pr merge" no es una
+# invocación. Siguen contando "cd x && gh pr merge", "env gh pr merge" y
+# "$(gh pr merge …)". Un prefijo de variable de entorno partido por comillas o
+# expansiones (GH_REP""O=x gh pr merge, GH_REP${x}O=x gh pr merge) llega al texto
+# saneado como "GH_REP O=x" o "GH_REP${x}O=x": no es una asignación reconocible por
+# GUARD_ENV_PREFIX, así que el patrón acepta antes una palabra suelta seguida de
+# una palabra con "=" (cualquiera). Cuesta un falso positivo en
+# "echo X=1 gh pr merge 5", que bloquea con el mensaje de forma, no deja pasar nada.
+PMC_PREFIX='((\S+\s+)?\S*=\S*\s+)*'
+PMC_MENTION_RE="${GUARD_ANCHOR}${PMC_PREFIX}${GUARD_ENV_PREFIX}${GUARD_GH_PR_MERGE_RE}\b"
 # GUARD_GH_PR_MERGE_RE vive en hooks/lib/guard-matching.sh (movido ahí para
 # que block-admin-merge.sh lo reutilice sin duplicar el fragmento).
 
-if ! echo "$SANITIZED_COMMAND" | grep -qE "${GUARD_GH_PR_MERGE_RE}\b"; then
+if ! echo "$SANITIZED_COMMAND" | grep -qE "$PMC_MENTION_RE"; then
   exit 0
 fi
 

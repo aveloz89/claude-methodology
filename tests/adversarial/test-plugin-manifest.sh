@@ -140,14 +140,16 @@ done
 
 # Paridad: el resto de las entradas de hooks.json no cambió (evento, matcher,
 # script, if y timeout de las 10); solo los guards que bloquean (git y gh) perdieron el "if".
+# Los tres guards de 10 s pasaron a 20 s: el peor caso de block-force-push suma las alarmas
+# del saneo (3 s escáner + 5 s lectura legacy), del scope (3 s) y de la pasada cruda (2 s).
 # Los campos se unen con US (0x1f), no con "|": el matcher de SessionStart
 # ("startup|resume|clear|compact") ya trae "|" y con ese separador un campo
 # podía confundirse con otro.
 US=$'\x1f'
 EXPECTED_HANDLERS=$(printf '%s\n' \
-  "PreToolUse${US}Bash${US}block-admin-merge.sh${US}-${US}10" \
-  "PreToolUse${US}Bash${US}block-force-push.sh${US}-${US}10" \
-  "PreToolUse${US}Bash${US}block-hard-reset.sh${US}-${US}10" \
+  "PreToolUse${US}Bash${US}block-admin-merge.sh${US}-${US}20" \
+  "PreToolUse${US}Bash${US}block-force-push.sh${US}-${US}20" \
+  "PreToolUse${US}Bash${US}block-hard-reset.sh${US}-${US}20" \
   "PreToolUse${US}Bash${US}pre-push-guard.sh${US}-${US}600" \
   "PreToolUse${US}Bash${US}pre-merge-check.sh${US}-${US}30" \
   "PostToolUse${US}Bash${US}post-pr-create.sh${US}-${US}15" \
