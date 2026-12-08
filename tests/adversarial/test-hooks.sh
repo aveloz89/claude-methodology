@@ -1845,8 +1845,19 @@ cat > r.md << EOF
 EOF
 CMD_EOF
 )
-assert_bam_continue "block-admin-merge: heredoc con espacio y delimitador sin comillas no bloquea por mención entre backticks (A3)" \
+A3_QUOTED_COMMAND=$(cat <<'CMD_EOF'
+cat > r.md << 'EOF'
+- el dev corrio `gh pr merge 5 --admin`
+EOF
+CMD_EOF
+)
+# [lote4] C5: con delimitador SIN comillas el cuerpo se expande y los backticks
+# EJECUTAN (bash y zsh corren el gh del cuerpo): bloquea. Lo que bash no ejecuta es
+# el cuerpo con delimitador entre comillas (control de abajo).
+assert_bam_blocked "block-admin-merge [lote4] C5: heredoc sin comillas con la invocación entre backticks en el cuerpo bloquea (bash la ejecuta)" \
   "$A3_COMMAND"
+assert_bam_continue "block-admin-merge: heredoc con delimitador entre comillas no bloquea por mención entre backticks (A3, control)" \
+  "$A3_QUOTED_COMMAND"
 
 # A3b: la misma mención, pero entre comillas dobles (sin heredoc) — guard_
 # sanitize ya la borra hoy (negativo existente, se fija como regresión).
@@ -6785,7 +6796,7 @@ b8_add "9 CRLF: el delimitador incluye el CR" \
   "cat <<EOF${B8_CR}${B8_NL}body${B8_CR}${B8_NL}EOF${B8_CR}${B8_NL}$B8_P" "cat ${B8_NL}$B8_P"
 b8_add "9b CRLF: un terminador sin CR no cierra (heredoc sin terminador, queda visible)" \
   "cat <<EOF${B8_CR}${B8_NL}it's${B8_NL}EOF${B8_NL}$B8_P${B8_NL}echo 'x'" \
-  "cat <<EOF${B8_CR}${B8_NL}its${B8_NL}EOF${B8_NL}$B8_P${B8_NL}echo x"
+  "cat <<EOF${B8_CR}${B8_NL}its${B8_NL}EOF${B8_NL}$B8_P${B8_NL}echo  "
 b8_add "10a extglob '@(#a)': '#' tras '(' no abre comentario" \
   "echo @(#a) && $B8_P" "echo @(#a) && $B8_P"
 b8_add "10b zsh '(#i)': '#' tras '(' no abre comentario" \
@@ -6798,15 +6809,15 @@ b8_add "R2 \$'it\\'s' es un span (el \\' interno es un escape)" \
   "echo \$'it\\'s' && $B8_P" "echo   && $B8_P"
 b8_add "R3 delimitador no reconocido (<<\$X): su cuerpo con apóstrofo no empareja" \
   "cat <<\$X${B8_NL}it's${B8_NL}\$X${B8_NL}$B8_P${B8_NL}echo 'x'" \
-  "cat <<\$X${B8_NL}its${B8_NL}\$X${B8_NL}$B8_P${B8_NL}echo x"
+  "cat <<\$X${B8_NL}its${B8_NL}\$X${B8_NL}$B8_P${B8_NL}echo  "
 b8_add "R4 '#' de frontera dudosa tras ')': la comilla no empareja" \
   "(true)# it's${B8_NL}$B8_P${B8_NL}echo 'x'" "(true)# its${B8_NL}$B8_P${B8_NL}echo  "
 b8_add "R5 heredoc sin terminador con apóstrofo: no empareja" \
   "cat <<EOF${B8_NL}it's${B8_NL}$B8_P${B8_NL}echo 'x'" \
-  "cat <<EOF${B8_NL}its${B8_NL}$B8_P${B8_NL}echo x"
+  "cat <<EOF${B8_NL}its${B8_NL}$B8_P${B8_NL}echo  "
 b8_add "R6 '((' sin cerrar con un heredoc y apóstrofo después" \
   "((x=1${B8_NL}cat <<EOF${B8_NL}it's${B8_NL}EOF${B8_NL}$B8_P${B8_NL}echo 'x'" \
-  "((x=1${B8_NL}cat <<EOF${B8_NL}its${B8_NL}EOF${B8_NL}$B8_P${B8_NL}echo x"
+  "((x=1${B8_NL}cat ${B8_NL}$B8_P${B8_NL}echo  "
 for b8_i in "${!B8_NAMES[@]}"; do
   assert_guard_sanitize_bounded "guard_sanitize [lote2] ${B8_NAMES[$b8_i]}: el push queda visible" \
     "${B8_CMDS[$b8_i]}" "${B8_EXPS[$b8_i]}"
@@ -6869,7 +6880,7 @@ b9_add "7 \$(@(#a)cat <<-EOF: el error de sintaxis deja el cuerpo visible" \
 b9_add "8 varios heredocs en la línea, el primero sin terminador: el segundo tampoco tiene cuerpo" \
   "cat <<A && cat <<B${B8_NL}x${B8_NL}B${B8_NL}$B8_P" "cat <<A && cat <<B${B8_NL}x${B8_NL}B${B8_NL}$B8_P"
 b9_add "9 '#' tras un backtick (comentario dentro de la sustitución) no deja abrir un heredoc" \
-  "x=\`# c <<'EOF'${B8_NL}$B8_P${B8_NL}EOF${B8_NL}\`" "x=\`# c <<EOF${B8_NL}$B8_P${B8_NL}EOF${B8_NL}\`"
+  "x=\`# c <<'EOF'${B8_NL}$B8_P${B8_NL}EOF${B8_NL}\`" "x=\`# c << ${B8_NL}$B8_P${B8_NL}EOF${B8_NL}\`"
 for b9_i in "${!B9_NAMES[@]}"; do
   assert_guard_sanitize_bounded "guard_sanitize [lote3] ${B9_NAMES[$b9_i]}: el push queda visible" \
     "${B9_CMDS[$b9_i]}" "${B9_EXPS[$b9_i]}"
@@ -6912,6 +6923,112 @@ if [ "$B9_OUT" = "[echo   ]rc=0${B8_NL}fin" ]; then
   echo -e "${GREEN}PASS${NC}: guard-matching [lote3]: la lib se sourcea y se usa bajo set -eu sin abortar"; PASS=$((PASS + 1))
 else
   echo -e "${RED}FAIL${NC}: guard-matching [lote3]: la lib se sourcea y se usa bajo set -eu sin abortar (salida: $B9_OUT)"; FAIL=$((FAIL + 1))
+fi
+
+# --- [lote4] regresiones del modo duda y de las sustituciones (ronda 2) ---
+# Un caso por reproducción: el saneo exacto (placeholder por defecto) y el
+# bloqueo de punta a punta con pre-push-guard.sh. Cada push es el que bash/zsh
+# ejecutan (ver el reporte del lote 4).
+B10_NAMES=(); B10_CMDS=(); B10_EXPS=()
+b10_add() { B10_NAMES+=("$1"); B10_CMDS+=("$2"); B10_EXPS+=("$3"); }
+b10_add $'[lote4] A1 \'$(…)#\' y un string con \' #\' antes del push' \
+  $'x=$(echo a)#b; echo \'c #d\'; git push origin HEAD:main' \
+  $'x=$(echo a)#b; echo  ; git push origin HEAD:main'
+b10_add $'[lote4] A2 \'$(date)#\' y un string con \' #\' antes del push' \
+  $'echo $(date)#b "c #d" && git push origin HEAD:main' \
+  $'echo $(date)#b   && git push origin HEAD:main'
+b10_add $'[lote4] B2 \'case\' como argumento y un string con \' & \' en el -c del push' \
+  $'n=$(echo case)\ngit -c user.name="A & B" push origin HEAD:main' \
+  $'n=$(echo case)\ngit -c user.name=  push origin HEAD:main'
+b10_add $'[lote4] h02 extglob \'!(\' y un string con \' & \' antes del push' \
+  $'ls !(x); echo "a & b"; git push origin HEAD:main' \
+  $'ls !(x); echo  ; git push origin HEAD:main'
+b10_add $'[lote4] C1a ${a:-it\'s} entre comillas dobles (zsh ejecuta)' \
+  $'echo "${a:-it\'s}"; git push origin HEAD:main; echo "${b:-it\'s}"' \
+  $'echo  ; git push origin HEAD:main; echo  '
+b10_add $'[lote4] C1b ${x/\'/} entre comillas dobles (zsh ejecuta)' \
+  $'echo "${x/\'/}"; git push origin HEAD:main; echo "${x/\'/}"' \
+  $'echo  ; git push origin HEAD:main; echo  '
+b10_add $'[lote4] C2a esac tras \'}\' sin \';;\'' \
+  $'echo "$(case x in x) { echo y; } esac)"; git push origin HEAD:main; echo "z"' \
+  $'echo  ; git push origin HEAD:main; echo  \n$(case x in x) { echo y; } esac)'
+b10_add $'[lote4] C2b esac tras \')\' sin \';;\'' \
+  $'echo "$(case x in x) (echo y) esac)"; git push origin HEAD:main; echo "z"' \
+  $'echo  ; git push origin HEAD:main; echo  \n$(case x in x) (echo y) esac)'
+b10_add $'[lote4] C2c esac tras \'fi\' sin \';;\'' \
+  $'echo "$(case x in x) if true; then echo y; fi esac)"; git push origin HEAD:main; echo "z"' \
+  $'echo  ; git push origin HEAD:main; echo  \n$(case x in x) if true; then echo y; fi esac)'
+b10_add $'[lote4] C3c push dentro de una sustitución con cd' \
+  $'echo "$(cd /tmp && git push origin HEAD:main)"' \
+  $'echo  \n$(cd /tmp && git push origin HEAD:main)'
+b10_add $'[lote4] C3d push de otro repo dentro de una sustitución con cd' \
+  $'echo "$(cd /otro/repo && git push origin HEAD:main)"' \
+  $'echo  \n$(cd /otro/repo && git push origin HEAD:main)'
+b10_add $'[lote4] C4 $((…); (…)) no es aritmética' \
+  $'echo "$((git push origin HEAD:main); (echo))"' \
+  $'echo  \n$((git push origin HEAD:main); (echo))'
+b10_add $'[lote4] C5a $(…) en un heredoc sin comillas se ejecuta' \
+  $'cat <<EOF\n$(git push origin HEAD:main)\nEOF' \
+  $'cat \n\n$(git push origin HEAD:main)'
+b10_add $'[lote4] C5b backticks en un heredoc sin comillas se ejecutan' \
+  $'cat <<EOF\n`git push origin HEAD:main`\nEOF' \
+  $'cat \n\n`git push origin HEAD:main`'
+b10_add $'[lote4] C5d $(…) en un heredoc <<- sin comillas' \
+  $'cat <<-EOF\n\t$(git push origin HEAD:main)\n\tEOF' \
+  $'cat \n\n$(git push origin HEAD:main)'
+b10_add $'[lote4] C6 un heredoc sin comillas con comilla suelta y $(…) con comillas' \
+  $'cat <<EOF\nit\'s $(echo "a & b"; git push origin HEAD:main)\nEOF' \
+  $'cat \n\n$(echo  ; git push origin HEAD:main)'
+for b10_i in "${!B10_NAMES[@]}"; do
+  assert_guard_sanitize_bounded "guard_sanitize ${B10_NAMES[$b10_i]}: el push queda visible" \
+    "${B10_CMDS[$b10_i]}" "${B10_EXPS[$b10_i]}"
+  assert_blocked_cmd "pre-push-guard ${B10_NAMES[$b10_i]} bloquea" \
+    "pre-push-guard.sh" "${B10_CMDS[$b10_i]}" "$PATH" "$PWD"
+done
+# A3 y B1: el --force queda DESPUÉS de un string con " & " (el "&" no corta el segmento).
+assert_blocked_cmd "block-force-push [lote4] A3: '$(…)#' + string con ' & ' antes de --force bloquea" \
+  "block-force-push.sh" "x=\$(echo a)#b; git push -o \"mr.title=a & b\" --force origin feat" "$PATH" "$PWD"
+assert_blocked_cmd "block-force-push [lote4] B1: 'case' como argumento + string con ' & ' antes de --force bloquea" \
+  "block-force-push.sh" "n=\$(grep -c case /dev/null); git push -o \"t=a & b\" --force origin feat" "$PATH" "$PWD"
+# Controles (rc 0): la duda ya no se pega ni esconde comillas; texto que bash no ejecuta no bloquea.
+B10_HD=$(printf 'x=$(grep -c foo case); git commit -m "$(cat <<'"'"'EOF'"'"'\nnota: menciona git push origin HEAD:main\nEOF\n)"')
+assert_allowed_cmd "pre-push-guard [lote4] D1 control: 'case' como argumento + commit con heredoc que menciona el push no bloquea" \
+  "pre-push-guard.sh" "$B10_HD" "$PATH" "$PWD"
+assert_allowed_cmd "pre-push-guard [lote4] D2 control: 'case' como argumento, newline y commit entre comillas con '; git push' no bloquea" \
+  "pre-push-guard.sh" "$(printf 'x=$(grep -c foo case)\ngit commit -m "nota; git push origin HEAD:main"')" "$PATH" "$PWD"
+assert_allowed_cmd "pre-push-guard [lote4] D3 control: '!(' (negación) y commit entre comillas con '; git push' no bloquea" \
+  "pre-push-guard.sh" 'if !(git diff --quiet); then git commit -m "wip; git push origin HEAD:main"; fi' "$PATH" "$PWD"
+assert_allowed_cmd "pre-push-guard [lote4] D4 control: extglob '*(.)' y commit entre comillas con '; git push' no bloquea" \
+  "pre-push-guard.sh" 'ls *(.); git commit -m "msg; git push origin HEAD:main"' "$PATH" "$PWD"
+assert_allowed_cmd "pre-push-guard [lote4] C5c control: heredoc con comillas no ejecuta el \$(…) del cuerpo" \
+  "pre-push-guard.sh" "$(printf "cat <<'EOF'\n\$(git push origin HEAD:main)\nEOF")" "$PATH" "$PWD"
+# C3: una "cd" dentro de una sustitución entre comillas corre en un subshell; no cambia el árbol del push.
+sandbox_create_pushrepo
+(cd "$SANDBOX_REPO" && git checkout -q -b feature/test)
+assert_allowed_cmd "pre-push-guard [lote4] C3a: echo \"\$(cd x && ls)\"; git push origin feature/x no cuenta la cd del subshell" \
+  "pre-push-guard.sh" 'echo "$(cd x && ls)"; git push origin feature/x' "$PATH" "$SANDBOX_REPO"
+assert_allowed_cmd "pre-push-guard [lote4] C3b: git commit -m \"\$(cd /tmp && echo x)\" && git push origin feature/x no cuenta la cd del subshell" \
+  "pre-push-guard.sh" 'git commit -m "$(cd /tmp && echo x)" && git push origin feature/x' "$PATH" "$SANDBOX_REPO"
+assert_blocked_cmd "pre-push-guard [lote4] C3e: una cd real antes de un push con otra cd dentro de comillas sigue bloqueando (más de una)" \
+  "pre-push-guard.sh" 'cd /tmp && echo "$(cd x && ls)"; git push origin feature/x' "$PATH" "$SANDBOX_REPO"
+assert_blocked_cmd "pre-push-guard [lote4] C3f: push con cd dentro de la misma sustitución sigue sin resolver el árbol" \
+  "pre-push-guard.sh" 'echo "$(cd /tmp && git push origin feature/x)"' "$PATH" "$SANDBOX_REPO"
+assert_allowed_cmd "block-force-push [lote4] C3g: --force-with-lease con una cd de subshell entre comillas ya no pierde la excepción" \
+  "block-force-push.sh" 'echo "$(cd x && ls)"; git push --force-with-lease origin feature/x' "$PATH" "$SANDBOX_REPO"
+sandbox_cleanup_pushrepo
+
+# [lote4] Fuzz determinista con oráculo (semilla fija, 300 comandos): lo que bash o zsh
+# ejecutan como push (sustituido por un marcador) tiene que bloquearlo el guard real.
+# La corrida larga (8 semillas x 4000) se hace a mano: fuzz-guard-oracle.sh SEMILLA N.
+TOTAL=$((TOTAL + 1))
+FZ_START=$(date +%s)
+FZ_RC=0
+FZ_OUT=$(bash "$SCRIPT_DIR/fuzz-guard-oracle.sh" 4242 300 2>&1) || FZ_RC=$?
+FZ_SECS=$(( $(date +%s) - FZ_START ))
+if [ "$FZ_RC" -eq 0 ] && [ "$FZ_SECS" -lt 20 ]; then
+  echo -e "${GREEN}PASS${NC}: fuzz [lote4]: 300 comandos aleatorios, ningún push que el shell ejecuta pasa el guard (${FZ_SECS}s) — $(echo "$FZ_OUT" | tail -1)"; PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: fuzz [lote4]: rc=$FZ_RC en ${FZ_SECS}s (límite 20s): $FZ_OUT"; FAIL=$((FAIL + 1))
 fi
 
 # De punta a punta con los hooks reales (cwd cualquiera: el bloqueo por
@@ -9424,6 +9541,15 @@ assert_postpr_caso_a "post-pr-create redirección (PR-N5): --repo y GH_REPO= den
   "$(postpr_input "gh pr create --base dev --title 'usar --repo y GH_REPO=x'" "$POSTPR_URL" "$SANDBOX_REPO")"
 assert_postpr_caso_a "post-pr-create redirección (PR-N6): ls -R dentro de un --title → sigue CASO A" \
   "$(postpr_input "gh pr create --base dev --title 'fix ls -R'" "$POSTPR_URL" "$SANDBOX_REPO")"
+# [lote4] C3: el "-R" o la "cd" de una sustitución entre comillas pertenece a ese
+# comando (subshell), no al "gh pr create" de afuera; un "gh pr create" con redirección
+# DENTRO de la sustitución sigue contando.
+assert_postpr_caso_a "post-pr-create [lote4] C3: --body \"\$(gh issue view 5 -R o/r …)\" no es redirección del create → sigue CASO A" \
+  "$(postpr_input 'gh pr create --base dev --title "x" --body "$(gh issue view 5 -R o/r --json body -q .body)"' "$POSTPR_URL" "$SANDBOX_REPO")"
+assert_postpr_caso_a "post-pr-create [lote4] C3: --body \"\$(cd /tmp && echo x)\" no es redirección del create → sigue CASO A" \
+  "$(postpr_input 'gh pr create --base dev --title "x" --body "$(cd /tmp && echo x)"' "$POSTPR_URL" "$SANDBOX_REPO")"
+assert_postpr_caso_b "post-pr-create [lote4] C3: gh pr create -R dentro de una sustitución entre comillas → CASO B" \
+  "$(postpr_input 'echo "$(gh pr create -R o/x --title y)"' "$POSTPR_URL" "$SANDBOX_REPO")" "$POSTPR_REDIR_DIAG"
 # Formas de cd/env que cambian el árbol (Sec LOW): cada una, un caso.
 assert_postpr_caso_b "post-pr-create redirección (PR-6a): builtin cd X && gh pr create → CASO B" \
   "$(postpr_input "builtin cd /otro/repo && gh pr create --base dev --title 'x'" "$POSTPR_URL" "$SANDBOX_REPO")" "$POSTPR_REDIR_DIAG"

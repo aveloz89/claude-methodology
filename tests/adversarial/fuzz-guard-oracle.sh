@@ -1,0 +1,172 @@
+#!/bin/bash
+# fuzz-guard-oracle.sh [SEMILLA] [N]: fuzz diferencial de guard_sanitize con oráculo.
+#
+# Genera N comandos aleatorios (semilla fija = reproducible) mezclando fragmentos
+# que hacen dudar al saneo (comillas impares, heredocs, "$( )", case/esac, extglob,
+# "#", aritmética) con UN push real: o "git push origin HEAD:main" (variante M) o un
+# force push con un argumento entre comillas antes del flag (variante F). Para cada
+# comando:
+#   1. el oráculo ejecuta el comando en /bin/bash y /bin/zsh (si existe) con el push
+#      sustituido por un marcador (nada se empuja de verdad) y mira si el shell
+#      llegó a ejecutar ese push;
+#   2. si lo ejecuta, corre el guard REAL (pre-push-guard.sh para M, block-force-push.sh
+#      para F) sobre el comando original: tiene que salir con 2.
+# Un push que el shell ejecuta y el guard deja pasar (rc 0) es un fail-open: sale 1.
+# Los comandos que el shell no ejecuta (sintaxis rota, el push dentro de un heredoc o de
+# un string) no se miden: ahí bloquear o no es indiferente.
+#
+# Uso aislado:  bash tests/adversarial/fuzz-guard-oracle.sh 4242 4000
+# La suite lo corre con una semilla fija y ~300 casos (assert en test-hooks.sh).
+
+HERE="$(cd "${0%/*}" && pwd)"
+HOOKS_DIR="${HOOKS_DIR:-$HERE/../../hooks}"
+SEED="${1:-4242}"
+N="${2:-300}"
+
+command -v perl > /dev/null 2>&1 || { echo "fuzz: falta perl" >&2; exit 2; }
+command -v jq > /dev/null 2>&1 || { echo "fuzz: falta jq" >&2; exit 2; }
+
+TMP=$(mktemp -d) || exit 2
+trap 'rm -rf "$TMP"' EXIT
+mkdir -p "$TMP/cases" "$TMP/empty"
+
+# Generador: una línea por fragmento en __DATA__ (escapes \n \t \r \\).
+perl -e '
+  my ($seed, $n, $dir) = @ARGV;
+  srand($seed);
+  my @t = map { chomp; s/\\(.)/$1 eq "n" ? "\n" : $1 eq "t" ? "\t" : $1 eq "r" ? "\r" : $1/ge; $_ } <STDIN>;
+  my $pm = "git push origin HEAD:main";
+  my $pf = "git push -o \"t=a & b\" --force origin feat";
+  for my $i (0 .. $n - 1) {
+    my $k = 3 + int(rand(14));
+    my @toks = map { $t[int(rand(@t))] } 1 .. $k;
+    my $v = rand() < .5 ? "M" : "F";
+    my $p = $v eq "M" ? $pm : $pf;
+    splice(@toks, int(rand(@toks + 1)), 0, rand() < .5 ? "\n$p\n" : " $p ");
+    open my $o, ">", sprintf("%s/c%05d", $dir, $i) or die; print $o join("", @toks); close $o;
+    open my $w, ">", sprintf("%s/c%05d.v", $dir, $i) or die; print $w $v; close $w;
+  }
+' "$SEED" "$N" "$TMP/cases" << 'TOKENS'
+echo
+true
+x
+\n
+\n
+
+;
+ &&
+ ||
+|
+cat <<EOF\n
+cat <<'EOF'\n
+cat <<-EOF\n
+EOF\n
+\tEOF\n
+  EOF\n
+EOF
+it's
+'
+"
+#
+ #
+$(
+)
+`
+[[
+ ]]
+((
+))
+cat <<<hi\n
+$#
+${#x}
+\\
+\\\n
+case a in a) echo hi;; esac
+case a in a)
+esac
+${x:-
+}
+(
+a#b
+$'
+$((
+$((1<<EOF))
+x="$(cat <<EOF\n
+\n)"
+`cat <<EOF\n
+EO\\\nF\n
+EOF\r\n
+;;
+if true; then
+fi
+for l in a; do
+done
+[[ x =~ ^(#|a) ]]
+@(#a)
+(#i)
+"$(
+)"
+"`
+`"
+echo "$(
+@(
+!(
+"${x:-it's}"
+"${x/'/}"
+} esac
+) esac
+fi esac
+grep -c foo case
+echo case
+$(echo a)#b
+ls !(x)
+ls *(.)
+"a #b"
+'c & d'
+"e ; f"
+'g | h'
+$((echo a); (echo b))
+cat <<EOF\n$(echo hi)\nEOF\n
+-o "t=a & b"
+--force
+HEAD:main
+x=$(grep -c foo case)\n
+{ echo y; }
+(echo y)
+ time
+$(cd x && ls)
+TOKENS
+
+PM="git push origin HEAD:main"
+PF="git push -o \"t=a & b\" --force origin feat"
+SHELLS=(/bin/bash)
+[ -x /bin/zsh ] && SHELLS+=(/bin/zsh)
+
+executed=0 failopen=0 total=0
+for f in "$TMP"/cases/c?????; do
+  total=$((total + 1))
+  c=$(cat "$f")
+  v=$(cat "$f.v")
+  if [ "$v" = "M" ]; then P="$PM"; guard="pre-push-guard.sh"; else P="$PF"; guard="block-force-push.sh"; fi
+  # El marcador reemplaza el push (la sustitución de patrón de bash lee el comando
+  # como texto: no ejecuta nada).
+  marked="${c//"$P"/echo RAN_\$((40+2))}"
+  ran=""
+  for sh in "${SHELLS[@]}"; do
+    out=$(cd "$TMP/empty" && perl -e 'alarm 5; exec @ARGV' "$sh" -c "cat() { :; }; $marked" < /dev/null 2> /dev/null)
+    if printf '%s\n' "$out" | grep -qx RAN_42; then ran="$ran ${sh##*/}"; fi
+  done
+  [ -n "$ran" ] || continue
+  executed=$((executed + 1))
+  rc=0
+  jq -n --arg c "$c" --arg d "$TMP/empty" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' \
+    | (cd "$TMP/empty" && perl -e 'alarm 30; exec @ARGV' bash "$HOOKS_DIR/$guard" > /dev/null 2>&1) || rc=$?
+  if [ "$rc" -ne 2 ]; then
+    failopen=$((failopen + 1))
+    echo "FAIL-OPEN semilla=$SEED caso=${f##*/} variante=$v guard=$guard rc=$rc ejecuta:$ran"
+    printf '%s\n' "$c" | sed 's/^/    | /'
+    [ -z "${FUZZ_SAVE_DIR:-}" ] || cp "$f" "$FUZZ_SAVE_DIR/s${SEED}_${f##*/}_$v"
+  fi
+done
+echo "fuzz semilla=$SEED casos=$total ejecutados=$executed fail-open=$failopen"
+[ "$failopen" -eq 0 ]
