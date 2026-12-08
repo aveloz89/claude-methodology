@@ -79,11 +79,15 @@ if echo "$SANITIZED_COMMAND" | grep -qE '(^|[[:space:]])-C([[:space:]=]|$)'; the
 fi
 
 CD_PUSHD_RE="${GUARD_ANCHOR}(cd|pushd)(\s|;|&&|\$)"
-if echo "$SANITIZED_COMMAND" | grep -qE "$CD_PUSHD_RE"; then
+# Una "cd" dentro de una sustitución entre comillas ("$(cd x && ls)") corre en un
+# subshell y no cambia el árbol del push: solo cuenta si esa sustitución trae
+# un push (guard_sanitize_scope).
+CD_TEXT=$(guard_sanitize_scope "$COMMAND" "$SANITIZED_COMMAND" "$PUSH_RE" Q)
+if echo "$CD_TEXT" | grep -qE "$CD_PUSHD_RE"; then
   # Se valida sobre el comando CRUDO ($COMMAND, no el saneado, que colapsa
   # comillas): exactamente UNA mención de "cd"/"pushd" y "cd" al INICIO con
   # una ruta absoluta literal seguida directo de "&&".
-  CD_COUNT=$(echo "$SANITIZED_COMMAND" | grep -oE "$CD_PUSHD_RE" | grep -c .)
+  CD_COUNT=$(echo "$CD_TEXT" | grep -oE "$CD_PUSHD_RE" | grep -c .)
   [ "$CD_COUNT" -eq 1 ] || _ppg_block_tree "más de una mención de 'cd'/'pushd', o 'pushd' en vez de 'cd'"
   [[ "$COMMAND" =~ ^cd[[:blank:]]+(/[A-Za-z0-9_./-]*)[[:blank:]]*\&\& ]] || _ppg_block_tree "'cd' no está al inicio del comando, o la ruta no es absoluta y literal seguida de '&&'"
   CD_PATH="${BASH_REMATCH[1]}"

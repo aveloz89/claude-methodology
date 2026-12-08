@@ -32,29 +32,63 @@
 # Verificado contra los hooks reales, estas formas pasan sin bloquear y quedan
 # así por decisión:
 #   - un error de sintaxis dentro de "$( )" con un heredoc: bash 3.2 se recupera
-#     ejecutando como comandos las líneas que el saneo quitó como cuerpo. Solo se
-#     cubre la forma con extglob ("@(", "!(", "?(", "*(", "+(": activan el modo
-#     duda y el cuerpo queda visible; $(@(#a)cat <<-EOF + línea con el push
-#     bloquea, ejecutado). Otros errores de sintaxis (comandos inválidos, no
-#     errores honestos) no se verificaron;
+#     ejecutando como comandos las líneas que el saneo quitó como cuerpo. Ejecutado
+#     (bash 3.2 ejecuta el push; pre-push-guard rc 0, igual que antes de #150; zsh no):
+#         x="$(cat <<EOF
+#         a)" && git push origin HEAD:main
+#         EOF
+#         )"
+#     Con extglob dentro ($(@(#a)cat <<-EOF + una línea con el push) bash NO ejecuta
+#     el push (error de sintaxis, verificado) y el saneo deja el cuerpo visible:
+#     bloquea, falso positivo. Basura sintáctica de la que bash 3.2 también se
+#     recupera (generada por el fuzz, ejecutada; block-force-push rc 0, y en dev
+#     rc 2 por casualidad) pasa sin bloquear:
+#         !((#i)echo "$(#ls *(.)[[x="$(cat <<EOF
+#         EO\
+#         F
+#         x=$(grep -c foo case)
+#         "e ; f"--force))
+#         git push -o "t=a & b" --force origin feat
+#         }
+#     Lo que no es un error honesto no se cubre más allá del texto sin cerrar:
+#     una sustitución, un case o una comilla abierta al final del texto repite el
+#     saneo en modo duda desde ahí;
+#   - un comando precedido por una redirección ("> /dev/null git push origin
+#     HEAD:main", "2>&1 git push …", "1<<EOF git push …"): bash y zsh lo ejecutan
+#     (verificado) y el ancla de los guards (posición de comando) no lo ve; pasa
+#     sin bloquear, preexistente;
 #   - saneo de comillas, heredocs y comentarios (#150): guard_sanitize es un
 #     escáner con contexto léxico (comillas, "#", "[[ ]]", "(( ))", "$(( ))",
 #     "${ }", "$( )", backticks), no un parser de shell. Comentarios "#", "<<"
-#     en posición de operador, aritmética, varios heredocs por línea,
+#     en posición de operador, aritmética (una "$((" o "((" cuyo contenido no es
+#     aritmética cerrada —lleva ";", comillas, dos palabras o paréntesis sin
+#     balancear— es "$( (" y se escanea como comandos), varios heredocs por línea,
 #     "\"+newline en el cuerpo y comillas escapadas (\') se tratan como el
 #     shell. El texto de las sustituciones de comando dentro de comillas dobles
 #     ("$( )", backticks, también dentro de "${x:-$( )}") es código y queda
 #     VISIBLE: va al final del saneo, una sustitución por línea, mientras el
 #     literal del string va al placeholder (una "cd" o un "gh" dentro cuenta
-#     como mención para los guards). Lo que no reconoce queda VISIBLE y las comillas que aparecen en
-#     texto dejado visible por duda se descartan (no emparejan con nada
-#     posterior): falso positivo si bash no lo ejecuta (en los casos ejecutados, ninguno oculta un push que bash ejecuta).
-#     Ejecutado (pre-push-guard rc 2): un delimitador con "$" o backtick sin
-#     comillas, o con "$", "\" o backtick dentro de comillas dobles (<<$X,
-#     <<"E$F"); un heredoc sin terminador (bash no ejecuta su cuerpo: falso
-#     positivo); un "[[" sin cerrar; un "${ }" o "(( ))" abierto a través de un
-#     salto de línea; un "#" tras ")", "<", ">", "(" o "|" (extglob, zsh: no
-#     abre comentario) y un "#" dentro de backticks (no se quitan);
+#     como mención para los guards, salvo en los conteos de "cd"/"-R" que usan
+#     guard_sanitize_scope: la "cd" de un subshell no cambia el árbol del push).
+#     Lo mismo vale para el cuerpo de un heredoc SIN comillas en el delimitador:
+#     bash lo expande y ejecuta sus "$( )" y backticks, que quedan visibles al
+#     final (con comillas el cuerpo es texto). Dentro de "${ }" entre comillas
+#     dobles el apóstrofo es literal ("${a:-it's}"). Lo que no reconoce queda
+#     VISIBLE. El modo duda nunca hace saber MENOS al saneo: una comilla que cierra
+#     en la misma línea sigue siendo un span (placeholder); la que no tiene pareja
+#     en su línea se descarta; con duda no se quitan comentarios ni se abren
+#     heredocs. La duda dura hasta el fin de la línea (un "#" tras ")", "<", ">",
+#     "(" o "|"; extglob "@(", "!(", "?(", "*(", "+("; no tiene efecto "case" como
+#     argumento) y solo una estructura que queda abierta (heredoc sin terminador,
+#     "[[", "${ }" o "(( ))" abiertos a través de un salto de línea, un backtick
+#     tras "#") la extiende hasta el final. Ejecutado (pre-push-guard rc 2): un
+#     delimitador con "$" o backtick sin comillas (<<$X, <<"E$F"); un heredoc sin
+#     terminador (bash no ejecuta su cuerpo: falso positivo); un "[[" sin cerrar; un
+#     "${ }" o "(( ))" abierto a través de un salto de línea; un "#" tras ")", "<", ">",
+#     "(" o "|" (extglob, zsh: no abre comentario) y un "#" dentro de backticks (no
+#     se quitan). Alcance del fuzz con oráculo (tests/adversarial/fuzz-guard-oracle.sh:
+#     los comandos que bash o zsh ejecutan con el push sustituido por un marcador, y
+#     el guard real sobre ellos): sin fail-open fuera de las formas de arriba;
 #   - la flag o el subcomando en una variable (F=--force; git push $F),
 #     eval, bash -c '...'/sh -c, alias y funciones de git/gh definidas en
 #     el mismo comando o en uno anterior (w() { gh "$@"; }; w pr merge 5
@@ -338,27 +372,81 @@ BEGIN { alarm 5 }
 # reconocido, que el ensamblado final reemplaza por el placeholder).
 # Pila @st: [tipo, parénDepth, caseDepth, inicioSpan, dolar, cierre]
 #   N comando | P $( ) | T backticks | A aritmética | B ${ } | S '..' | C $'..' | D ".."
-my $s = $_;
+my ($ph, $dre) = ($ENV{GUARD_SANITIZE_PH}, qr{[\s;&|(){}<>\x60]});
+my $render = sub {
+  my @o = grep { (ref $_ ? $_->[0] ne 'm' : length $_) } @_;
+  my @res;
+  for (my $i = 0; $i < @o;) {
+    if (!ref $o[$i]) { push @res, $o[$i++]; next; }
+    my ($j, @sp) = ($i);
+    while ($j < @o && ref $o[$j]) { push @sp, $o[$j++]; }
+    my $pre = $i > 0 ? substr($o[$i - 1], -1) : '';
+    my $post = $j < @o ? substr($o[$j], 0, 1) : '';
+    my $attached = ($pre ne '' && $pre !~ $dre) || ($post ne '' && $post !~ $dre) || $sp[0][1] ne '';
+    my $text = join '', map { $_->[2] } @sp;
+    push @res, ($attached && $text =~ m{\A[A-Za-z0-9._/:+=@%,-]*\z}) ? $text : $ph;
+    $i = $j;
+  }
+  return join '', @res;
+};
+# Contenido de una aritmética real: paréntesis balanceados (2 niveles), sin ";",
+# comillas, backticks ni "$(" y sin dos palabras seguidas (eso es un comando).
+my $arith = qr/\G\$?\(\(((?:[^()\\;\x27"\x60\$]|\$[\w#?!\$@*-]|\$\{[^{}()]*\}|\((?:[^()\\;\x27"\x60\$]|\$\w|\((?:[^()\\;\x27"\x60\$])*\))*\))*)\)\)/;
+my $san; $san = sub {
+my ($s, $force) = @_;
+$force = -1 unless defined $force;
 my $n = length $s;
-my (@out, @pend, %idx);
-my @st = (['N', 0, 0, -1, '', '']);
-my ($pos, $prev, $db, $doubt, $dl, $qd) = (0, "\n", 0, 0, 0, 0);
+my (@out, @pend, %idx, @extra, @st);
+my ($pos, $prev, $db, $doubt, $dl, $dq, $qd);
 
 # Heredocs cuyo contexto de apertura ya se cerró no tienen cuerpo (bash lo
 # deja vacío): se restaura el texto y lo que sigue queda visible.
 my $prune = sub {
-  my @keep;
-  for my $h (@pend) {
-    if ($h->{depth} > @st) { $out[$h->{slot}] = $h->{text} if $h->{slot} >= 0; }
-    else { push @keep, $h; }
+  # Las profundidades de @pend no decrecen: lo que hay que podar está al final.
+  while (@pend && $pend[-1]{depth} > @st) {
+    my $h = pop @pend;
+    $out[$h->{slot}] = $h->{text} if $h->{slot} >= 0;
   }
-  @pend = @keep;
+};
+# En duda una comilla solo abre span si cierra en la misma línea; la que queda
+# sin pareja se descarta (no abre comentario ni heredoc ni corta un segmento).
+# Código ejecutable de un cuerpo de heredoc sin comillas: "$( )" y backticks.
+my $hcode = sub {
+  my ($b) = @_;
+  my @r;
+  while ($b =~ /\G(?:[^\\\$\x60]++|\\.|\$(?!\()|(\$\()|(\x60))/gcs) {
+    if (defined $1) {
+      my ($st0, $d) = (pos($b) - 2, 1);
+      while ($d > 0 && $b =~ /\G(?:[^()\x27"\\]++|\x27[^\x27]*+\x27|"(?:[^"\\]|\\.)*+"|\\.|[\x27"]|(\()|(\)))/gcs) {
+        if (defined $1) { $d++ } elsif (defined $2) { $d-- }
+      }
+      push @r, substr($b, $st0, pos($b) - $st0);
+    } elsif (defined $2) {
+      my $st0 = pos($b) - 1;
+      $b =~ /\G(?:[^\\\x60]|\\.)*+(?:\x60|\z)/gcs;
+      push @r, substr($b, $st0, pos($b) - $st0);
+    }
+  }
+  return @r;
+};
+my $isarith = sub {
+  pos($s) = $pos;
+  return 0 unless $s =~ /$arith/gc;
+  return $1 !~ /[A-Za-z_]\w*\s+[A-Za-z_]/ ? 1 : 0;
+};
+my $canq = sub {
+  my ($k) = @_;
+  return 1 unless $doubt || $dq;
+  pos($s) = $pos;
+  return $k eq 'S' ? scalar($s =~ /\G[^\x27\n]*+\x27/gc)
+    : $k eq 'C' ? scalar($s =~ /\G(?:[^\x27\\\n]++|\\[^\n])*+\x27/gc)
+    : scalar($s =~ /\G(?:[^"\\\n]++|\\[^\n])*+"/gc);
 };
 my $openq = sub {
   my ($type, $dollar, $qc) = @_;
   my $start = $qd == 0 ? scalar(@out) : -1;
   push @out, $dollar . $qc if $start < 0;
-  push @st, [$type, 0, 0, $start, $dollar, $qc];
+  push @st, [$type, 0, 0, $start, $dollar, $qc, undef, $pos - length($dollar . $qc)];
   $qd++;
 };
 # Sustituciones de comando ($( ), backticks) dentro de comillas: su texto es código
@@ -366,13 +454,12 @@ my $openq = sub {
 # texto de cada una pasa a @extra (se añade al final, en su propia línea) mientras
 # el literal del string va al placeholder. Dentro del código, las comillas son
 # spans nuevos (qd se guarda y se pone a 0).
-my @extra;
 my $pushp = sub {
   my ($type, $text) = @_;
   my $saved;
   if ($qd > 0) { push @out, ['m', 1]; $saved = $qd; $qd = 0; }
   push @out, $text;
-  push @st, [$type, 0, 0, -1, '', '', $saved];
+  push @st, [$type, 0, 0, -1, '', '', $saved, $pos - length $text];
 };
 my $popp = sub {
   my $e = pop @st;
@@ -391,7 +478,11 @@ my $closeq = sub {
       } elsif ($dp > 0) { push @cur, $el; }
       else { $lit .= ref $el ? '"' : $el; }
     }
-    for my $h (@pend) { $h->{slot} = -1 if $h->{slot} >= $e->[3]; }
+    for (my $i = $#pend; $i >= 0; $i--) {
+      next if $pend[$i]{slot} < 0;
+      last if $pend[$i]{slot} < $e->[3];
+      $pend[$i]{slot} = -1;
+    }
     $lit .= '$(' if $hadreg;
     push @out, ['q', $e->[4], $lit];
   } else { push @out, $e->[5]; }
@@ -425,7 +516,15 @@ my $build = sub {
   return { lines => \%lines, end => \%end };
 };
 
+PASS: while (1) {
+@out = (); @pend = (); %idx = (); @extra = ();
+@st = (['N', 0, 0, -1, '', '']);
+($pos, $prev, $db, $doubt, $dl, $dq, $qd) = (0, "\n", 0, 0, 0, 0, 0);
+my $last = -1;
 while ($pos < $n) {
+  $doubt = 1 if $force >= 0 && $pos >= $force;
+  if ($pos == $last) { push @out, substr($s, $pos, 1); $pos++; $prev = 'x'; next; }
+  $last = $pos;
   my $t = $st[-1][0];
   pos($s) = $pos;
   if ($t eq 'S') {
@@ -435,7 +534,7 @@ while ($pos < $n) {
     next;
   }
   if ($t eq 'C') {
-    $s =~ /\G((?:[^\x27\\]++|\\.)*+)(\x27?)/gcs;
+    $s =~ /\G((?:[^\x27\\]++|\\.|\\\z)*+)(\x27?)/gcs;
     push @out, $1; $pos = pos($s); $prev = 'x';
     if ($2 ne '') { my $e = pop @st; $closeq->($e); $prune->(); }
     next;
@@ -451,9 +550,9 @@ while ($pos < $n) {
       $pos += 2;
     }
     elsif ($ch eq "\x60") { $pos++; $pushp->('T', $ch); $prev = '('; }
-    elsif (substr($s, $pos, 3) eq '$((') { push @out, '$(('; $pos += 3; push @st, ['A', 2, 0, -1, '', '']; }
+    elsif (substr($s, $pos, 3) eq '$((' && $isarith->()) { push @out, '$(('; $pos += 3; push @st, ['A', 2, 0, -1, '', '']; }
     elsif (substr($s, $pos, 2) eq '$(') { $pos += 2; $pushp->('P', '$('); $prev = '('; }
-    elsif (substr($s, $pos, 2) eq '${') { push @out, '${'; $pos += 2; push @st, ['B', 0, 0, -1, '', '']; }
+    elsif (substr($s, $pos, 2) eq '${') { push @out, '${'; $pos += 2; push @st, ['B', 0, 0, -1, '', '', undef, 1]; }
     else { push @out, $ch; $pos++; }
     next;
   }
@@ -463,14 +562,11 @@ while ($pos < $n) {
     push @out, $c; $pos = pos($s); $prev = substr($c, -1);
     $db = 0 if $db && index($c, ';') >= 0;
     if ($t eq 'P' && $c =~ /\b(?:case|esac)\b/) {
-      my $cmd = 0;
-      while ($c =~ /(?:(\A)|[;&|{\n])\s*(?:(?:then|do|else|elif|if|while|until|!)\s+)*(case|esac)(?=[\s;&|)]|\z)/g) {
+      while ($c =~ /(?:(\A)|[;&|{}()\n]|\b(?:fi|done|esac|then|do|else)\s)\s*(?:(?:then|do|else|elif|if|while|until|time|!)\s+)*(case|esac)(?=[\s;&|)]|\z)/g) {
         my ($atstart, $w) = (defined $1, $2);
-        next if $atstart && $pp !~ /\A[\s;&|({]\z/;
-        if ($w eq 'case') { $st[-1][2]++; $cmd++; } elsif ($st[-1][2] > 0) { $st[-1][2]--; }
+        next if $atstart && $pp !~ /\A[\s;&|(){}]\z/;
+        if ($w eq 'case') { $st[-1][2]++; } elsif ($st[-1][2] > 0) { $st[-1][2]--; }
       }
-      my $std = () = $c =~ /(?<![^\s;&|{(])case(?![^\s;&|)])/g;
-      $doubt = 1 if $std > $cmd;
     }
     next;
   }
@@ -482,11 +578,12 @@ while ($pos < $n) {
   }
   elsif ($ch eq "\x27") {
     $pos++; $prev = 'x';
-    $openq->('S', '', "\x27") unless $doubt || $dl;
+    if ($t eq 'B' && $st[-1][7]) { push @out, "\x27"; }
+    elsif ($canq->('S')) { $openq->('S', '', "\x27"); }
   }
   elsif ($ch eq '"') {
     $pos++; $prev = 'x';
-    $openq->('D', '', '"') unless $doubt || $dl;
+    $openq->('D', '', '"') if $canq->('D');
   }
   elsif ($ch eq "\x60") {
     $prev = 'x';
@@ -498,17 +595,17 @@ while ($pos < $n) {
     $prev = 'x';
     if ($nx eq "\x27" || $nx eq '"') {
       $pos += 2;
-      unless ($doubt || $dl) { $openq->($nx eq '"' ? 'D' : 'C', '$', $nx); }
+      if ($canq->($nx eq '"' ? 'D' : 'C')) { $openq->($nx eq '"' ? 'D' : 'C', '$', $nx); }
     }
-    elsif (substr($s, $pos, 3) eq '$((') { push @out, '$(('; $pos += 3; push @st, ['A', 2, 0, -1, '', '']; }
+    elsif (substr($s, $pos, 3) eq '$((' && $isarith->()) { push @out, '$(('; $pos += 3; push @st, ['A', 2, 0, -1, '', '']; }
     elsif ($nx eq '(') { $pos += 2; $pushp->('P', '$('); $prev = '('; }
-    elsif ($nx eq '{') { push @out, '${'; $pos += 2; push @st, ['B', 0, 0, -1, '', '']; }
+    elsif ($nx eq '{') { push @out, '${'; $pos += 2; push @st, ['B', 0, 0, -1, '', '', undef, ($qd > 0 ? 1 : 0)]; }
     elsif ($nx ne '' && index('#?!$-@*', $nx) >= 0) { push @out, '$' . $nx; $pos += 2; }
     else { push @out, '$'; $pos++; }
   }
   elsif ($ch eq '#') {
     my $inN = ($t eq 'N' || $t eq 'P');
-    if ($inN && !$db && !$doubt && $prev =~ /\A[\s;&]\z/) {
+    if ($inN && !$db && !$doubt && !$dl && $prev =~ /\A[\s;&]\z/) {
       my $e = index($s, "\n", $pos);
       $pos = $e < 0 ? $n : $e;
     } else {
@@ -516,7 +613,7 @@ while ($pos < $n) {
       # "#" de frontera dudosa (tras ")", "<", ">", "(", "|": extglob, zsh) o dentro de
       # backticks: no se quita; las comillas del resto de la línea no abren span.
       $doubt = 1 if $t eq 'T' && $prev =~ /\A[\s;&()<>|]\z/;
-      $dl = 1 if $inN && !$db && $prev =~ /\A[()<>|]\z/;
+      if ($inN && !$db && $prev =~ /\A[()<>|]\z/) { $dl = 1; $dq = 1; }
       $prev = 'x';
     }
   }
@@ -524,7 +621,7 @@ while ($pos < $n) {
     if (substr($s, $pos, 3) eq '<<<') { push @out, '<<<'; $pos += 3; $prev = 'x'; next; }
     if (substr($s, $pos, 2) ne '<<') { push @out, $ch; $pos++; $prev = '<'; next; }
     my ($wp, $delim, $ok, $quoted, $dash) = ($pos + 2, '', 0, 0, 0);
-    if ($t eq 'A' || $t eq 'B' || $doubt || ($pos > 0 && substr($s, $pos - 1, 1) eq '<')) {
+    if ($t eq 'A' || $t eq 'B' || $doubt || $dl || ($pos > 0 && substr($s, $pos - 1, 1) eq '<')) {
       push @out, '<<'; $pos += 2; $prev = 'x'; next;
     }
     if ($db) { $doubt = 1; push @out, '<<'; $pos += 2; $prev = 'x'; next; }
@@ -562,8 +659,8 @@ while ($pos < $n) {
   }
   elsif ($ch eq '(') {
     if ($t eq 'A') { $st[-1][1]++; push @out, $ch; $pos++; }
-    elsif (substr($s, $pos, 2) eq '((' && $t ne 'B') { push @out, '(('; $pos += 2; push @st, ['A', 2, 0, -1, '', '']; }
-    else { $st[-1][1]++ if $t eq 'P'; $doubt = 1 if $prev =~ /\A[@!?*+]\z/ && $t ne 'B'; push @out, $ch; $pos++; }
+    elsif (substr($s, $pos, 2) eq '((' && $t ne 'B' && $isarith->()) { push @out, '(('; $pos += 2; push @st, ['A', 2, 0, -1, '', '']; }
+    else { $st[-1][1]++ if $t eq 'P'; $dl = 1 if $prev =~ /\A[@!?*+]\z/ && $t ne 'B'; push @out, $ch; $pos++; }
     $prev = '(';
   }
   elsif ($ch eq ')') {
@@ -572,10 +669,10 @@ while ($pos < $n) {
     elsif ($t eq 'P') {
       if ($st[-1][1] > 0) { $st[-1][1]--; }
       elsif ($st[-1][2] > 0) { }
-      else { $popp->(); $prune->(); }
+      else { $popp->(); $prune->(); $prev = 'x'; }
     }
   }
-  elsif ($ch eq '}') { push @out, $ch; $pos++; $prev = 'x'; if ($t eq 'B') { pop @st; $prune->(); } }
+  elsif ($ch eq '}') { push @out, $ch; $pos++; $prev = '}'; if ($t eq 'B') { pop @st; $prune->(); } }
   elsif ($ch eq '{') { push @out, $ch; $pos++; $prev = 'x'; }
   else {
     # Salto de línea: aquí empiezan los cuerpos de los heredocs abiertos a este
@@ -585,7 +682,7 @@ while ($pos < $n) {
       my $b = substr($s, $pos > 8 ? $pos - 8 : 0, $pos > 8 ? 8 : $pos);
       $db = 0 unless $b =~ /(?:&&|\|\||\[\[)[ \t]*\z/;
     }
-    $dl = 0;
+    $dl = 0; $dq = 0;
     push @out, $ch; $pos++; $prev = "\n";
     if (@pend && ($t eq 'N' || $t eq 'P' || $t eq 'T')) {
       my (@keep, $cur, $dead);
@@ -598,18 +695,20 @@ while ($pos < $n) {
         my $ix = ($idx{$key} ||= $build->(!$h->{quoted}, $h->{dash}));
         my $arr = $ix->{lines}{$h->{delim}};
         my ($found, $from, $d) = (0, $pos, $h->{delim});
+        my ($bstart, $tstart) = ($from, 0);
         if ($from < $n && !exists $ix->{end}{$from}) {
           # Inicio de línea que el índice une con la anterior (comentario de apertura
           # terminado en "\"): esa primera línea lógica se evalúa a mano.
           my ($content, $next) = $logline->($from, !$h->{quoted});
           $content =~ s/\A\t+// if $h->{dash};
-          if ($content eq $d) { $pos = $next; $found = 1; } else { $from = $next; }
+          if ($content eq $d) { $tstart = $from; $pos = $next; $found = 1; } else { $from = $next; }
         }
         if (!$found && $arr) {
           my ($lo, $hi) = (0, scalar @$arr);
           while ($lo < $hi) { my $m = ($lo + $hi) >> 1; if ($arr->[$m] < $from) { $lo = $m + 1; } else { $hi = $m; } }
-          if ($lo < @$arr) { $pos = $ix->{end}{$arr->[$lo]}; $found = 1; }
+          if ($lo < @$arr) { $tstart = $arr->[$lo]; $pos = $ix->{end}{$arr->[$lo]}; $found = 1; }
         }
+        if ($found && !$h->{quoted}) { push @extra, map { $san->($_) } $hcode->(substr($s, $bstart, $tstart - $bstart)); }
         unless ($found) { $out[$h->{slot}] = $h->{text} if $h->{slot} >= 0; $doubt = 1; $dead = 1; }
       }
       @pend = @keep;
@@ -623,24 +722,24 @@ for my $e (@st) {
     last;
   }
 }
-my ($ph, $dre) = ($ENV{GUARD_SANITIZE_PH}, qr{[\s;&|(){}<>\x60]});
-my $render = sub {
-  my @o = grep { (ref $_ ? $_->[0] ne 'm' : length $_) } @_;
-  my @res;
-  for (my $i = 0; $i < @o;) {
-    if (!ref $o[$i]) { push @res, $o[$i++]; next; }
-    my ($j, @sp) = ($i);
-    while ($j < @o && ref $o[$j]) { push @sp, $o[$j++]; }
-    my $pre = $i > 0 ? substr($o[$i - 1], -1) : '';
-    my $post = $j < @o ? substr($o[$j], 0, 1) : '';
-    my $attached = ($pre ne '' && $pre !~ $dre) || ($post ne '' && $post !~ $dre) || $sp[0][1] ne '';
-    my $text = join '', map { $_->[2] } @sp;
-    push @res, ($attached && $text =~ m{\A[A-Za-z0-9._/:+=@%,-]*\z}) ? $text : $ph;
-    $i = $j;
+# Sin cerrar al final: la sustitución quedó abierta (sintaxis rota o un "case" mal
+# seguido); se rehace el saneo con duda desde ahí.
+if ($force < 0) {
+  # Una comilla sin cerrar directamente en el nivel de comandos queda visible tal cual;
+  # solo se repite si cuelga de otro contexto (${ }, $( ), comillas).
+  for my $k (0 .. $#st) {
+    my $e = $st[$k];
+    next unless defined $e->[7];
+    if ($e->[0] =~ /\A[PT]\z/ || ($e->[0] =~ /\A[SCD]\z/ && $k > 0 && $st[$k - 1][0] ne 'N')) { $force = $e->[7]; next PASS; }
   }
-  return join '', @res;
+}
+last;
+}
+return ($render->(@out), map { ref $_ ? $render->(@$_) : $_ } @extra);
 };
-$_ = join "\n", $render->(@out), map { $render->(@$_) } @extra;
+my @r = $san->($_);
+@r = ($r[0]) if $ENV{GUARD_SANITIZE_MAINONLY};
+$_ = join "\n", @r;
 s/\\\z//;
 s{\\([^;&|\x27"<>()\$\x60\s\\])}{$1}g;
 PERL
@@ -680,14 +779,12 @@ guard_sanitize() {
     #     push origin HEAD:main"). Un heredoc sin terminador no quita nada;
     #   - reconoce "case ... esac" dentro de "$( )" (el ")" de un patrón no
     #     cierra la sustitución) y los "[[" en posición de comando.
-    # Ante la duda el texto queda visible y activa el modo "duda": mientras
-    # dura (hasta el fin de la línea, o hasta el final del comando si la duda
-    # es de un heredoc/contexto), las comillas fuera de un span reconocido se
-    # descartan en vez de abrir uno. Así una comilla impar en texto que el
-    # escáner no pudo clasificar no se empareja con una posterior y no se traga
-    # comandos reales. Los spans entrecomillados que el escáner reconoce se
-    # reemplazan por el placeholder en el ensamblado final (no hay un segundo
-    # pase de comillas sobre el texto).
+    # Ante la duda el texto queda visible y activa el modo "duda" (ver "Fuera de
+    # alcance"): no quita comentarios ni abre heredocs, una comilla solo abre span si
+    # cierra en su línea y las demás se descartan. Los spans entrecomillados que el
+    # escáner reconoce se reemplazan por el placeholder en el ensamblado final (no hay
+    # un segundo pase de comillas sobre el texto). Si al final del texto queda abierta
+    # una sustitución, un case o una comilla, el saneo se repite en modo duda desde ahí.
     # La búsqueda del terminador usa un índice de líneas (contenido -> posiciones)
     # construido una vez por variante: coste lineal con miles de heredocs de
     # delimitadores distintos, sin backtracking.
@@ -773,6 +870,26 @@ guard_sanitize() {
 # invisible para el guard.
 guard_command_has_nul() {
   echo "$1" | jq -e '.tool_input.command // "" | contains("\u0000")' > /dev/null 2>&1
+}
+
+# guard_sanitize_scope CMD FULL RE [PLACEHOLDER]: FULL es guard_sanitize de CMD
+# (con el mismo placeholder). Devuelve el texto principal de CMD (sin el código
+# de las sustituciones dentro de comillas, que el saneo agrega al final, una
+# por línea) más SOLO las líneas de ese código que casan con RE. Sirve a los
+# conteos que no deben contar una "cd" o un "-R" de una sustitución (corre en un
+# subshell) pero sí el push o el "gh pr create" que haya dentro. Si no puede
+# separar, devuelve FULL (falso positivo, dirección segura).
+guard_sanitize_scope() {
+  local main extra
+  main=$(GUARD_SANITIZE_MAINONLY=1 guard_sanitize "$1" "${4- }") || { printf '%s' "$2"; return 0; }
+  extra="${2#"$main"}"
+  if [ "$extra" = "$2" ] && [ -n "$main" ]; then
+    printf '%s' "$2"
+    return 0
+  fi
+  extra=$(printf '%s\n' "$extra" | grep -E -- "$3" || true)
+  printf '%s' "$main"
+  [ -z "$extra" ] || printf '\n%s' "$extra"
 }
 
 # guard_block <motivo>: escribe "BLOCKED: <GUARD_NAME>: <motivo>" en stderr y

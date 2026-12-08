@@ -81,7 +81,9 @@ guard_raw_push_has_quote() {
 # security MEDIUM).
 guard_force_with_lease_allowed() {
   local dir branch push_segment push_segments
-  if echo "$SANITIZED_COMMAND" | grep -qE "$CD_PUSHD_RE"; then
+  # Una "cd" de una sustitución entre comillas (subshell) no cuenta salvo que traiga un push.
+  CD_TEXT=$(guard_sanitize_scope "$COMMAND" "$SANITIZED_COMMAND" "${GUARD_ANCHOR}${GUARD_ENV_PREFIX}git\s+${GUARD_GIT_OPTS}push\b" Q)
+  if echo "$CD_TEXT" | grep -qE "$CD_PUSHD_RE"; then
     LEASE_CD_BLOCK=1
     return 1
   fi
