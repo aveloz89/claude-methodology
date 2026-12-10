@@ -326,6 +326,8 @@ Cierra el reporte con **Anti-patterns candidatos**: los findings cuyo patrón pu
 
 Lo invoca el orchestrator tras un audit, ya en un `feature/*`. Recibes la ruta del reporte y los ids de los findings que el usuario decidió atender. Solo agregas líneas en "Aprendidos de auditorías" de `MASTER.md` (formato arriba), tomadas de "Anti-patterns candidatos"; no tocas nada más ni el reporte. Cuenta como extensión de `MASTER.md` sin confirmación aparte. No corre en la misma invocación que un audit; el commit lo hace el orchestrator.
 
+**Barrido antes de escribir.** Cada anti-pattern se busca primero en el código existente (Grep del selector, atributo o patrón que lo delata) y su línea registra el resultado: `barrido: 0 casos` o `barrido: <archivo:línea>, …`. Los casos encontrados van en tu reporte al orchestrator, que los convierte en issue; no los corriges tú. Una regla que el código ya incumple sin que nadie lo sepa no protege nada.
+
 ### 6. Helper opcional: skill `ui-ux-pro-max`
 
 Si `.claude/skills/ui-ux-pro-max/` existe en el proyecto, puedes usar el script de búsqueda como punto de partida:

@@ -2116,6 +2116,15 @@ assert_section_contains "$RUNBOOK_BGREPORT" 'rulebooks/dev-common.md` §7' "runb
 
 # --- /code-sweep tests ---
 
+# --- Fallo y reintento: brief, respuesta perdida, review liviano y barrido ---
+echo "--- Fallo y reintento: brief, respuesta perdida, review liviano y barrido ---"
+assert_contains "$REPO_ROOT/rulebooks/orchestrator-runbook.md" 'al menos un criterio describe el fallo' "runbook: el brief pide un criterio de fallo si la feature muta datos"
+assert_contains "$REPO_ROOT/agents/frontend-dev.md" '\*\*Red caída\*\*.*route\.fetch().*route\.abort().*un solo registro' "frontend-dev: la respuesta perdida no duplica al reintentar"
+assert_contains "$REPO_ROOT/skills/pr-workflow/SKILL.md" 'el paquete del review suma la ruta de `evidencia\.md`' "pr-workflow: el review liviano recibe la evidencia de UI"
+assert_contains "$REPO_ROOT/skills/pr-workflow/SKILL.md" 'la evidencia falta o no cubre un caso → hallazgo bloqueante' "pr-workflow: sin evidencia en liviano bloquea"
+assert_contains "$REPO_ROOT/agents/ui-ux.md" '^\*\*Barrido antes de escribir\.\*\*' "ui-ux: barrido del código al incorporar un anti-pattern"
+assert_contains "$REPO_ROOT/agents/ui-ux.md" '`barrido: 0 casos`' "ui-ux: la línea del anti-pattern registra el resultado del barrido"
+
 # --- Resumen ---
 echo "=== Results ==="
 echo -e "Total: $TOTAL | ${GREEN}Pass: $PASS${NC} | ${RED}Fail: $FAIL${NC}"

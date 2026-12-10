@@ -276,6 +276,7 @@ NO push ni PR en ningún caso — el orchestrator corre docs y hace push + PR.
 
 ### Criterios de aceptación
 1. [criterio verificable con sí/no] — origen: brief §<sección> | nuevo
+[Si la feature guarda, crea, envía o borra datos, al menos un criterio describe el fallo: qué ve el usuario si la red tarda o se corta, y qué pasa si reintenta (no duplica, no pierde lo escrito).]
 
 ### Design System (si aplica)
 [Output del agente ui-ux: estilo, paleta, tipografía, anti-patterns, page specs]
