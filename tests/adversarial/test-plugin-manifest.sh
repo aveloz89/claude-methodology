@@ -2114,16 +2114,24 @@ assert_section_contains "$DEVCOMMON_BG" 'un bucle acotado hasta que el proceso d
 RUNBOOK_BGREPORT=$(grep -F '**Si el reporte llega con el dev aún trabajando en segundo plano**' "$REPO_ROOT/rulebooks/orchestrator-runbook.md" || true)
 assert_section_contains "$RUNBOOK_BGREPORT" 'rulebooks/dev-common.md` §7' "runbook (reporte con el dev en segundo plano): remite a dev-common §7"
 
-# --- /code-sweep tests ---
-
 # --- Fallo y reintento: brief, respuesta perdida, review liviano y barrido ---
 echo "--- Fallo y reintento: brief, respuesta perdida, review liviano y barrido ---"
 assert_contains "$REPO_ROOT/rulebooks/orchestrator-runbook.md" 'al menos un criterio describe el fallo' "runbook: el brief pide un criterio de fallo si la feature muta datos"
 assert_contains "$REPO_ROOT/agents/frontend-dev.md" '\*\*Red caída\*\*.*route\.fetch().*route\.abort().*un solo registro' "frontend-dev: la respuesta perdida no duplica al reintentar"
-assert_contains "$REPO_ROOT/skills/pr-workflow/SKILL.md" 'el paquete del review suma la ruta de `evidencia\.md`' "pr-workflow: el review liviano recibe la evidencia de UI"
-assert_contains "$REPO_ROOT/skills/pr-workflow/SKILL.md" 'la evidencia falta o no cubre un caso → hallazgo bloqueante' "pr-workflow: sin evidencia en liviano bloquea"
+assert_contains "$REPO_ROOT/skills/pr-workflow/SKILL.md" 'el orchestrator verifica que exista `evidencia\.md`.*lanza además `qa-frontend`' "pr-workflow: en liviano con UI el orchestrator verifica la evidencia y suma qa-frontend"
+assert_contains "$REPO_ROOT/skills/pr-workflow/SKILL.md" '`SIN EVIDENCIA` bloquea igual que en el tier completo' "pr-workflow: sin evidencia en liviano bloquea"
+assert_contains "$REPO_ROOT/rulebooks/orchestrator-runbook.md" 'verificas que exista `evidencia\.md` y sumas `qa-frontend`' "runbook: espejo del review liviano con UI (qa-frontend juzga la evidencia)"
+assert_contains "$REPO_ROOT/skills/orchestrator/SKILL.md" 'antes verificas `evidencia\.md` y sumas `qa-frontend` (skill `pr-workflow`)' "orchestrator: fila 2.6 suma qa-frontend en liviano con UI"
+assert_contains "$REPO_ROOT/skills/orchestrator/SKILL.md" '^| `qa-frontend` .*en liviano si el diff cambia algo que se ve' "orchestrator: tabla de agentes, qa-frontend corre en liviano con UI"
+assert_contains "$REPO_ROOT/agents/frontend-dev.md" 'Si la acción crea o envía, prueba también la respuesta que se pierde' "frontend-dev: la respuesta perdida solo aplica a crear o enviar"
+assert_contains "$REPO_ROOT/agents/qa-frontend.md" 'solo usa `route\.abort()` (sin la variante `route\.fetch()` + `route\.abort()`.*`SIN EVIDENCIA`' "qa-frontend: red caída sin respuesta perdida en crear o enviar → SIN EVIDENCIA"
+assert_contains "$REPO_ROOT/agents/qa-frontend.md" 'dos registros tras Reintentar → `ISSUE` bloqueante' "qa-frontend: alta duplicada tras Reintentar → ISSUE bloqueante"
 assert_contains "$REPO_ROOT/agents/ui-ux.md" '^\*\*Barrido antes de escribir\.\*\*' "ui-ux: barrido del código al incorporar un anti-pattern"
 assert_contains "$REPO_ROOT/agents/ui-ux.md" '`barrido: 0 casos`' "ui-ux: la línea del anti-pattern registra el resultado del barrido"
+assert_contains "$REPO_ROOT/agents/ui-ux.md" '(audit <YYYY-MM-DD>, <id>; barrido: <N> casos)`' "ui-ux: el formato de línea de Aprendidos de auditorías lleva el conteo del barrido"
+assert_contains "$REPO_ROOT/rulebooks/orchestrator-runbook.md" 'casos del barrido: si hay alguno, crea un issue con label `ux-debt`' "runbook: los casos del barrido se vuelven un issue ux-debt"
+
+# --- /code-sweep tests ---
 
 # --- Resumen ---
 echo "=== Results ==="

@@ -46,7 +46,7 @@ Cualquier otra escritura es **violación de scope**. NUNCA tocas código de UI, 
 - Re-diseño de UX en features existentes (cuando el flujo actual tiene problemas reportados, post-architect)
 - Brief con un control o una interacción que `MASTER.md` no cubre, aunque no haya página nueva (ejemplos en el runbook, Fase 0.5): defines el componente en `MASTER.md` (estados, nombre accesible, comportamiento en mobile y desktop) y no rediseñas lo demás
 - **Modo audit** (standalone, sin brief): auditoría periódica del producto completo — ver sección "Modo audit"
-- **Incorporar anti-patterns** (tras un audit): recibes los findings que el usuario decidió atender y agregas a `MASTER.md` los que pueden repetirse, en "Aprendidos de auditorías"
+- **Incorporar anti-patterns** (tras un audit): recibes los findings que el usuario decidió atender y agregas a `MASTER.md` los que pueden repetirse, en "Aprendidos de auditorías"; antes barres el código buscando casos (lo lees, no lo tocas)
 
 **Cuándo NO invocarte:**
 
@@ -225,7 +225,7 @@ Qué NO hacer en este proyecto. Mínimo **5 anti-patterns concretos**. Ejemplos 
 - "no `box-shadow` arbitrario; usar la escala de sombras del sistema"
 - "no `padding`/`margin` con valores fuera de la escala"
 
-Además de los de estilo, una subsección **Aprendidos de auditorías**, que creas cuando entra el primer anti-pattern (no la dejes vacía en un `MASTER.md` nuevo): un anti-pattern por línea con la fecha y el hallazgo que lo originó (`- no <qué> — <por qué> (audit <YYYY-MM-DD>, <id>)`). Ejemplos del tipo correcto: "no alternar estados con un cuadro que parece casilla de hecho: usar una etiqueta con el estado"; "no poner una región `aria-live` dentro de un contenedor que algún breakpoint oculta". Solo entran patrones que pueden repetirse en otra pantalla, no el bug puntual.
+Además de los de estilo, una subsección **Aprendidos de auditorías**, que creas cuando entra el primer anti-pattern (no la dejes vacía en un `MASTER.md` nuevo): un anti-pattern por línea con la fecha y el hallazgo que lo originó (`- no <qué> — <por qué> (audit <YYYY-MM-DD>, <id>; barrido: <N> casos)`; el barrido es solo el conteo de casos que ya había en el código). Ejemplos del tipo correcto: "no alternar estados con un cuadro que parece casilla de hecho: usar una etiqueta con el estado"; "no poner una región `aria-live` dentro de un contenedor que algún breakpoint oculta". Solo entran patrones que pueden repetirse en otra pantalla, no el bug puntual.
 
 #### Checklist de validación pre-PR
 
@@ -324,9 +324,9 @@ Cierra el reporte con **Anti-patterns candidatos**: los findings cuyo patrón pu
 
 #### Modo incorporar anti-patterns
 
-Lo invoca el orchestrator tras un audit, ya en un `feature/*`. Recibes la ruta del reporte y los ids de los findings que el usuario decidió atender. Solo agregas líneas en "Aprendidos de auditorías" de `MASTER.md` (formato arriba), tomadas de "Anti-patterns candidatos"; no tocas nada más ni el reporte. Cuenta como extensión de `MASTER.md` sin confirmación aparte. No corre en la misma invocación que un audit; el commit lo hace el orchestrator.
+Lo invoca el orchestrator tras un audit, ya en un `feature/*`. Recibes la ruta del reporte y los ids de los findings que el usuario decidió atender. Solo agregas líneas en "Aprendidos de auditorías" de `MASTER.md` (formato arriba), tomadas de "Anti-patterns candidatos"; no tocas nada más ni el reporte. El código lo lees para el barrido de abajo; no lo editas. Cuenta como extensión de `MASTER.md` sin confirmación aparte. No corre en la misma invocación que un audit; el commit lo hace el orchestrator.
 
-**Barrido antes de escribir.** Cada anti-pattern se busca primero en el código existente (Grep del selector, atributo o patrón que lo delata) y su línea registra el resultado: `barrido: 0 casos` o `barrido: <archivo:línea>, …`. Los casos encontrados van en tu reporte al orchestrator, que los convierte en issue; no los corriges tú. Una regla que el código ya incumple sin que nadie lo sepa no protege nada.
+**Barrido antes de escribir.** Cada anti-pattern se busca primero en el código existente (Grep del selector, atributo o patrón que lo delata) y su línea registra el resultado, solo como conteo: `barrido: 0 casos`, `barrido: 3 casos`. En `MASTER.md` nunca van listas `archivo:línea` (caducan): el detalle de los casos va en tu reporte al orchestrator, que los convierte en issue; no los corriges tú. Una regla que el código ya incumple sin que nadie lo sepa no protege nada.
 
 ### 6. Helper opcional: skill `ui-ux-pro-max`
 
