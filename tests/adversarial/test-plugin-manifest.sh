@@ -2034,7 +2034,7 @@ assert_contains "$RUNBOOK" '\[Auditoría UX pre-release\](#auditoría-ux-pre-rel
 assert_contains "$RUNBOOK" '\*\*P1 bloquea el merge\*\*' "runbook: P1 bloquea el merge"
 assert_contains "$RUNBOOK" '^3\. .*Incorporar anti-patterns' "runbook: paso 3 Incorporar anti-patterns"
 assert_contains "$RUNBOOK" 'git diff --name-only origin/main\.\.\.origin/dev' "runbook: scope del audit con git diff --name-only origin/main...origin/dev"
-assert_contains "$RUNBOOK" 'primero el audit (no muta datos), después el E2E' "runbook: audit y E2E en serie, audit primero"
+assert_contains "$RUNBOOK" 'primero el audit (solo muta registros que crea y borra él mismo), después el E2E' "runbook: audit y E2E en serie, audit primero"
 assert_not_contains "$RUNBOOK" 'en paralelo con el E2E' "runbook: ya no dice audit en paralelo con el E2E"
 assert_contains "$RUNBOOK" 'en serie, el audit primero);' "runbook: Fase 3 paso 2 en serie"
 assert_contains "$RUNBOOK" 're-audit acotado a lo que cambió y E2E sobre el HEAD nuevo' "runbook: re-audit y E2E tras fix de P1"
@@ -2059,6 +2059,31 @@ assert_not_contains "$REPO_ROOT/agents/ui-ux.md" 'Cadencia recomendada: antes de
 assert_contains "$REPO_ROOT/agents/ui-ux.md" '<YYYY-MM-DD>-2\.md' "ui-ux: el reporte no pisa uno existente"
 assert_contains "$REPO_ROOT/agents/ui-ux.md" 'Anti-patterns candidatos' "ui-ux: reporte cierra con Anti-patterns candidatos"
 assert_contains "$REPO_ROOT/agents/ui-ux.md" 'viewports 390, 768 y 1280' "ui-ux: viewports 390, 768 y 1280"
+
+# --- Retroalimentación de UI ejecutada, no solo leída ---
+echo "--- Retroalimentación de UI: evidencia de interacción, componentes y estados adversos ---"
+assert_contains "$REPO_ROOT/agents/frontend-dev.md" '^- \*\*Evidencia de interacción del lote\*\*' "frontend-dev: bullet Evidencia de interacción del lote"
+assert_contains "$REPO_ROOT/agents/frontend-dev.md" '\*\*Doble envío\*\*.*una sola acción' "frontend-dev: doble envío → una sola acción"
+assert_contains "$REPO_ROOT/agents/frontend-dev.md" '\*\*Red lenta\*\*.*page\.route' "frontend-dev: red lenta simulada con page.route"
+assert_contains "$REPO_ROOT/agents/frontend-dev.md" '\*\*Red caída\*\*.*route\.abort().*lo escrito sigue' "frontend-dev: red caída con route.abort sin perder lo escrito"
+assert_contains "$REPO_ROOT/agents/frontend-dev.md" '\*\*Descartar con cambios\*\*.*preguntan antes de descartar' "frontend-dev: descartar con cambios pregunta"
+assert_contains "$REPO_ROOT/agents/frontend-dev.md" '\*\*Foco\*\*.*el último elemento.*nunca `<body>`' "frontend-dev: foco tras borrar el último nunca en body"
+assert_contains "$REPO_ROOT/agents/frontend-dev.md" 'no es un test E2E' "frontend-dev: el script de evidencia no choca con 'E2E no es tu scope'"
+assert_contains "$REPO_ROOT/agents/qa-frontend.md" '^\*\*Evidencia de interacción\.\*\*' "qa-frontend: párrafo Evidencia de interacción"
+assert_contains "$REPO_ROOT/agents/qa-frontend.md" 'Había stack y falta un caso.*`SIN EVIDENCIA`, bloqueante' "qa-frontend: sin evidencia de interacción → SIN EVIDENCIA bloqueante"
+assert_contains "$REPO_ROOT/agents/qa-frontend.md" '^- \[OK/ISSUE/SIN EVIDENCIA/N/A\] Evidencia de interacción' "qa-frontend: línea de veredicto Evidencia de interacción"
+assert_contains "$REPO_ROOT/agents/qa-frontend.md" 'respuestas fuera de orden.*gana la última pedida' "qa-frontend: respuestas fuera de orden"
+assert_contains "$REPO_ROOT/agents/qa-frontend.md" 'fuera de la top layer' "qa-frontend: avisos detrás de un modal"
+assert_contains "$REPO_ROOT/agents/qa-frontend.md" '`window\.open` después de un `await`' "qa-frontend: portapapeles/window.open tras await"
+assert_contains "$REPO_ROOT/agents/ui-ux.md" '^\*\*Componentes de retroalimentación\*\* (obligatorios desde el primer `MASTER.md`' "ui-ux: componentes de retroalimentación obligatorios en MASTER.md"
+assert_contains "$REPO_ROOT/agents/ui-ux.md" '^- \*\*Botón ocupado\*\*.*aria-busy' "ui-ux: botón ocupado con aria-busy"
+assert_contains "$REPO_ROOT/agents/ui-ux.md" '^- \*\*Región de avisos única por capa\*\*.*aria-live.*dentro de cada diálogo modal' "ui-ux: región de avisos aria-live por capa (página y cada modal)"
+assert_contains "$REPO_ROOT/agents/ui-ux.md" 'guard en el handler que ignora otro envío' "ui-ux: aria-busy no bloquea el reenvío, lo hace el handler"
+assert_contains "$REPO_ROOT/agents/ui-ux.md" 'borra todo lo que lleve el prefijo' "ui-ux: el audit limpia por prefijo, no por IDs recordados"
+assert_contains "$REPO_ROOT/agents/ui-ux.md" 'solo en un stack desechable o con seed' "ui-ux: los casos que mutan solo en un stack desechable"
+assert_contains "$REPO_ROOT/agents/frontend-dev.md" 'script efímero de Playwright (aquí es obligatorio' "frontend-dev: Playwright obligatorio para la evidencia de interacción"
+assert_contains "$REPO_ROOT/agents/ui-ux.md" '^4\. \*\*Estados adversos (si hay stack corriendo)\.\*\*' "ui-ux: audit fuerza estados adversos"
+assert_contains "$REPO_ROOT/agents/ui-ux.md" 'se muestran mientras se reintenta' "ui-ux: datos en caché visibles mientras se reintenta"
 TOTAL=$((TOTAL + 1))
 if grep -rqF -- '~1440px' "$REPO_ROOT/agents" "$REPO_ROOT/rulebooks" "$REPO_ROOT/skills"; then
   echo -e "${RED}FAIL${NC}: queda ~1440px en agents/, rulebooks/ o skills/"
@@ -2088,6 +2113,23 @@ assert_section_contains "$DEVCOMMON_BG" 'repórtalo como blocker diciendo qué q
 assert_section_contains "$DEVCOMMON_BG" 'un bucle acotado hasta que el proceso de la suite deje de existir' "dev-common §7 (Nada en segundo plano al reportar): espera con un bucle acotado, sin cerrar el turno"
 RUNBOOK_BGREPORT=$(grep -F '**Si el reporte llega con el dev aún trabajando en segundo plano**' "$REPO_ROOT/rulebooks/orchestrator-runbook.md" || true)
 assert_section_contains "$RUNBOOK_BGREPORT" 'rulebooks/dev-common.md` §7' "runbook (reporte con el dev en segundo plano): remite a dev-common §7"
+
+# --- Fallo y reintento: brief, respuesta perdida, review liviano y barrido ---
+echo "--- Fallo y reintento: brief, respuesta perdida, review liviano y barrido ---"
+assert_contains "$REPO_ROOT/rulebooks/orchestrator-runbook.md" 'al menos un criterio describe el fallo' "runbook: el brief pide un criterio de fallo si la feature muta datos"
+assert_contains "$REPO_ROOT/agents/frontend-dev.md" '\*\*Red caída\*\*.*route\.fetch().*route\.abort().*un solo registro' "frontend-dev: la respuesta perdida no duplica al reintentar"
+assert_contains "$REPO_ROOT/skills/pr-workflow/SKILL.md" 'el orchestrator verifica que exista `evidencia\.md`.*lanza además `qa-frontend`' "pr-workflow: en liviano con UI el orchestrator verifica la evidencia y suma qa-frontend"
+assert_contains "$REPO_ROOT/skills/pr-workflow/SKILL.md" '`SIN EVIDENCIA` bloquea igual que en el tier completo' "pr-workflow: sin evidencia en liviano bloquea"
+assert_contains "$REPO_ROOT/rulebooks/orchestrator-runbook.md" 'verificas que exista `evidencia\.md` y sumas `qa-frontend`' "runbook: espejo del review liviano con UI (qa-frontend juzga la evidencia)"
+assert_contains "$REPO_ROOT/skills/orchestrator/SKILL.md" 'antes verificas `evidencia\.md` y sumas `qa-frontend` (skill `pr-workflow`)' "orchestrator: fila 2.6 suma qa-frontend en liviano con UI"
+assert_contains "$REPO_ROOT/skills/orchestrator/SKILL.md" '^| `qa-frontend` .*en liviano si el diff cambia algo que se ve' "orchestrator: tabla de agentes, qa-frontend corre en liviano con UI"
+assert_contains "$REPO_ROOT/agents/frontend-dev.md" 'Si la acción crea o envía, prueba también la respuesta que se pierde' "frontend-dev: la respuesta perdida solo aplica a crear o enviar"
+assert_contains "$REPO_ROOT/agents/qa-frontend.md" 'solo usa `route\.abort()` (sin la variante `route\.fetch()` + `route\.abort()`.*`SIN EVIDENCIA`' "qa-frontend: red caída sin respuesta perdida en crear o enviar → SIN EVIDENCIA"
+assert_contains "$REPO_ROOT/agents/qa-frontend.md" 'dos registros tras Reintentar → `ISSUE` bloqueante' "qa-frontend: alta duplicada tras Reintentar → ISSUE bloqueante"
+assert_contains "$REPO_ROOT/agents/ui-ux.md" '^\*\*Barrido antes de escribir\.\*\*' "ui-ux: barrido del código al incorporar un anti-pattern"
+assert_contains "$REPO_ROOT/agents/ui-ux.md" '`barrido: 0 casos`' "ui-ux: la línea del anti-pattern registra el resultado del barrido"
+assert_contains "$REPO_ROOT/agents/ui-ux.md" '(audit <YYYY-MM-DD>, <id>; barrido: <N> casos)`' "ui-ux: el formato de línea de Aprendidos de auditorías lleva el conteo del barrido"
+assert_contains "$REPO_ROOT/rulebooks/orchestrator-runbook.md" 'casos del barrido: si hay alguno, crea un issue con label `ux-debt`' "runbook: los casos del barrido se vuelven un issue ux-debt"
 
 # --- /code-sweep tests ---
 
