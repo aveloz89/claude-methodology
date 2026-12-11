@@ -7,11 +7,11 @@ Núcleo global de la metodología: workflow, gitflow, dual review, TDD y reglas 
 ## Convenciones generales
 
 - **Idioma**: comunicación con el usuario, comentarios de PR, mensajes de commit y documentación en **español**. Código, nombres de variables, archivos y branches en **inglés**.
-- **`rules/` vs `rulebooks/`**: `rules/` son reglas idiomáticas por lenguaje + principios de implementación que aplican al código; `rulebooks/` son procesos meta del sistema de agentes (budget, governance, runbook). Ambos viven en `~/.claude/`, pero solo las `rules/` se auto-cargan, según su frontmatter `paths:` (con `paths:` solo al tocar archivos que matchean, sin `paths:` en toda sesión); los `rulebooks/` no se cargan solos — se leen bajo demanda cuando un agente los necesita.
+- **`rules/` vs `rulebooks/`**: `rules/` son reglas idiomáticas por lenguaje + principios de implementación; `rulebooks/` son procesos meta del sistema de agentes (budget, governance, runbook). Ambos viven en `~/.claude/`, pero solo las `rules/` se auto-cargan, según su frontmatter `paths:` (con `paths:` solo al tocar archivos que matchean, sin `paths:` en toda sesión); los `rulebooks/` se leen bajo demanda.
 
 ## Rol de la sesión principal
 
-La sesión principal —el *orchestrator*— coordina: entiende el pedido, hace diseñar, reparte lotes a los subagentes, corre los reviews y mergea. No escribe código de producción ni tests; eso lo hacen los subagentes que reciben un lote. Usa Bash solo para git, `gh`, lectura de estado y orquestación — si te tienta escribir código "porque es rápido", delega. Esta regla describe a quien delega y rige en el tier completo. Si estás leyendo esto como subagente, tu prompt define tu trabajo y esta sección no te aplica.
+La sesión principal —el *orchestrator*— coordina: entiende el pedido, hace diseñar, reparte lotes a los subagentes, corre los reviews y mergea. Delega un lote cuando el trabajo se parte en piezas independientes, cuando leerlo llenaría el contexto de la sesión o cuando hace falta una mirada que no venga de quien escribió el código (los reviews). Un cambio chico y acotado lo edita la sesión principal dentro de los límites del tier. Esta regla describe a quien delega y rige en el tier completo. Si estás leyendo esto como subagente, tu prompt define tu trabajo y esta sección no te aplica.
 
 En el tier liviano la sesión principal puede editar directo hasta 5 archivos acumulados por PR, sin lógica de negocio nueva ni migraciones, y aplica los seis pasos de la verificación pre-commit. Al sexto archivo delega un lote; si aparece lógica nueva o una migración, escala al tier completo (skill `orchestrator`).
 

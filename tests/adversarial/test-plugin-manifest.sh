@@ -464,10 +464,10 @@ assert_not_contains "$RUNBOOK" "Bug fix con pasos de reproducción claros" \
 echo ""
 echo "--- global/CLAUDE.md: restricciones de rol, degradación y guard de la suite ---"
 
-assert_contains "$GLOBAL_CLAUDE_MD" "Bash solo para git" \
-  "Rol de la sesión principal restringe Bash a git/gh/lectura de estado/orquestación"
-assert_contains "$GLOBAL_CLAUDE_MD" "si te tienta escribir código" \
-  "Rol de la sesión principal advierte contra escribir código \"porque es rápido\""
+assert_contains "$GLOBAL_CLAUDE_MD" "Delega un lote cuando el trabajo se parte en piezas independientes" \
+  "Rol de la sesión principal enuncia el criterio de delegación"
+assert_contains "$GLOBAL_CLAUDE_MD" "lo edita la sesión principal dentro de los límites del tier" \
+  "Rol de la sesión principal permite editar un cambio chico y acotado dentro del tier"
 assert_contains "$GLOBAL_CLAUDE_MD" "señales 1, 4 u 8" \
   "Workflow #4 tiene la regla de review simple (security-reviewer si toca las señales 1, 4 u 8 del runbook)"
 assert_contains "$GLOBAL_CLAUDE_MD" "Ningún hook corre tests en el commit: \`pre-push-guard.sh\` corre la suite" \
