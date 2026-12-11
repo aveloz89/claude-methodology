@@ -7399,7 +7399,7 @@ fi
 sandbox_cleanup_pushrepo
 
 # Diferencial contra la copia congelada de producción y corpus cotidiano (casos del repo).
-for L7_MODE in exec daily; do
+for L7_MODE in exec daily scanner; do
   TOTAL=$((TOTAL + 1))
   L7_RC=0
   L7_OUT=$(bash "$SCRIPT_DIR/diff-guard-corpus.sh" "$L7_MODE" 2>&1) || L7_RC=$?

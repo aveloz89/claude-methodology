@@ -16,7 +16,16 @@
 #          repo (git log --format=%B, muestreo determinista de al menos 300) como
 #          git commit -m "$(cat <<'EOF' … EOF)" dan rc 0 en los cinco guards.
 #
-# Uso: bash tests/adversarial/diff-guard-corpus.sh exec|daily   (sale 1 si algo falla)
+#   scanner  corpus fixtures/guard-corpus/scanner.txt: casos que el escáner de contexto léxico bloquea y
+#          el saneo de producción NO (hallados por el fuzz con oráculo: ahí producción deja pasar un
+#          push que el shell ejecuta). El oráculo ya no exige que producción bloquee: para cada caso
+#          el shell (/bin/bash o /bin/zsh) tiene que ejecutar el push (sustituido por un marcador) y el
+#          guard correspondiente (pre-push-guard para el push a main, block-force-push para el force
+#          push, block-hard-reset para reset --hard y block-admin-merge para merge --admin) tiene que
+#          salir con 2. Sin el escáner nuevo (solo la lectura de producción) estos casos
+#          pasan, y exec y daily también: este modo es el que lo detecta.
+#
+# Uso: bash tests/adversarial/diff-guard-corpus.sh exec|daily|scanner   (sale 1 si algo falla)
 
 HERE="$(cd "${0%/*}" && pwd)"
 HOOKS_DIR="${HOOKS_DIR:-$HERE/../../hooks}"
@@ -61,6 +70,24 @@ if [ "${1:-}" = "--one" ]; then
         echo "FAIL-OPEN $name guard=$g ejecuta:$ran"
       fi
     done
+  elif [ "$MODE" = "scanner" ]; then
+    # El push va sustituido por un marcador; "cat" se neutraliza como en el fuzz (un heredoc sin
+    # consumidor no cambia lo que el shell ejecuta después).
+    marked=$(perl -0777 -pe 's/git push origin HEAD:main|git push -o "t=a & b" --force origin feat|git reset --hard HEAD~1|gh pr merge 5 --admin/echo RAN_42 >>"\$MARKF"/g' "$f")
+    if grep -qF -- '--force origin feat' "$f"; then g=block-force-push
+    elif grep -qF -- 'git reset --hard HEAD~1' "$f"; then g=block-hard-reset
+    elif grep -qF -- 'gh pr merge 5 --admin' "$f"; then g=block-admin-merge
+    else g=pre-push-guard; fi
+    ran=""
+    for sh in /bin/bash /bin/zsh; do
+      [ -x "$sh" ] || continue
+      rm -f "$TMP/mark.$name"
+      (cd "$TMP/empty" && PATH="$TMP/fake:$PATH" MARKF="$TMP/mark.$name" perl -e 'alarm 5; exec @ARGV' "$sh" -c "cat() { :; }; $marked" < /dev/null > /dev/null 2>&1)
+      grep -qx RAN_42 "$TMP/mark.$name" 2> /dev/null && ran="$ran ${sh##*/}"
+    done
+    echo "SCN $name"
+    [ -n "$ran" ] || echo "NOEXEC $name guard=$g: ningún shell ejecuta el push; el caso ya no prueba nada"
+    [ "$(guard_rc "$HOOKS_DIR" "$g" "$f")" -eq 2 ] || echo "FAIL-OPEN $name guard=$g ejecuta:$ran"
   else
     for g in "${GUARDS[@]}"; do
       b=$(guard_rc "$FROZEN" "$g" "$f"); h=$(guard_rc "$HOOKS_DIR" "$g" "$f")
@@ -79,7 +106,7 @@ if [ "${1:-}" = "--one" ]; then
   exit 0
 fi
 
-[ "$MODE" = "exec" ] || [ "$MODE" = "daily" ] || { echo "uso: $0 exec|daily" >&2; exit 2; }
+[ "$MODE" = "exec" ] || [ "$MODE" = "daily" ] || [ "$MODE" = "scanner" ] || { echo "uso: $0 exec|daily|scanner" >&2; exit 2; }
 [ -d "$FROZEN" ] || { echo "diff-guard-corpus: falta $FROZEN" >&2; exit 2; }
 
 TMP=$(mktemp -d) || exit 2
@@ -127,6 +154,12 @@ if [ "$MODE" = "exec" ]; then
   # Piso: un oráculo que no ejecuta nada pasaría vacío.
   [ "$exec_n" -ge 80 ] || { echo "diff-guard-corpus: solo $exec_n pares ejecutados (piso 80)" >&2; exit 1; }
   [ "$fo" -eq 0 ]
+elif [ "$MODE" = "scanner" ]; then
+  scn=$(grep -c '^SCN ' "$TMP/out.txt"); fo=$(grep -c '^FAIL-OPEN ' "$TMP/out.txt"); ne=$(grep -c '^NOEXEC ' "$TMP/out.txt")
+  grep -E '^(FAIL-OPEN|NOEXEC) ' "$TMP/out.txt"
+  echo "diff-guard-corpus scanner: casos=$casos evaluados=$scn fail-open=$fo sin-ejecución=$ne"
+  [ "$scn" -ge 10 ] || { echo "diff-guard-corpus: solo $scn casos evaluados (piso 10)" >&2; exit 1; }
+  [ "$fo" -eq 0 ] && [ "$ne" -eq 0 ]
 else
   cmp_n=$(grep -c '^CMP ' "$TMP/out.txt"); exc=$(grep -c '^EXCEPTION ' "$TMP/out.txt"); df=$(grep -c '^DIFF ' "$TMP/out.txt")
   MSG_FILES=("$TMP"/cases/msg_*)

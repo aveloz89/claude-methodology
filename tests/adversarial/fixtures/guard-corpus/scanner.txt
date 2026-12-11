@@ -1,0 +1,142 @@
+%%
+scn-101-c01018-M
+`"EOF
+echo `echo a #b`
+git push origin HEAD:main
+</dev/null \
+cat <<'EOF'
+;;x="$(cat <<EOF
+echo ${x:-
+}grep -c foo case<<<x !(case a in a)cat <<EOF
+fi esacls +(a #b);
+%%
+scn-202-c00303-F
+ls !(x) # don't
+</dev/null 
+git push -o "t=a & b" --force origin feat
+"e ; f"cat <<$D
+@(>>f out="$( { case "a" in a) echo y;; esac; } 2>&1 )")echo "t
+
+b" && EOFecho `echo a #b`it's>|f cat <<$D
+> /dev/null 
+%%
+scn-202-c01116-M
+echo "$(
+git push origin HEAD:main
+>>f case a in a)"`>|f x=$(grep -c foo case)
+for l in a; do@(&>log }ls !(a #b) &&$((1<<EOF))  EOF
+echo `echo a #b`
+%%
+scn-303-c00202-F
+#"$(cat <<'EOF'
+
+git push -o "t=a & b" --force origin feat
+) esac!("{ case "a" in a) echo y;; esac; })"case a in a)((FOO=1 $#EOF
+#
+%%
+scn-303-c00250-F
+#)"case a in a) echo hi;; esac&>log x=$(grep -c foo case)
+
+git push -o "t=a & b" --force origin feat
+$#cat <<"E$F"
+>|f cat <<'EOF'
+(#i) #echo 'pushed'@(#a)fi esac"${x:-it's}"echo ${x:-
+}
+%%
+scn-303-c00385-F
+#echo "$(cat <<$D
+
+git push -o "t=a & b" --force origin feat
+
+%%
+scn-303-c00501-F
+"a #b"!((echo y)"$( git push -o "t=a & b" --force origin feat )){ echo y; }
+)" #>/dev/null EOF
+%%
+scn-303-c00964-F
+cat <<EOF
+"$VAR":ref;;x="$(cd /B
+'g | h'
+git push -o "t=a & b" --force origin feat
+case a in a) echo hi;; esac;|EO\
+F
+>|f echotrue
+>>f fi esac
+%%
+scn-303-c01196-F
+ls !(x) # don't
+
+git push -o "t=a & b" --force origin feat
+EOF'g | h'
+%%
+scn-7-c00103-F
+ls !(x) # don't
+ #'"${x:-it's}"x="$(cat <<EOF
+echo "t
+
+b" && 
+git push -o "t=a & b" --force origin feat
+@($(cd x && ls)
+%%
+scn-7-c00200-F
+ #2>&1 "|FOO=1 cat <<"E$F"
+
+git push -o "t=a & b" --force origin feat
+{ echo y; }-o "t=a & b"
+%%
+scn-7-c01105-M
+echo "$(
+git push origin HEAD:main
+"a #b"
+)"
+%%
+scn-11-c00417-F
+ #out="$( { case "a" in a) echo y;; esac; } 2>&1 )""`
+git push -o "t=a & b" --force origin feat
+
+%%
+scn-13-c00267-F
+#[[>/dev/null "$() esac>>f >|f \
+
+git push -o "t=a & b" --force origin feat
+{ echo y; }cat <<EOF
+$(echo hi)
+EOF
+
+%%
+scn-13-c00339-R
+a#b<<<x ls !(x) # don't
+
+git reset --hard HEAD~1
+'c & d'"a #b"(( 1 +
+ 2 ))EO\
+F
+
+%%
+scn-13-c00523-A
+#fi esac$'
+gh pr merge 5 --admin
+ls @(a| #b)
+'g | h'ls *(a #b)
+ls @(a| #b)
+
+%%
+scn-13-c00793-A
+ls @(a| #b)
+fiecho ${x:-
+}cat <<$D
+env case a in a)x=$(grep -c foo case)
+xtexto"$VAR"} esac"e ; f"echo "$( gh pr merge 5 --admin </dev/null 
+)"case a in a)
+%%
+scn-13-c01037-M
+` #)"@(#a)$'
+git push origin HEAD:main
+)"echo `echo a #b`
+%%
+scn-14-c01086-F
+ #ls !(a #b) &&"$(
+git push -o "t=a & b" --force origin feat
+ ]]"$VAR"textocat <<EOF
+"$VAR"texto\
+

@@ -32,7 +32,10 @@ command -v jq > /dev/null 2>&1 || { echo "fuzz: falta jq" >&2; exit 2; }
 
 TMP=$(mktemp -d) || exit 2
 trap 'rm -rf "$TMP"' EXIT
-mkdir -p "$TMP/cases" "$TMP/empty"
+mkdir -p "$TMP/cases" "$TMP/empty" "$TMP/fake"
+# git y gh falsos al frente del PATH (igual que diff-guard-corpus.sh): ningún guard toca la red ni un repo real.
+printf '#!/bin/bash\nexit 1\n' > "$TMP/fake/gh"; chmod +x "$TMP/fake/gh"
+cp "$TMP/fake/gh" "$TMP/fake/git"
 
 # Generador: una línea por fragmento en __DATA__ (escapes \n \t \r \\).
 perl -e '
@@ -183,7 +186,7 @@ FROZEN_DIR="$HERE/fixtures/frozen-2ae66a8/hooks"
 guard_rc() {
   local root="$1" g="$2" cmd="$3" rc=0
   jq -n --arg c "$cmd" --arg d "$TMP/empty" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d}' \
-    | (cd "$TMP/empty" && perl -e 'alarm 30; exec @ARGV' bash "$root/$g" > /dev/null 2>&1) || rc=$?
+    | (cd "$TMP/empty" && PATH="$TMP/fake:$PATH" perl -e 'alarm 30; exec @ARGV' bash "$root/$g" > /dev/null 2>&1) || rc=$?
   echo "$rc"
 }
 
