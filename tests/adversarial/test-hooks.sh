@@ -7441,6 +7441,25 @@ else
   FAIL=$((FAIL + 1))
 fi
 
+# [lote9] Mensaje de bytes reservados: el texto cita "\001" y "\002" y se imprimía con echo, que con
+# xpg_echo (bash 3.2 en modo sh/posix de macOS) los expande a bytes de control reales en stderr.
+# guard_block imprime con printf '%s\n': el stderr lleva el texto literal y ningún byte de control.
+L9_BYTE_ERR=$(mktemp); L9_BYTE_RC=0
+jq -n '{tool_input: {command: "echo hi\u0001"}}' | bash -c '
+  shopt -s xpg_echo
+  source "'"$HOOKS_DIR"'/lib/guard-matching.sh"
+  guard_init "test-guard"
+' > /dev/null 2> "$L9_BYTE_ERR" || L9_BYTE_RC=$?
+TOTAL=$((TOTAL + 1))
+if [ "$L9_BYTE_RC" -eq 2 ] && grep -qF '\001, \002' "$L9_BYTE_ERR" && ! LC_ALL=C grep -q '[[:cntrl:]]' "$L9_BYTE_ERR"; then
+  echo -e "${GREEN}PASS${NC}: guard_block [lote9]: el mensaje del byte reservado imprime el texto literal de los bytes reservados, sin bytes de control (xpg_echo activo)"
+  PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: guard_block [lote9]: el mensaje del byte reservado imprime el texto literal de los bytes reservados, sin bytes de control (rc: $L9_BYTE_RC, stderr: $(od -c "$L9_BYTE_ERR" | tail -4))"
+  FAIL=$((FAIL + 1))
+fi
+rm -f "$L9_BYTE_ERR"
+
 # La excepción de --force-with-lease no se concede si la pasada cruda (perl) falla.
 L7_FK=$(mktemp -d)
 L7_REALPERL=$(command -v perl)

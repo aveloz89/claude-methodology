@@ -996,7 +996,7 @@ guard_sanitize_scope() {
 # guard_block <motivo>: escribe "BLOCKED: <GUARD_NAME>: <motivo>" en stderr y
 # sale con 2. Requiere GUARD_NAME seteado por guard_init.
 guard_block() {
-  echo "BLOCKED: ${GUARD_NAME}: $1" >&2
+  printf '%s\n' "BLOCKED: ${GUARD_NAME}: $1" >&2
   exit 2
 }
 
