@@ -347,7 +347,9 @@ _guard_run_with_budget() {
       rm -f "$outfile" "$pgid_file"
       exit 2
     fi
-    sleep 1
+    # Sondeo de 0,1 s (como _guard_run_capped; "sleep 1" si el sleep no admite fracciones): con 1 s cada
+    # suite, aunque terminara al instante, tardaba un segundo entero en devolver el control.
+    sleep 0.1 2>/dev/null || sleep 1
   done
 
   wait "$runner_pid" 2>/dev/null
