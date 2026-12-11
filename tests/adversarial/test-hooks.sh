@@ -7198,6 +7198,20 @@ assert_allowed_cmd 'pre-push-guard [lote7] control: git push origin "$BRANCH":"$
   "pre-push-guard.sh" 'git push origin "$BRANCH":"$BRANCH"' "$PATH" "$SANDBOX_REPO"
 assert_allowed_cmd 'pre-push-guard [lote7] control: git push -u origin "$(git branch --show-current)":"$(git branch --show-current)"' \
   "pre-push-guard.sh" 'git push -u origin "$(git branch --show-current)":"$(git branch --show-current)"' "$PATH" "$SANDBOX_REPO"
+
+# [lote8] "-C" y "--git-dir" dentro de una sustitución entre comillas corren en un subshell: no cambian
+# el árbol del push y no deben bloquearlo (producción pasaba). Con el push en el mismo comando
+# sí cuentan, y un "git -C <ruta> push" real sigue bloqueando.
+assert_allowed_cmd 'pre-push-guard [lote8]: echo "Branch: $(git -C "$dir" rev-parse HEAD)" && git push origin feature/x pasa' \
+  "pre-push-guard.sh" 'echo "Branch: $(git -C "$dir" rev-parse HEAD)" && git push origin feature/x' "$PATH" "$SANDBOX_REPO"
+assert_allowed_cmd 'pre-push-guard [lote8]: echo "$(git --git-dir=x rev-parse HEAD)" && git push origin feature/x pasa' \
+  "pre-push-guard.sh" 'echo "$(git --git-dir=x rev-parse HEAD)" && git push origin feature/x' "$PATH" "$SANDBOX_REPO"
+assert_blocked_cmd 'pre-push-guard [lote8]: git -C <ruta> push origin feature/x sigue bloqueando' \
+  "pre-push-guard.sh" 'git -C /tmp push origin feature/x' "$PATH" "$SANDBOX_REPO"
+assert_blocked_cmd 'pre-push-guard [lote8]: git --git-dir=<ruta> push origin feature/x sigue bloqueando' \
+  "pre-push-guard.sh" 'git --git-dir=/tmp/x push origin feature/x' "$PATH" "$SANDBOX_REPO"
+assert_blocked_cmd 'pre-push-guard [lote8]: un push con -C dentro de la sustitución entre comillas bloquea' \
+  "pre-push-guard.sh" 'echo "$(git -C /tmp push origin feature/x)"' "$PATH" "$SANDBOX_REPO"
 assert_allowed_cmd 'pre-push-guard [lote7] control: git push origin "$A"main (igual que producción)' \
   "pre-push-guard.sh" 'git push origin "$A"main' "$PATH" "$SANDBOX_REPO"
 

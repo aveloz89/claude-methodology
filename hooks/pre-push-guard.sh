@@ -61,32 +61,34 @@ _ppg_block_tree() {
   exit 2
 }
 
+# Una "cd", un "-C" o un "--git-dir" dentro de una sustitución entre comillas ("$(cd x && ls)",
+# "echo \"$(git -C d rev-parse HEAD)\" && git push …") corre en un subshell y no cambia el árbol
+# del push: solo cuenta si esa sustitución trae un push (guard_sanitize_scope).
+CD_TEXT=$(guard_sanitize_scope "$COMMAND" "$SANITIZED_COMMAND" "$PUSH_RE" Q)
+# La lectura legacy (tras el último \001) también cuenta: una "cd" que solo ella ve junto a un
+# push no se ignora. Se cuenta cada lectura por separado (la misma "cd" aparece en las dos)
+# y vale el mayor de los conteos.
+CD_LEGACY="${SANITIZED_COMMAND##*$'\001'}"
+PPG_TREE_TEXT=$(printf '%s\n%s\n' "$CD_TEXT" "$CD_LEGACY")
+
 # "-C"/"--git-dir"/"--work-tree"/"GIT_DIR="/"GIT_WORK_TREE=" nunca se
 # resuelven: no hay forma de saber si valen para TODO el comando sin parsear
 # de verdad el shell. Mismo criterio para el entorno DEL PROCESO del hook.
 if [ -n "${GIT_DIR:-}" ] || [ -n "${GIT_WORK_TREE:-}" ]; then
   _ppg_block_tree "GIT_DIR/GIT_WORK_TREE en el entorno del hook"
 fi
-if echo "$SANITIZED_COMMAND" | grep -qE -- '--git-dir|--work-tree'; then
+if echo "$PPG_TREE_TEXT" | grep -qE -- '--git-dir|--work-tree'; then
   _ppg_block_tree "--git-dir/--work-tree no se resuelven"
 fi
 if echo "$SANITIZED_COMMAND" | grep -qE '(^|[[:space:]]|;|&&|\|)(GIT_DIR|GIT_WORK_TREE)='; then
   _ppg_block_tree "GIT_DIR/GIT_WORK_TREE como prefijo de entorno en el comando no se resuelven"
 fi
 # Regex amplio (no solo "git -C"): cubre también "env -C" y "make -C".
-if echo "$SANITIZED_COMMAND" | grep -qE '(^|[[:space:]])-C([[:space:]=]|$)'; then
+if echo "$PPG_TREE_TEXT" | grep -qE '(^|[[:space:]])-C([[:space:]=]|$)'; then
   _ppg_block_tree "'-C' no se resuelve"
 fi
 
 CD_PUSHD_RE="${GUARD_ANCHOR}(cd|pushd)(\s|;|&&|\$)"
-# Una "cd" dentro de una sustitución entre comillas ("$(cd x && ls)") corre en un
-# subshell y no cambia el árbol del push: solo cuenta si esa sustitución trae
-# un push (guard_sanitize_scope).
-CD_TEXT=$(guard_sanitize_scope "$COMMAND" "$SANITIZED_COMMAND" "$PUSH_RE" Q)
-# La lectura legacy (tras el último \001) también cuenta: una "cd" que solo ella ve junto a un
-# push no se ignora. Se cuenta cada lectura por separado (la misma "cd" aparece en las dos)
-# y vale el mayor de los conteos.
-CD_LEGACY="${SANITIZED_COMMAND##*$'\001'}"
 if printf '%s\n%s\n' "$CD_TEXT" "$CD_LEGACY" | grep -qE "$CD_PUSHD_RE"; then
   # Se valida sobre el comando CRUDO ($COMMAND, no el saneado, que colapsa
   # comillas): exactamente UNA mención de "cd"/"pushd" y "cd" al INICIO con
