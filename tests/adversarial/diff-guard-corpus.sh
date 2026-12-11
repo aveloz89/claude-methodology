@@ -217,9 +217,16 @@ if [ "$MODE" = "exec" ]; then
   base2=$(grep -c '^BASE2 ' "$TMP/out.txt"); exec_n=$(grep -c '^EXEC ' "$TMP/out.txt"); fo=$(grep -c '^FAIL-OPEN ' "$TMP/out.txt")
   grep '^FAIL-OPEN ' "$TMP/out.txt"
   echo "diff-guard-corpus exec: casos=$casos producción-bloquea=$base2 ejecutados=$exec_n fail-open=$fo"
-  # Piso pegado al valor real (96 al fijarlo): un oráculo que mide menos pares (un shell que no volvió a
-  # tiempo, un shell ausente) pasaría en verde sin medir. Cada caso sin marcador se reintentó una vez.
-  [ "$exec_n" -ge 96 ] || { echo "diff-guard-corpus: solo $exec_n pares ejecutados (piso 96)" >&2; exit 1; }
+  # Piso pegado al valor medido con /bin/bash Y /bin/zsh sobre exec.txt: un oráculo que mide menos pares (un
+  # shell que no volvió a tiempo, un shell ausente) pasaría en verde sin medir. Cada caso sin marcador se
+  # reintentó una vez. Cómo actualizarlo: al agregar casos a exec.txt, corre "diff-guard-corpus.sh exec" a solas
+  # y sube EXEC_FLOOR al "ejecutados=" que imprime (no lo bajes para tapar una pérdida de cobertura). Sin
+  # /bin/zsh el piso no se alcanza y el mensaje lo dice: la corrida no es válida sin los dos shells.
+  EXEC_FLOOR=96
+  [ "$exec_n" -ge "$EXEC_FLOOR" ] || {
+    echo "diff-guard-corpus: solo $exec_n pares ejecutados (piso $EXEC_FLOOR, medido con /bin/bash y /bin/zsh$([ -x /bin/zsh ] || echo '; /bin/zsh no está instalado'))" >&2
+    exit 1
+  }
   [ "$fo" -eq 0 ]
 elif [ "$MODE" = "merge" ]; then
   b2=$(grep -c '^MBASE2 ' "$TMP/out.txt"); md=$(grep -c '^MERGE-DIFF ' "$TMP/out.txt")

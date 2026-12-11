@@ -308,14 +308,18 @@ _ppg_tags_unpublished() {
 # estado previo al "git tag". Cualquier otro comando (antes o después, unido por
 # && ; || | & newline, subshell o sustitución) deja el resto no vacío → 1.
 _ppg_only_push_segments() {
-  local reading rest seg any=0
+  local reading rest seg stripped any=0
   # Los borrados de espacios y separadores van con tr: "${rest//[...]/}" es cuadrático en bash 3.2
   # (28 s con 14,5 KB de texto sin comillas antes del push) y tr es lineal.
   # Cada lectura del saneo (separadas por \001) tiene que quedar vacía: la decisión de no
   # correr la suite exige que TODAS digan "solo un push de borrado o de tags".
+  # tr corre con LC_ALL=C: en un locale UTF-8 un byte inválido lo hace fallar tras escribir solo el
+  # texto previo, y ese resultado truncado se leería como "nada más que un push". Si tr falla igual,
+  # la decisión es "no es solo push" (lado seguro: corre la suite).
   while IFS= read -r -d $'\001' reading || [ -n "$reading" ]; do
     rest="$reading"
-    [ -z "$(printf '%s' "$rest" | tr -d '[:space:]')" ] && continue
+    stripped=$(printf '%s' "$rest" | LC_ALL=C tr -d '[:space:]') || return 1
+    [ -z "$stripped" ] && continue
     any=1
     if [[ "$COMMAND" =~ ^cd[[:blank:]]+/[A-Za-z0-9_./-]*[[:blank:]]*\&\& ]]; then
       [[ "$rest" =~ ^[[:space:]]*cd[[:space:]]+/[A-Za-z0-9_./-]*[[:space:]]*(\&\&.*)$ ]] || return 1
@@ -325,7 +329,7 @@ _ppg_only_push_segments() {
       [ -z "$seg" ] && continue
       rest="${rest//"$seg"/}"
     done <<< "$PUSH_SEGMENTS"
-    rest=$(printf '%s' "$rest" | tr -d '[:space:]&|;(){}')
+    rest=$(printf '%s' "$rest" | LC_ALL=C tr -d '[:space:]&|;(){}') || return 1
     [ -z "$rest" ] || return 1
   done <<< "$SANITIZED_COMMAND"
   [ "$any" -eq 1 ]

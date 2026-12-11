@@ -7533,15 +7533,20 @@ assert_allowed_cmd 'pre-push-guard [lote10] control: echo "Branch: $(git -C "$di
 # 14,5 KB de texto sin comillas antes del push tardaba ~28 s en _ppg_only_push_segments. Ahora es lineal
 # (~0,5 s medidos); el tope de 5 s deja 10x de margen y sigue siendo 5x menos que el caso lento.
 L10_BIG="echo $(perl -e 'print "word " x 2900'); git push origin feat"
+# Desde main el guard bloquea el push directo (rc 2) ANTES de llegar a _ppg_only_push_segments: el test tiene que
+# correr en una rama de feature y afirmar rc 0, o no mide el camino lento.
+git -C "$SANDBOX_REPO" checkout -q -b feat
 L10_PERF_RC=0
 L10_PERF_T0=$(date +%s)
 (cd "$SANDBOX_REPO" && jq -n --arg c "$L10_BIG" '{tool_input:{command:$c}}' | perl -e 'alarm 60; exec @ARGV' /bin/bash "$HOOKS_DIR/pre-push-guard.sh" > /dev/null 2>&1) || L10_PERF_RC=$?
 L10_PERF_DT=$(( $(date +%s) - L10_PERF_T0 ))
+git -C "$SANDBOX_REPO" checkout -q main
+git -C "$SANDBOX_REPO" branch -q -D feat
 TOTAL=$((TOTAL + 1))
-if [ "$L10_PERF_RC" -ne 142 ] && [ "$L10_PERF_DT" -lt 5 ]; then
-  echo -e "${GREEN}PASS${NC}: pre-push-guard [lote10] rendimiento: echo de ${#L10_BIG} bytes sin comillas antes del push termina en ${L10_PERF_DT}s (< 5 s, rc $L10_PERF_RC)"; PASS=$((PASS + 1))
+if [ "$L10_PERF_RC" -eq 0 ] && [ "$L10_PERF_DT" -lt 5 ]; then
+  echo -e "${GREEN}PASS${NC}: pre-push-guard [lote10] rendimiento: echo de ${#L10_BIG} bytes sin comillas antes del push termina en ${L10_PERF_DT}s (< 5 s, rc 0)"; PASS=$((PASS + 1))
 else
-  echo -e "${RED}FAIL${NC}: pre-push-guard [lote10] rendimiento: echo de ${#L10_BIG} bytes sin comillas antes del push (rc $L10_PERF_RC, ${L10_PERF_DT}s, esperado < 5 s)"; FAIL=$((FAIL + 1))
+  echo -e "${RED}FAIL${NC}: pre-push-guard [lote10] rendimiento: echo de ${#L10_BIG} bytes sin comillas antes del push (rc $L10_PERF_RC, ${L10_PERF_DT}s, esperado rc 0 en < 5 s)"; FAIL=$((FAIL + 1))
 fi
 
 # La excepción de --force-with-lease no se concede si la pasada cruda (perl) falla.
@@ -7705,6 +7710,38 @@ assert_blocked_cmd "block-force-push [lote11] control (pasa con y sin el arreglo
 assert_allowed_cmd "block-force-push [lote11] control (pasa con y sin el arreglo): git push --force-with-lease a una rama de feature tras un disparador del modo duda pasa" \
   "block-force-push.sh" "${L11_LEASE_PRE}git push --force-with-lease origin feat${L11_LEASE_POST}" "$PATH" "$SANDBOX_REPO"
 sandbox_cleanup_pushrepo
+
+# [lote11] _ppg_only_push_segments borra espacios y separadores con tr: bajo un locale UTF-8 un byte inválido hace
+# fallar a tr (rc 1) tras escribir solo el texto previo, y una lectura que empieza por ese byte quedaba "vacía" y se
+# saltaba (la función decía "solo un push" con texto no verificado). Ahora tr corre con LC_ALL=C y, si falla, el
+# resultado es "no es solo push" (lado seguro). El byte inválido no llega por jq: se pasa directo a la función.
+# l11_only_push LOCALE COMMAND PUSH_SEGMENTS SANITIZED: rc de la función extraída del hook.
+l11_only_push() {
+  local fn
+  fn=$(sed -n '/^_ppg_only_push_segments() {/,/^}/p' "$HOOKS_DIR/pre-push-guard.sh")
+  LC_ALL="$1" COMMAND="$2" PUSH_SEGMENTS="$3" SANITIZED_COMMAND="$4" bash -c "$fn"$'\n''_ppg_only_push_segments' > /dev/null 2>&1
+}
+L11_PS="git push origin :feat"
+L11_BAD=$'\377'
+# (tras el byte inválido el texto restante nunca se verificó: lo seguro es decir "no es solo push")
+for L11_LOC in en_US.UTF-8 C; do
+  for L11_S in "${L11_PS}"$'\001'"${L11_BAD} echo hi" "${L11_PS} ${L11_BAD} echo hi"; do
+    L11_RC=0; l11_only_push "$L11_LOC" "$L11_PS" "$L11_PS" "$L11_S" || L11_RC=$?
+    TOTAL=$((TOTAL + 1))
+    if [ "$L11_RC" -eq 1 ]; then
+      echo -e "${GREEN}PASS${NC}: pre-push-guard [lote11]$([ "$L11_LOC" = C ] && echo " control (pasa con y sin el arreglo)"): _ppg_only_push_segments con un byte inválido y LC_ALL=$L11_LOC dice 'no es solo push' (${L11_S//[^[:print:]]/?})"; PASS=$((PASS + 1))
+    else
+      echo -e "${RED}FAIL${NC}: pre-push-guard [lote11]: _ppg_only_push_segments con un byte inválido y LC_ALL=$L11_LOC devolvió rc $L11_RC, esperado 1 (${L11_S//[^[:print:]]/?})"; FAIL=$((FAIL + 1))
+    fi
+  done
+done
+L11_RC=0; l11_only_push en_US.UTF-8 "$L11_PS" "$L11_PS" "$L11_PS" || L11_RC=$?
+TOTAL=$((TOTAL + 1))
+if [ "$L11_RC" -eq 0 ]; then
+  echo -e "${GREEN}PASS${NC}: pre-push-guard [lote11] control (pasa con y sin el arreglo): _ppg_only_push_segments con solo el push y LC_ALL=en_US.UTF-8 dice 'solo push'"; PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: pre-push-guard [lote11] control: _ppg_only_push_segments con solo el push devolvió rc $L11_RC, esperado 0"; FAIL=$((FAIL + 1))
+fi
 
 # Diferencial contra la copia congelada de producción, corpus cotidiano, corpus del escáner y
 # fuzz con oráculo y diferencial de merge ([lote10]: disparadores del modo duda x envoltorios): las cinco corridas son independientes y se lanzan en paralelo (el tope del push
