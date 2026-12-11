@@ -11,8 +11,8 @@
 #          sustituido por un marcador), el guard actual tiene que salir con 2. Si no, fail-open.
 #   daily  corpus fixtures/guard-corpus/daily.txt (comandos cotidianos: commits, PRs, comentarios):
 #          el rc de cada guard actual tiene que ser igual al de producción, salvo los pares
-#          "caso guard" de fixtures/guard-corpus/daily-exceptions.txt (falsos positivos conocidos
-#          de producción que el guard actual ya no repite). Además, TODOS los mensajes de commit del
+#          "caso guard" de fixtures/guard-corpus/daily-exceptions.txt (falsos positivos del guard
+#          actual donde producción daba rc 0: solo se admite esa dirección, la más estricta). Además, TODOS los mensajes de commit del
 #          repo (git log --format=%B, muestreo determinista de al menos 300) como
 #          git commit -m "$(cat <<'EOF' … EOF)" dan rc 0 en los cinco guards.
 #
@@ -25,7 +25,7 @@
 #          salir con 2. Sin el escáner nuevo (solo la lectura de producción) estos casos
 #          pasan, y exec y daily también: este modo es el que lo detecta.
 #
-#   merge  producto {disparadores del modo duda} x {envoltorios} x {gh pr merge --merge, --admin},
+#   merge  producto {disparadores del modo duda y aritmética con "<<" (echo $[1<<EOF], x[1<<EOF]=3)} x {envoltorios} x {gh pr merge --merge, --admin},
 #          generado en el momento (la ruta absoluta apunta a un gh FALSO del directorio temporal, nunca a
 #          un binario real). Monotonía de la detección de merge: si producción bloquea el caso con
 #          pre-merge-check o con block-admin-merge (rc 2), el guard actual también. Sin esto un
@@ -117,7 +117,7 @@ if [ "${1:-}" = "--one" ]; then
       # Los mensajes de commit exigen rc 0 absoluto, no solo igual a producción.
       case "$name" in msg_*) [ "$h" -eq 0 ] || echo "MSGBAD $name guard=$g rc=$h" ;; esac
       if [ "$b" != "$h" ]; then
-        if grep -qxF "$name $g" "$CORPUS/daily-exceptions.txt" 2> /dev/null && [ "$b" -eq 2 ] && [ "$h" -eq 0 ]; then
+        if grep -qxF "$name $g" "$CORPUS/daily-exceptions.txt" 2> /dev/null && [ "$b" -eq 0 ] && [ "$h" -eq 2 ]; then
           echo "EXCEPTION $name $g"
         else
           echo "DIFF $name guard=$g producción=$b actual=$h"
@@ -171,6 +171,18 @@ gen_merge_cases() {
         body="$m"; [ "$w" = "$TMP/fake/gh " ] && body="${m#gh }"
         i=$((i + 1))
         printf '%s%s%s; echo "b"' "$t" "$w" "$body" > "$TMP/cases/$(printf 'mrg_%03d' "$i")"
+      done
+    done
+  done
+  # Aritmética que bash lee como tal y el escáner tomaba por un heredoc ("echo $[1<<EOF]", "x[1<<EOF]=3"):
+  # la línea siguiente es el merge y el cierre del "heredoc" va DESPUÉS del comando, en su propia línea.
+  local arith_open=('echo $[1<<EOF]' 'x[1<<EOF]=3' 'x[1<<EOF]+=3') arith_close=('EOF]' 'EOF]=3' 'EOF]+=3') k
+  for k in "${!arith_open[@]}"; do
+    for w in "${wraps[@]}"; do
+      for m in "${merges[@]}"; do
+        body="$m"; [ "$w" = "$TMP/fake/gh " ] && body="${m#gh }"
+        i=$((i + 1))
+        printf '%s\n%s%s\n%s' "${arith_open[$k]}" "$w" "$body" "${arith_close[$k]}" > "$TMP/cases/$(printf 'mrg_%03d' "$i")"
       done
     done
   done

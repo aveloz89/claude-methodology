@@ -4,9 +4,12 @@
   force push, reset --hard y merge --admin). `diff-guard-corpus.sh exec` exige que lo que producción
   (2ae66a8, copia en `../frozen-2ae66a8`) bloqueaba y un shell ejecuta siga bloqueando.
 - `daily.txt`: comandos cotidianos. `diff-guard-corpus.sh daily` exige el mismo rc que producción.
-- `daily-exceptions.txt`: pares "caso guard" donde producción daba rc 2 por un falso positivo: `pre-merge-check`
-  de 2ae66a8 casaba "gh pr merge" sin ancla, así que un comentario (`ls | wc -l # gh pr merge later`) bloqueaba;
-  sin modo duda el guard actual solo mira la lectura principal del saneo (sin comentarios ni strings; el guard corre ahora en cada Bash, sin `if`); con modo duda mira todas las lecturas (como producción) para no perder monotonía, y ahí el comentario vuelve a bloquear.
+- `daily-exceptions.txt`: pares "caso guard" donde el guard actual da rc 2 y producción daba rc 0 (solo se admite esa
+  dirección, la más estricta). Hoy `x06 block-admin-merge`: el comentario `# gh pr merge 5 --admin`. La mención de
+  merge sin ancla mira siempre la lectura legacy (el saneo de producción) además de la principal, así que en
+  `pre-merge-check` un comentario que menciona `gh pr merge` bloquea igual que en 2ae66a8 (ya no hay excepciones ahí:
+  se perdió la mejora de comentarios para que la detección sea monótona frente a producción por construcción).
+  `block-admin-merge` de 2ae66a8 estaba anclado y no bloqueaba ese comentario; el actual sí, de ahí la excepción.
 - `diff-guard-corpus.sh merge`: no usa corpus; genera el producto disparadores del modo duda x envoltorios x `gh pr merge --merge|--admin` y exige que lo que producción bloquea en `pre-merge-check` o `block-admin-merge` siga bloqueando.
 - `scanner.txt`: casos que el escáner de contexto léxico bloquea y la lectura de producción no (hallados por
   `fuzz-guard-oracle.sh` con las semillas 7, 11, 13, 14, 101, 202 y 303 sobre una copia de los hooks con el escáner

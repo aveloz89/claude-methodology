@@ -135,17 +135,17 @@ PMC_MENTION_RE="${GUARD_ANCHOR}${PMC_PREFIX}${GUARD_ENV_PREFIX}${GUARD_GH_PR_MER
 # GUARD_GH_PR_MERGE_RE vive en hooks/lib/guard-matching.sh (movido ahí para
 # que block-admin-merge.sh lo reutilice sin duplicar el fragmento).
 
-# Segunda condición, SIN ancla (como en 2ae66a8), sobre guard_mention_text: la lectura principal del
-# saneo (sin comentarios, sin spans entrecomillados, sin cuerpos de heredoc) y, con modo duda,
-# TODAS las lecturas. El ancla no ve un "gh pr merge" que el shell sí ejecuta cuando algo se
-# interpone entre el separador y "gh" ("gtimeout 120 gh …", "/opt/homebrew/bin/gh …", "sudo -g staff
-# gh …", ">\"o\" gh …" donde el saneo deja ">  gh" y la redirección toma "gh" como destino,
-# "GH_REPO=a\ b gh …", "eval gh …"). Sin modo duda un comentario o un string que solo lo
-# mencionan ya no están en esa lectura. Con modo duda sí cuentan, como en 2ae66a8: la lectura
-# principal puede esconder el merge. Costo: "echo gh pr merge 5" bloquea con el mensaje de forma.
-PMC_MENTION_TEXT=$(guard_mention_text "$SANITIZED_COMMAND")
+# Segunda condición, SIN ancla (como en 2ae66a8), sobre TODAS las lecturas del saneo: la principal
+# del escáner, las alternativas del modo duda y la legacy (el saneo de 2ae66a8). El ancla no ve un
+# "gh pr merge" que el shell sí ejecuta cuando algo se interpone entre el separador y "gh" ("gtimeout
+# 120 gh …", "/opt/homebrew/bin/gh …", "sudo -g staff gh …", ">\"o\" gh …" donde el saneo deja ">  gh" y
+# la redirección toma "gh" como destino, "GH_REPO=a\ b gh …", "eval gh …"). El escáner puede
+# equivocarse sin declararse dudoso ("echo $[1<<EOF]" abría un heredoc donde bash lee aritmética y
+# escondía la línea siguiente), así que la lectura legacy cuenta siempre: la detección por mención es
+# monótona frente a 2ae66a8 por construcción. Costo aceptado: un comentario o un string que solo
+# mencionan "gh pr merge" bloquean con el mensaje de forma, como en 2ae66a8.
 if ! echo "$SANITIZED_COMMAND" | grep -qE "$PMC_MENTION_RE" \
-  && ! echo "$PMC_MENTION_TEXT" | grep -qE "${GUARD_GH_PR_MERGE_RE}\b"; then
+  && ! echo "$SANITIZED_COMMAND" | grep -qE "${GUARD_GH_PR_MERGE_RE}\b"; then
   exit 0
 fi
 

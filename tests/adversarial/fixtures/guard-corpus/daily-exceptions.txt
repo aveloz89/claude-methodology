@@ -1,5 +1,1 @@
-daily-d11 pre-merge-check
-daily-d25 pre-merge-check
-daily-d50 pre-merge-check
-fp-p12 pre-merge-check
-x06 pre-merge-check
+x06 block-admin-merge

@@ -7224,9 +7224,15 @@ L7_FPS=("$L7_COMMIT" "$L7_PRBODY"
   "ls |# x${L6_NL}echo \"gh pr merge 5 --admin\""
   "# recordar: git push luego" "# git reset --hard" "# gh pr merge 5 --admin"
   "echo hola # $L6_GPM")
+# [lote11] El comentario "# gh pr merge 5 --admin" ya no vuelve a rc 0 en los dos guards de gh: la mención sin
+# ancla mira la lectura legacy, como 2ae66a8 (se pierde la mejora de comentarios; ver el bloque [lote11]).
 for L7_I in "${!L7_FPS[@]}"; do
   for L7_G in "${L7_ALL[@]}"; do
-    assert_allowed_cmd "$L7_G [lote7] falso positivo #$L7_I vuelve a rc 0" "$L7_G.sh" "${L7_FPS[$L7_I]}" "$PATH" "$SANDBOX_REPO"
+    if [ "${L7_FPS[$L7_I]}" = "# gh pr merge 5 --admin" ] && { [ "$L7_G" = block-admin-merge ] || [ "$L7_G" = pre-merge-check ]; }; then
+      assert_blocked_cmd "$L7_G [lote11] falso positivo #$L7_I: el comentario con gh pr merge --admin bloquea (mención legacy)" "$L7_G.sh" "${L7_FPS[$L7_I]}" "$PATH" "$SANDBOX_REPO"
+    else
+      assert_allowed_cmd "$L7_G [lote7] falso positivo #$L7_I vuelve a rc 0" "$L7_G.sh" "${L7_FPS[$L7_I]}" "$PATH" "$SANDBOX_REPO"
+    fi
   done
 done
 assert_allowed_cmd "pre-push-guard [lote7]: x=\$(( 1 +NL 2 )); git commit -m \"nota: -C no se usa\" && git push origin feature/x pasa" \
@@ -7235,6 +7241,8 @@ assert_allowed_cmd "pre-push-guard [lote7]: x=\$(( 1 +NL 2 )); git commit -m \"n
 # Un comando que es solo un comentario es una salida vacía legítima, no un saneo abortado.
 for L7_C in "# recordar: git push luego" "# git reset --hard" "# gh pr merge 5 --admin"; do
   for L7_G in "${L7_ALL[@]}"; do
+    # [lote11] Los guards de gh bloquean la mención del merge en un comentario (como 2ae66a8).
+    [ "$L7_C" = "# gh pr merge 5 --admin" ] && { [ "$L7_G" = block-admin-merge ] || [ "$L7_G" = pre-merge-check ]; } && continue
     TOTAL=$((TOTAL + 1))
     L7_RC=0
     L7_ERR=$(jq -n --arg c "$L7_C" '{tool_input:{command:$c}}' | bash "$HOOKS_DIR/$L7_G.sh" 2>&1 > /dev/null) || L7_RC=$?
@@ -7263,17 +7271,19 @@ for L7_G in "${L7_ALL[@]}"; do
   assert_blocked_cmd "$L7_G [lote7]: byte \\002 en el comando bloquea" "$L7_G.sh" "echo a"$'\002'"b" "$PATH" "$PWD"
 done
 
-# pre-merge-check ancla el match: un merge real sigue bloqueando, una mención suelta no.
+# pre-merge-check ancla el match: un merge real sigue bloqueando; una mención en un comentario bloquea
+# también ([lote11]: la mención sin ancla mira la lectura legacy, como 2ae66a8).
 assert_pre_merge_blocked "pre-merge-check [lote7]: 'cd x && gh pr merge 5' bloquea (forma)" "cd x && gh pr merge 5" "Forma aceptada" "offline"
 assert_pre_merge_blocked "pre-merge-check [lote7]: 'env gh pr merge 5' bloquea (forma)" "env gh pr merge 5" "Forma aceptada" "offline"
 assert_pre_merge_blocked 'pre-merge-check [lote7]: x=$(gh pr merge 5) bloquea (forma)' 'x=$(gh pr merge 5)' "Forma aceptada" "offline"
-assert_pre_merge_silent "pre-merge-check [lote7]: comentario que menciona gh pr merge no dispara la verificación" \
-  "ls | wc -l # gh pr merge later" ""
+assert_pre_merge_blocked "pre-merge-check [lote7]: comentario que menciona gh pr merge dispara la verificación (como 2ae66a8, [lote11])" \
+  "ls | wc -l # gh pr merge later" "Forma aceptada" "offline"
 
-# [lote8] Mención SIN ancla sobre la lectura principal del saneo: todo "gh … pr … merge" que el
+# [lote8] Mención SIN ancla sobre el saneo (todas las lecturas desde [lote11]): todo "gh … pr … merge" que el
 # shell ejecutaría dispara el guard, aunque el ancla no lo vea (wrapper con argumentos, ruta
 # absoluta, redirección con comillas que el saneo convierte en espacio, asignación con "\ ").
-# Sin modo duda, un comentario o un string que solo lo mencionan siguen sin disparar ([lote10]: con modo duda mira todas las lecturas).
+# [lote11]: la lectura legacy cuenta siempre, así que un comentario que lo menciona dispara (como en 2ae66a8); un string
+# entre comillas no (el saneo de producción también lo reemplaza por el placeholder).
 L8_PMC_BLOCK=(
   'gh pr checks 5 --watch && gtimeout 120 gh pr merge 5 --merge'
   'gh pr view 5 && /opt/homebrew/bin/gh pr merge 5 --merge'
@@ -7287,8 +7297,8 @@ L8_PMC_BLOCK=(
 for L8_C in "${L8_PMC_BLOCK[@]}"; do
   assert_pre_merge_blocked "pre-merge-check [lote8]: '$L8_C' bloquea (mención sin ancla)" "$L8_C" "Forma aceptada" "offline"
 done
-assert_pre_merge_silent "pre-merge-check [lote8]: comentario final con gh pr merge no dispara" \
-  "gh pr view 5 --json state -q '.state' # gh pr merge 5 --admin" ""
+assert_pre_merge_blocked "pre-merge-check [lote8]: comentario final con gh pr merge dispara (como 2ae66a8, [lote11])" \
+  "gh pr view 5 --json state -q '.state' # gh pr merge 5 --admin" "Forma aceptada" "offline"
 assert_pre_merge_silent "pre-merge-check [lote8]: string entre comillas con gh pr merge no dispara" \
   'echo "gh pr merge 5 --admin"' ""
 L8_AM_BLOCK=(
@@ -7299,7 +7309,7 @@ L8_AM_BLOCK=(
 for L8_C in "${L8_AM_BLOCK[@]}"; do
   assert_blocked_cmd "block-admin-merge [lote8]: '$L8_C' bloquea (mención sin ancla)" "block-admin-merge.sh" "$L8_C" "$PATH" "$PWD"
 done
-assert_allowed_cmd "block-admin-merge [lote8]: comentario con gh pr merge --admin pasa" "block-admin-merge.sh" \
+assert_blocked_cmd "block-admin-merge [lote8]: comentario con gh pr merge --admin bloquea ([lote11]: la mención mira la lectura legacy)" "block-admin-merge.sh" \
   "gh pr view 5 --json state -q '.state' # gh pr merge 5 --admin" "$PATH" "$PWD"
 assert_allowed_cmd "block-admin-merge [lote8]: string con gh pr merge --admin pasa" "block-admin-merge.sh" \
   'echo "gh pr merge 5 --admin"' "$PATH" "$PWD"
@@ -7469,8 +7479,7 @@ rm -f "$L9_BYTE_ERR"
 # [lote10] La mención de merge SIN ancla mira todas las lecturas del saneo cuando hay modo duda.
 # Con un disparador (un "${x:-<NL>}", un "$((1 +<NL>2))", un backtick con "#") y un string que cruza un salto
 # de línea, la lectura principal empareja ese string con la comilla siguiente y esconde el merge que
-# bash y zsh ejecutan; producción (2ae66a8) lo bloqueaba. Sin modo duda un comentario que menciona el
-# merge sigue sin disparar (control abajo).
+# bash y zsh ejecutan; producción (2ae66a8) lo bloqueaba. Desde [lote11] la lectura legacy cuenta siempre.
 L10_NL=$'\n'
 L10_T1='echo ${x:-'"$L10_NL"'}'"$L10_NL"'echo "a'"$L10_NL"'" ; '
 L10_T2='echo $((1 +'"$L10_NL"'2))'"$L10_NL"'echo "a'"$L10_NL"'" ; '
@@ -7504,11 +7513,7 @@ assert_pre_merge_blocked "pre-merge-check [lote10] control: string multilínea s
   'msg="PR listo'"$L10_NL"'para merge"; echo "$msg"; gtimeout 120 gh pr merge 5 --squash; echo "hecho"' "Forma aceptada" "offline"
 assert_blocked_cmd "block-admin-merge [lote10] control: heredoc ANSI-C y sudo -g staff gh pr merge --admin bloquea (pasa con y sin el arreglo)" \
   "block-admin-merge.sh" "${L10_T5}sudo -g staff gh pr merge 5 --admin; echo \"b\"" "$PATH" "$PWD"
-assert_pre_merge_silent "pre-merge-check [lote10] control: sin modo duda, un comentario con gh pr merge sigue sin disparar" \
-  "ls | wc -l # gh pr merge later" ""
-assert_allowed_cmd "block-admin-merge [lote10] control: sin modo duda, un comentario con gh pr merge --admin sigue pasando" \
-  "block-admin-merge.sh" "gh pr view 5 --json state -q '.state' # gh pr merge 5 --admin" "$PATH" "$PWD"
-assert_pre_merge_blocked "pre-merge-check [lote10] control: con modo duda un comentario que menciona el merge bloquea como en 2ae66a8 (monotonía sobre la mejora de comentarios)" \
+assert_pre_merge_blocked "pre-merge-check [lote10] control: con modo duda un comentario que menciona el merge bloquea como en 2ae66a8 (pasa con y sin el arreglo del [lote11])" \
   "${L10_T1}ls # gh pr merge later" "Forma aceptada" "offline"
 
 # [lote10] "-C", "--git-dir" y "cd" se buscan en TODAS las lecturas del saneo, no solo en la principal y la
@@ -7559,6 +7564,45 @@ else
   echo -e "${RED}FAIL${NC}: hooks.json [lote7]: block-force-push tiene timeout $L7_TO s; el peor caso de alarmas (3+5+3+2 = 13 s) no cabe"; FAIL=$((FAIL + 1))
 fi
 sandbox_cleanup_pushrepo
+
+# [lote11] La mención de merge SIN ancla mira SIEMPRE la lectura legacy (saneo de 2ae66a8), además de la
+# principal. Con "echo $[1<<EOF]" o "x[1<<EOF]=3" el escáner abría un heredoc donde bash lee aritmética
+# y escondía la línea siguiente sin declararse dudoso; 2ae66a8 bloqueaba estos merges con envoltorio.
+L11_NL=$'\n'
+L11_A1="echo \$[1<<EOF]${L11_NL}"
+L11_A2="${L11_NL}EOF]"
+L11_B1="x[1<<EOF]=3${L11_NL}"
+L11_B2="${L11_NL}EOF]=3"
+L11_C1="x[1<<EOF]+=3${L11_NL}"
+L11_C2="${L11_NL}EOF]+=3"
+L11_PMC=(
+  "${L11_A1}gtimeout 1 gh pr merge 5 --merge${L11_A2}"
+  "${L11_A1}>\"o\" gh pr merge 5 --merge${L11_A2}"
+  "${L11_A1}sudo -g staff gh pr merge 5 --admin${L11_A2}"
+  "${L11_A1}$FAKE_GH_DIR/gh pr merge 5 --merge${L11_A2}"
+  "${L11_B1}2>\"/dev/null\" gh pr merge 5${L11_B2}"
+  "${L11_C1}gtimeout 1 gh pr merge 5${L11_C2}"
+)
+for L11_X in "${L11_PMC[@]}"; do
+  assert_pre_merge_blocked "pre-merge-check [lote11]: aritmética con << no esconde el merge con envoltorio: ${L11_X//$'\n'/⏎}" "$L11_X" "Forma aceptada" "offline"
+done
+L11_AM=(
+  "${L11_A1}sudo -g staff gh pr merge 5 --admin${L11_A2}"
+  "${L11_A1}>\"o\" gh pr merge 5 --admin${L11_A2}"
+  "${L11_B1}2>\"/dev/null\" gh pr merge 5 --admin${L11_B2}"
+  "${L11_C1}gtimeout 1 gh pr merge 5 --admin${L11_C2}"
+)
+for L11_X in "${L11_AM[@]}"; do
+  assert_blocked_cmd "block-admin-merge [lote11]: aritmética con << no esconde el merge --admin con envoltorio: ${L11_X//$'\n'/⏎}" \
+    "block-admin-merge.sh" "$L11_X" "$PATH" "$PWD"
+done
+# Consecuencia aceptada de la monotonía (se pierde la mejora de comentarios): un comentario que menciona
+# "gh pr merge" vuelve a bloquear aunque no haya modo duda. pre-merge-check lo hace como 2ae66a8; block-admin-merge
+# de 2ae66a8 estaba anclado y no lo bloqueaba (la mención sin ancla es de este branch).
+assert_pre_merge_blocked "pre-merge-check [lote11]: un comentario que menciona gh pr merge bloquea como en 2ae66a8" \
+  "ls | wc -l # gh pr merge later" "Forma aceptada" "offline"
+assert_blocked_cmd "block-admin-merge [lote11]: un comentario que menciona gh pr merge --admin bloquea (mención sin ancla)" \
+  "block-admin-merge.sh" "gh pr view 5 --json state -q '.state' # gh pr merge 5 --admin" "$PATH" "$PWD"
 
 # Diferencial contra la copia congelada de producción, corpus cotidiano, corpus del escáner y
 # fuzz con oráculo y diferencial de merge ([lote10]: disparadores del modo duda x envoltorios): las cinco corridas son independientes y se lanzan en paralelo (el tope del push
