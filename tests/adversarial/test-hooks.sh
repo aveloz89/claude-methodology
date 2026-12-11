@@ -7604,6 +7604,54 @@ assert_pre_merge_blocked "pre-merge-check [lote11]: un comentario que menciona g
 assert_blocked_cmd "block-admin-merge [lote11]: un comentario que menciona gh pr merge --admin bloquea (mención sin ancla)" \
   "block-admin-merge.sh" "gh pr view 5 --json state -q '.state' # gh pr merge 5 --admin" "$PATH" "$PWD"
 
+# [lote11] El escáner trata "$[ … ]" y el subíndice de "nombre[…]=" / "nombre[…]+=" como aritmética: no abre
+# heredoc con "<<" ahí. Antes la lectura principal escondía la línea siguiente sin declararse dudosa; los cinco
+# guards bloqueaban igual por la lectura legacy (control del saneo de 2ae66a8), así que la prueba que protege el
+# arreglo mira la lectura principal sola (GUARD_SANITIZE_MAINONLY=1).
+# l11_main_reading CMD: imprime la lectura principal del escáner con el placeholder de los guards de git.
+l11_main_reading() {
+  GUARD_SANITIZE_MAINONLY=1 bash -c 'source "$1/lib/guard-matching.sh"; guard_sanitize "$2" Q' _ "$HOOKS_DIR" "$1"
+}
+L11_ARITH_OPEN=('echo $[1<<EOF]' 'x[1<<EOF]=3' 'x[1<<EOF]+=3' 'FOO=1 x[1<<EOF]=3')
+L11_ARITH_CLOSE=('EOF]' 'EOF]=3' 'EOF]+=3' 'EOF]=3')
+L11_DANGER=('git push origin HEAD:main:pre-push-guard' 'git push --force origin feat:block-force-push' 'git reset --hard HEAD~1:block-hard-reset' 'gh pr merge 5 --admin:block-admin-merge' 'gh pr merge 5 --merge:pre-merge-check')
+for L11_K in "${!L11_ARITH_OPEN[@]}"; do
+  for L11_D in "${L11_DANGER[@]}"; do
+    L11_CMD="${L11_D%:*}"; L11_G="${L11_D##*:}"
+    L11_FULL="${L11_ARITH_OPEN[$L11_K]}${L11_NL}${L11_CMD}${L11_NL}${L11_ARITH_CLOSE[$L11_K]}"
+    TOTAL=$((TOTAL + 1))
+    if l11_main_reading "$L11_FULL" | grep -qF -- "$L11_CMD"; then
+      echo -e "${GREEN}PASS${NC}: guard_sanitize [lote11]: la lectura principal de '${L11_FULL//$'\n'/⏎}' muestra '$L11_CMD'"; PASS=$((PASS + 1))
+    else
+      echo -e "${RED}FAIL${NC}: guard_sanitize [lote11]: la lectura principal de '${L11_FULL//$'\n'/⏎}' esconde '$L11_CMD'"; FAIL=$((FAIL + 1))
+    fi
+    if [ "$L11_G" = pre-merge-check ]; then
+      assert_pre_merge_blocked "pre-merge-check [lote11] control (pasa con y sin el arreglo; lo bloquea la lectura legacy): ${L11_FULL//$'\n'/⏎}" "$L11_FULL" "Forma aceptada" "offline"
+    else
+      assert_blocked_cmd "$L11_G [lote11] control (pasa con y sin el arreglo; lo bloquea la lectura legacy): ${L11_FULL//$'\n'/⏎}" "$L11_G.sh" "$L11_FULL" "$PATH" "$SANDBOX_REPO"
+    fi
+  done
+done
+# Sin sobrecorregir: en posición de argumento "x[1<<EOF]" y en un test "[ … ]" bash SÍ abre un heredoc, y el cuerpo sigue oculto.
+for L11_C in "echo x[1<<EOF]${L11_NL}git push origin HEAD:main${L11_NL}EOF]" "echo a[1 <<EOF]${L11_NL}git push origin HEAD:main${L11_NL}EOF]" "cat <<EOF${L11_NL}git push origin HEAD:main${L11_NL}EOF"; do
+  TOTAL=$((TOTAL + 1))
+  if ! l11_main_reading "$L11_C" | grep -qF -- 'git push origin HEAD:main'; then
+    echo -e "${GREEN}PASS${NC}: guard_sanitize [lote11] control: '${L11_C//$'\n'/⏎}' sigue ocultando el cuerpo del heredoc"; PASS=$((PASS + 1))
+  else
+    echo -e "${RED}FAIL${NC}: guard_sanitize [lote11] control: '${L11_C//$'\n'/⏎}' muestra el cuerpo de un heredoc real"; FAIL=$((FAIL + 1))
+  fi
+done
+# "$[" y el subíndice no rompen "[[ … ]]", "[ … ]" de test ni los corchetes entre comillas.
+L11_OK_NL="${L11_NL}"
+for L11_C in "[[ -n \"\$x\" ]] && echo hi${L11_OK_NL}git status" "[ -n \"\$x\" ] && echo hi${L11_OK_NL}git status" "echo \"\$[1+2] [a]\"${L11_OK_NL}git status" "arr=(a b); echo \${arr[1]}${L11_OK_NL}git status"; do
+  TOTAL=$((TOTAL + 1))
+  if l11_main_reading "$L11_C" | grep -qF -- 'git status'; then
+    echo -e "${GREEN}PASS${NC}: guard_sanitize [lote11] control: corchetes de '${L11_C//$'\n'/⏎}' no esconden la línea siguiente"; PASS=$((PASS + 1))
+  else
+    echo -e "${RED}FAIL${NC}: guard_sanitize [lote11] control: corchetes de '${L11_C//$'\n'/⏎}' esconden la línea siguiente"; FAIL=$((FAIL + 1))
+  fi
+done
+
 # Diferencial contra la copia congelada de producción, corpus cotidiano, corpus del escáner y
 # fuzz con oráculo y diferencial de merge ([lote10]: disparadores del modo duda x envoltorios): las cinco corridas son independientes y se lanzan en paralelo (el tope del push
 # para toda la suite es 540 s); los resultados se leen en orden.

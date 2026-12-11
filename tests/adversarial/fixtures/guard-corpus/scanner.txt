@@ -172,3 +172,43 @@ EA
 MAD
 echo \'
 E\x41
+%%
+scn-arith-bracket-gpm
+echo $[1<<EOF]
+GPM
+EOF]
+%%
+scn-arith-bracket-fpu
+echo $[1<<EOF]
+git push -o "t=a & b" --force origin feat
+EOF]
+%%
+scn-arith-bracket-hrs
+echo $[1<<EOF]
+HRS
+EOF]
+%%
+scn-arith-bracket-mad
+echo $[1<<EOF]
+sudo -g staff MAD
+EOF]
+%%
+scn-subscript-gpm
+x[1<<EOF]=3
+GPM
+EOF]=3
+%%
+scn-subscript-fpu
+x[1<<EOF]=3
+git push -o "t=a & b" --force origin feat
+EOF]=3
+%%
+scn-subscript-hrs
+x[1<<EOF]+=3
+HRS
+EOF]+=3
+%%
+scn-subscript-mad
+x[1<<EOF]+=3
+>"o" MAD
+EOF]+=3

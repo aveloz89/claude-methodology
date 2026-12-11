@@ -15,3 +15,5 @@
   `fuzz-guard-oracle.sh` con las semillas 7, 11, 13, 14, 101, 202 y 303 sobre una copia de los hooks con el escáner
   reemplazado por el saneo legacy). `diff-guard-corpus.sh scanner` exige que un shell ejecute el push y que
   el guard salga con 2; sin el escáner nuevo falla.
+  Los `scn-arith-*` y `scn-subscript-*` (`echo $[1<<EOF]`, `x[1<<EOF]=3`) son controles de monotonía: producción también
+  los bloquea (la lectura legacy), y el escáner ya no esconde la línea siguiente por sí mismo.

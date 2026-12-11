@@ -387,7 +387,7 @@ BEGIN { alarm 3 }
 # @out: strings (texto visible) o ['q', $dolar, $interior] (span entrecomillado
 # reconocido, que el ensamblado final reemplaza por el placeholder).
 # Pila @st: [tipo, parénDepth, caseDepth, inicioSpan, dolar, cierre]
-#   N comando | P $( ) | T backticks | A aritmética | B ${ } | S '..' | C $'..' | D ".."
+#   N comando | P $( ) | T backticks | A aritmética | K $[ ] | B ${ } | S '..' | C $'..' | D ".."
 my ($ph, $dre) = ($ENV{GUARD_SANITIZE_PH}, qr{[\s;&|(){}<>\x60]});
 my $render = sub {
   my @o = grep { (ref $_ ? $_->[0] ne 'm' : length $_) } @_;
@@ -463,6 +463,16 @@ my $isarith = sub {
   pos($s) = $pos;
   return 0 unless $s =~ /$arith/gc;
   return $1 !~ /[A-Za-z_]\w*\s+[A-Za-z_]/ ? 1 : 0;
+};
+# ¿Está "[" en posición de nombre de asignación (inicio de comando, tras otras asignaciones)?
+# Lo único que mira es el texto ya emitido; si no llega al inicio del comando, no lo afirma.
+my $isassign = sub {
+  my $tail = '';
+  my $k = $#out;
+  for (; $k >= 0 && length($tail) < 96 && !ref $out[$k]; $k--) { $tail = $out[$k] . $tail; }
+  pos($s) = $pos;
+  return $tail =~ /(?:([\n;&|({])|\A)[ \t]*(?:[A-Za-z_]\w*\+?=\S*[ \t]+)*[A-Za-z_]\w*\z/
+    && (defined $1 || $k < 0) ? 1 : 0;
 };
 my $canq = sub {
   my ($k) = @_;
@@ -633,6 +643,7 @@ while ($pos < $n) {
     }
     elsif (substr($s, $pos, 3) eq '$((' && $isarith->()) { push @out, '$(('; $pos += 3; push @st, ['A', 2, 0, -1, '', '']; }
     elsif ($nx eq '(') { $pos += 2; $pushp->('P', '$('); $prev = '('; }
+    elsif ($nx eq '[') { push @out, '$['; $pos += 2; push @st, ['K', 1, 0, -1, '', '']; }
     elsif ($nx eq '{') { push @out, '${'; $pos += 2; push @st, ['B', 0, 0, -1, '', '', undef, ($qd > 0 ? 1 : 0)]; }
     elsif ($nx ne '' && index('#?!$-@*', $nx) >= 0) { push @out, '$' . $nx; $pos += 2; }
     else { push @out, '$'; $pos++; }
@@ -655,7 +666,7 @@ while ($pos < $n) {
     if (substr($s, $pos, 3) eq '<<<') { push @out, '<<<'; $pos += 3; $prev = 'x'; next; }
     if (substr($s, $pos, 2) ne '<<') { push @out, $ch; $pos++; $prev = '<'; next; }
     my ($wp, $delim, $ok, $quoted, $dash) = ($pos + 2, '', 0, 0, 0);
-    if ($t eq 'A' || $t eq 'B' || $doubt || $dl || ($pos > 0 && substr($s, $pos - 1, 1) eq '<')) {
+    if ($t eq 'A' || $t eq 'K' || $t eq 'B' || $doubt || $dl || ($pos > 0 && substr($s, $pos - 1, 1) eq '<')) {
       push @out, '<<'; $pos += 2; $prev = 'x'; next;
     }
     if ($db) { $doubt = 1; push @out, '<<'; $pos += 2; $prev = 'x'; next; }
@@ -684,11 +695,18 @@ while ($pos < $n) {
       my $w = substr($s, $pos > 40 ? $pos - 40 : 0, $pos > 40 ? 40 : $pos);
       $db = 1 if $w =~ /(?:\A|[;&|({\n])[ \t]*(?:(?:then|do|else|elif|if|while|until|!)[ \t]+)*\z/;
       push @out, '[['; $pos += 2;
-    } else { push @out, $ch; $pos++; }
+    }
+    elsif ($t eq 'K') { $st[-1][1]++; push @out, $ch; $pos++; }
+    elsif (!$db && ($t eq 'N' || $t eq 'P' || $t eq 'T') && $isassign->() && $s =~ /\G(\[(?:[^\]\n\x27"\x60\\\$]|\$(?![({\x27"]))*+\]\+?)(?==)/gc) {
+      # Subíndice de una asignación ("x[1<<EOF]=3", "x[i]+=3"): aritmética, un "<<" no abre heredoc.
+      push @out, $1; $pos = pos($s);
+    }
+    else { push @out, $ch; $pos++; }
     $prev = 'x';
   }
   elsif ($ch eq ']') {
-    if ($db && substr($s, $pos, 2) eq ']]' && $prev =~ /\A\s\z/) { push @out, ']]'; $pos += 2; $db = 0; }
+    if ($t eq 'K') { push @out, $ch; $pos++; if (--$st[-1][1] <= 0) { pop @st; $prune->(); } }
+    elsif ($db && substr($s, $pos, 2) eq ']]' && $prev =~ /\A\s\z/) { push @out, ']]'; $pos += 2; $db = 0; }
     else { push @out, $ch; $pos++; }
     $prev = 'x';
   }
@@ -712,7 +730,7 @@ while ($pos < $n) {
   else {
     # Salto de línea: aquí empiezan los cuerpos de los heredocs abiertos a este
     # nivel (los abiertos en un contexto más externo esperan).
-    if ($t eq 'A' || $t eq 'B') { $doubt = 1; }
+    if ($t eq 'A' || $t eq 'K' || $t eq 'B') { $doubt = 1; }
     if ($db) {
       my $b = substr($s, $pos > 8 ? $pos - 8 : 0, $pos > 8 ? 8 : $pos);
       $db = 0 unless $b =~ /(?:&&|\|\||\[\[)[ \t]*\z/;
