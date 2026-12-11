@@ -65,11 +65,12 @@ _ppg_block_tree() {
 # "echo \"$(git -C d rev-parse HEAD)\" && git push …") corre en un subshell y no cambia el árbol
 # del push: solo cuenta si esa sustitución trae un push (guard_sanitize_scope).
 CD_TEXT=$(guard_sanitize_scope "$COMMAND" "$SANITIZED_COMMAND" "$PUSH_RE" Q)
-# La lectura legacy (tras el último \001) también cuenta: una "cd" que solo ella ve junto a un
-# push no se ignora. Se cuenta cada lectura por separado (la misma "cd" aparece en las dos)
-# y vale el mayor de los conteos.
-CD_LEGACY="${SANITIZED_COMMAND##*$'\001'}"
-PPG_TREE_TEXT=$(printf '%s\n%s\n' "$CD_TEXT" "$CD_LEGACY")
+# Las demás lecturas (las alternativas del modo duda y la legacy, tras el primer \001) también
+# cuentan: una "cd", un "-C" o un "--git-dir" que solo una de ellas ve junto a un push no se
+# ignora. Para los conteos de "cd" se cuenta cada lectura por separado (la misma "cd" aparece en
+# varias) y vale el mayor de los conteos.
+CD_OTHER="${SANITIZED_COMMAND#*$'\001'}"
+PPG_TREE_TEXT=$(printf '%s\n%s\n' "$CD_TEXT" "${CD_OTHER//$'\001'/$'\n'}")
 
 # "-C"/"--git-dir"/"--work-tree"/"GIT_DIR="/"GIT_WORK_TREE=" nunca se
 # resuelven: no hay forma de saber si valen para TODO el comando sin parsear
@@ -89,13 +90,15 @@ if echo "$PPG_TREE_TEXT" | grep -qE '(^|[[:space:]])-C([[:space:]=]|$)'; then
 fi
 
 CD_PUSHD_RE="${GUARD_ANCHOR}(cd|pushd)(\s|;|&&|\$)"
-if printf '%s\n%s\n' "$CD_TEXT" "$CD_LEGACY" | grep -qE "$CD_PUSHD_RE"; then
+if echo "$PPG_TREE_TEXT" | grep -qE "$CD_PUSHD_RE"; then
   # Se valida sobre el comando CRUDO ($COMMAND, no el saneado, que colapsa
   # comillas): exactamente UNA mención de "cd"/"pushd" y "cd" al INICIO con
   # una ruta absoluta literal seguida directo de "&&".
   CD_COUNT=$(echo "$CD_TEXT" | grep -oE "$CD_PUSHD_RE" | grep -c .)
-  CD_COUNT_LEGACY=$(echo "$CD_LEGACY" | grep -oE "$CD_PUSHD_RE" | grep -c .)
-  [ "$CD_COUNT_LEGACY" -le "$CD_COUNT" ] || CD_COUNT="$CD_COUNT_LEGACY"
+  while IFS= read -r -d $'\001' CD_READING || [ -n "$CD_READING" ]; do
+    CD_COUNT_READING=$(echo "$CD_READING" | grep -oE "$CD_PUSHD_RE" | grep -c .)
+    [ "$CD_COUNT_READING" -le "$CD_COUNT" ] || CD_COUNT="$CD_COUNT_READING"
+  done <<< "$CD_OTHER"
   [ "$CD_COUNT" -eq 1 ] || _ppg_block_tree "más de una mención de 'cd'/'pushd', o 'pushd' en vez de 'cd'"
   [[ "$COMMAND" =~ ^cd[[:blank:]]+(/[A-Za-z0-9_./-]*)[[:blank:]]*\&\& ]] || _ppg_block_tree "'cd' no está al inicio del comando, o la ruta no es absoluta y literal seguida de '&&'"
   CD_PATH="${BASH_REMATCH[1]}"

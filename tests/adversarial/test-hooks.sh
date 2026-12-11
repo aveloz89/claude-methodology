@@ -7505,6 +7505,19 @@ assert_allowed_cmd "block-admin-merge [lote10] control: sin modo duda, un coment
 assert_pre_merge_blocked "pre-merge-check [lote10] control: con modo duda un comentario que menciona el merge bloquea como en 2ae66a8 (monotonía sobre la mejora de comentarios)" \
   "${L10_T1}ls # gh pr merge later" "Forma aceptada" "offline"
 
+# [lote10] "-C", "--git-dir" y "cd" se buscan en TODAS las lecturas del saneo, no solo en la principal y la
+# legacy: con un disparador del modo duda, "git -C /o push" que solo ve una lectura intermedia no se
+# descarta (6ce2d19 lo bloqueaba). El falso positivo de "$(git -C d rev-parse HEAD)" dentro de comillas
+# sigue sin bloquear sin modo duda.
+assert_blocked_cmd 'pre-push-guard [lote10]: git -C <ruta> push tras un apóstrofo en comentario y un disparador del modo duda bloquea' \
+  "pre-push-guard.sh" ": # don't${L10_NL}echo \${x:-${L10_NL}}${L10_NL}echo \"a${L10_NL}\" ; git -C /o push; echo \"b\"${L10_NL}echo 'z'" "$PATH" "$SANDBOX_REPO"
+assert_blocked_cmd 'pre-push-guard [lote10] control: git -C <ruta> push tras un disparador del modo duda bloquea (pasa con y sin el arreglo)' \
+  "pre-push-guard.sh" "echo \${x:-${L10_NL}}${L10_NL}echo \"a${L10_NL}\" ; git -C /o push; echo \"b\"" "$PATH" "$SANDBOX_REPO"
+assert_blocked_cmd 'pre-push-guard [lote10]: git --git-dir=<ruta> push tras un disparador del modo duda bloquea' \
+  "pre-push-guard.sh" ": # don't${L10_NL}echo \${x:-${L10_NL}}${L10_NL}echo \"a${L10_NL}\" ; git --git-dir=/o/.git push; echo \"b\"${L10_NL}echo 'z'" "$PATH" "$SANDBOX_REPO"
+assert_allowed_cmd 'pre-push-guard [lote10] control: echo "Branch: $(git -C "$dir" rev-parse HEAD)" && git push origin feature/x sigue pasando' \
+  "pre-push-guard.sh" 'echo "Branch: $(git -C "$dir" rev-parse HEAD)" && git push origin feature/x' "$PATH" "$SANDBOX_REPO"
+
 # La excepción de --force-with-lease no se concede si la pasada cruda (perl) falla.
 L7_FK=$(mktemp -d)
 L7_REALPERL=$(command -v perl)
