@@ -194,6 +194,11 @@ GUARD_ANCHOR='(^|&&|\|\||;|\||\$\(|`|\(|\{|&|\))\s*((then|do|else|elif|if|while|
 # shellcheck disable=SC2034 # se usa en block-force-push.sh, block-hard-reset.sh y pre-push-guard.sh
 GUARD_GIT_OPTS='(((-C|--git-dir|--work-tree|--namespace|--config-env|--attr-source)(=\S*|\s+\S*)?|-c\s+\S+|--[a-z][a-z-]*(=\S*)?|-p|-P)\s+)*'
 
+# Valor de una asignación de entorno: caracteres sin espacio ni "\", o "\" + cualquier carácter
+# (X=a\ b: bash ejecuta con X='a b'). Las dos ramas son disjuntas, sin backtracking ambiguo.
+# shellcheck disable=SC2034 # se compone dentro de GUARD_ENV_PREFIX
+GUARD_ENV_VAL='([^[:space:]\\]|\\.)*'
+
 # Prefijo antes de "git": cero o más asignaciones de entorno ("VAR=valor git
 # push ...") y cero o más WRAPPERS que ejecutan el comando que les sigue, cada
 # uno con sus asignaciones opcionales detrás (#118, ronda 1 de review). Sin él,
@@ -224,7 +229,7 @@ GUARD_GIT_OPTS='(((-C|--git-dir|--work-tree|--namespace|--config-env|--attr-sour
 # el wrapper al frente sí llega al script; verificado con claude -p, ver
 # "Fuera de alcance" del README.
 # shellcheck disable=SC2034 # se usa en pre-push-guard.sh, block-force-push.sh y block-hard-reset.sh
-GUARD_ENV_PREFIX='([A-Za-z_][A-Za-z0-9_]*=\S*\s+|'"$GUARD_REDIR_ONE"')*(((time|nohup|command|coproc|exec|env|sudo|doas|nice|ionice|arch)'"$GUARD_REDIR_ONE"'|(time|nohup|command|coproc)(\s+-\S+)*\s+|exec(\s+(-a\s+\S+|-\S+))*\s+|env(\s+(-[uC]\s+\S+|-\S*|[A-Za-z_][A-Za-z0-9_]*=\S*))*\s+|timeout(\s+-\S+(\s+[A-Za-z0-9]+)?)*\s+[0-9.]+[smhd]?([0-9.]+[smhd])*\s+|xargs(\s+(-[ILnPsdEJ]\s+\S+|-\S+(\s+(\{\}|[0-9]+|[^-g[:space:]]\S*|g([^i[:space:]]\S*)?|gi([^t[:space:]]\S*)?|git\S+))?))*\s+|(sudo|doas)(\s+(-u\s+\S+|-\S+))*\s+|nice(\s+(-n\s+\S+|-\S+))*\s+|ionice(\s+(-[cnp]\s+\S+|-\S+))*\s+|stdbuf(\s+(-[ioe]\s+\S+|-\S+))*\s+|caffeinate(\s+(-[tw]\s+\S+|-\S+))*\s+|chrt(\s+-\S+)*\s+[0-9]+\s+|taskset(\s+-\S+)*\s+[0-9A-Fa-fx,-]+\s+|arch(\s+-\S+)*\s+)([A-Za-z_][A-Za-z0-9_]*=\S*\s+|'"$GUARD_REDIR_ONE"')*)*'
+GUARD_ENV_PREFIX='([A-Za-z_][A-Za-z0-9_]*='"$GUARD_ENV_VAL"'\s+|'"$GUARD_REDIR_ONE"')*(((time|nohup|command|coproc|exec|env|sudo|doas|nice|ionice|arch)'"$GUARD_REDIR_ONE"'|(time|nohup|command|coproc)(\s+-\S+)*\s+|exec(\s+(-a\s+\S+|-\S+))*\s+|env(\s+(-[uC]\s+\S+|-\S*|[A-Za-z_][A-Za-z0-9_]*='"$GUARD_ENV_VAL"'))*\s+|timeout(\s+-\S+(\s+[A-Za-z0-9]+)?)*\s+[0-9.]+[smhd]?([0-9.]+[smhd])*\s+|xargs(\s+(-[ILnPsdEJ]\s+\S+|-\S+(\s+(\{\}|[0-9]+|[^-g[:space:]]\S*|g([^i[:space:]]\S*)?|gi([^t[:space:]]\S*)?|git\S+))?))*\s+|(sudo|doas)(\s+(-u\s+\S+|-\S+))*\s+|nice(\s+(-n\s+\S+|-\S+))*\s+|ionice(\s+(-[cnp]\s+\S+|-\S+))*\s+|stdbuf(\s+(-[ioe]\s+\S+|-\S+))*\s+|caffeinate(\s+(-[tw]\s+\S+|-\S+))*\s+|chrt(\s+-\S+)*\s+[0-9]+\s+|taskset(\s+-\S+)*\s+[0-9A-Fa-fx,-]+\s+|arch(\s+-\S+)*\s+)([A-Za-z_][A-Za-z0-9_]*='"$GUARD_ENV_VAL"'\s+|'"$GUARD_REDIR_ONE"')*)*'
 
 # Inventario de delimitadores (lo verificado, no un absoluto). Tres listas
 # distintas, cada una con su propio papel:

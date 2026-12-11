@@ -7395,6 +7395,52 @@ assert_pre_merge_blocked "pre-merge-check [lote9]: heredoc ANSI-C con escape hex
 assert_blocked_cmd "pre-push-guard [lote9]: control, heredoc \$'EOF' sin escapes sigue bloqueando el push tras el terminador" \
   "pre-push-guard.sh" "$(printf "cat <<\$'EOF'\n'\nEOF\ngit push origin HEAD:main\necho \\\\'\nEOF\n")" "$PATH" "$PWD"
 
+# [lote9] Asignación de entorno con valor que lleva un espacio escapado (X=a\ b): bash ejecuta el
+# comando con X='a b'. El valor de la asignación en GUARD_ENV_PREFIX acepta "\" + carácter; antes
+# "\S*\s+" cortaba en "a\" y el comando que seguía dejaba de estar anclado.
+L9_ENV=(
+  'X=a\ b'
+  'X=a\ b Y=c\ d'
+  'X=a\ b Y="c d" Z='"'e f'"
+  'X=a\ b env Y=c\ d'
+  'X=a\ b sudo -u root'
+  'X=a\ b\ c'
+  'X=\ a'
+  'X="a b"'
+  "X='a b'"
+)
+for L9_E in "${L9_ENV[@]}"; do
+  assert_blocked_cmd "pre-push-guard [lote9]: '$L9_E git push origin HEAD:main' bloquea (valor con espacio escapado o entrecomillado)" \
+    "pre-push-guard.sh" "$L9_E git push origin HEAD:main" "$PATH" "$PWD"
+  assert_blocked_cmd "block-force-push [lote9]: '$L9_E git push --force origin feat' bloquea" \
+    "block-force-push.sh" "$L9_E git push --force origin feat" "$PATH" "$PWD"
+  assert_blocked_cmd "block-hard-reset [lote9]: '$L9_E git reset --hard HEAD~1' bloquea" \
+    "block-hard-reset.sh" "$L9_E git reset --hard HEAD~1" "$PATH" "$PWD"
+  assert_blocked_cmd "block-admin-merge [lote9]: '$L9_E gh pr merge 5 --admin' bloquea" \
+    "block-admin-merge.sh" "$L9_E gh pr merge 5 --admin" "$PATH" "$PWD"
+  assert_pre_merge_blocked "pre-merge-check [lote9]: '$L9_E gh pr merge 5' bloquea" \
+    "$L9_E gh pr merge 5" "Forma aceptada" "offline"
+done
+assert_allowed_cmd "pre-push-guard [lote9]: control, X=a\\ b antes de un git status no bloquea" \
+  "pre-push-guard.sh" 'X=a\ b git status' "$PATH" "$PWD"
+assert_allowed_cmd "pre-push-guard [lote9]: control, X=a\\ b y el push a main solo en un comentario no bloquea" \
+  "pre-push-guard.sh" 'X=a\ b git status # git push origin HEAD:main' "$PATH" "$PWD"
+
+# Un comando largo con muchas asignaciones escapadas y sin push no dispara tiempos anómalos
+# (el valor es "([^[:space:]\\]|\\.)*": alternativas disjuntas, sin backtracking ambiguo).
+L9_LONG=$(perl -e 'print "X=a\\ b " x 400, "ls ", "Y=\\ " x 400, "z"')
+TOTAL=$((TOTAL + 1))
+L9_T0=$(date +%s); L9_RC=0
+jq -n --arg c "$L9_LONG" '{tool_input:{command:$c}}' | perl -e 'alarm 30; exec @ARGV' bash "$HOOKS_DIR/pre-push-guard.sh" > /dev/null 2>&1 || L9_RC=$?
+L9_DT=$(( $(date +%s) - L9_T0 ))
+if [ "$L9_RC" -eq 0 ] && [ "$L9_DT" -lt 15 ]; then
+  echo -e "${GREEN}PASS${NC}: pre-push-guard [lote9]: 400 asignaciones con espacio escapado sin push terminan en ${L9_DT}s con rc 0"
+  PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: pre-push-guard [lote9]: 400 asignaciones con espacio escapado sin push (rc $L9_RC, ${L9_DT}s, esperado rc 0 en <15 s)"
+  FAIL=$((FAIL + 1))
+fi
+
 # La excepción de --force-with-lease no se concede si la pasada cruda (perl) falla.
 L7_FK=$(mktemp -d)
 L7_REALPERL=$(command -v perl)
