@@ -1124,7 +1124,10 @@ echo "--- CA-4: sin referencias colgantes a piezas eliminadas de la metodología
 # simplify-methodology. Alcance: agents/, rulebooks/, skills/, hooks/,
 # README.md, global/CLAUDE.md, tests/, .claude/ — excluye .planning/ (no
 # versionado) y este mismo script (los términos viven acá como patrones
-# de grep, no como menciones normativas).
+# de grep, no como menciones normativas). También se excluye
+# tests/adversarial/fixtures/guard-corpus/: son datos (comandos y mensajes de
+# commit copiados tal cual para probar los guards), no documentación; el resto
+# de tests/ y de fixtures/ sigue barrido.
 DANGLING_SCOPE=("$REPO_ROOT/agents" "$REPO_ROOT/rulebooks" "$REPO_ROOT/skills" "$REPO_ROOT/rules" "$HOOKS_DIR" "$REPO_ROOT/README.md" "$REPO_ROOT/global/CLAUDE.md" "$REPO_ROOT/tests" "$REPO_ROOT/.claude")
 DANGLING_TERMS=("product-reviewer" "latent-bugs-sweep" "refactor-scan" "learnings/" "LEARNINGS.md" "Fase 4" "workspace-scope" "pre-release-sweep" "session-end-check" "validation-schedule" "context-monitor" "CLAUDE_CONTEXT_TOKENS" "nunca el historial completo" "no el historial completo ni tareas de otros lotes" "Degradación de modelo" "rate-limited" "aviso de contexto agotándose" "NUNCA mergees" "Dual review obligatorio" "Review dual bloqueante" "Las reglas aquí son obligatorias" "Workflow obligatorio" "invariante 3" "cuatro reglas invariantes" "catálogos" "sección Stack" "levanta servicios automáticamente" "tenía tres de las seis" "Initial project setup" "--public --source" "el CLI sí" "2× el costo" "sección crítica, no abreviar" "ya no tiene bloque" "ya no se distribuye" "ya no los registra" "--repeat-each=10" "CERO mocks" "issue de \`code-sweep\`" ".clients-page__table" "pre-commit-guard" "commit sin la suite" "commit sin tests" "hook de pre-commit" "before committing" "en qué árbol va el commit")
 
@@ -1170,6 +1173,7 @@ for term in "${DANGLING_TERMS[@]}"; do
   TOTAL=$((TOTAL + 1))
   HITS=$( (dangling_grep "$term") \
     | (grep -v -- "^tests/adversarial/test-plugin-manifest.sh:" || true) \
+    | (grep -v -- "^tests/adversarial/fixtures/guard-corpus/" || true) \
     | (grep -v -- "\.bak:" || true))
   # Excepción documentada: test-frontmatter.sh mantiene "product-reviewer" en
   # HISTORICAL_AGENTS a propósito, para seguir detectando menciones `<agente>`
@@ -1194,6 +1198,7 @@ done
 TOTAL=$((TOTAL + 1))
 REFACTOR_AGENT_HITS=$( (dangling_grep '`refactor`') \
   | (grep -v -- "^tests/adversarial/test-plugin-manifest.sh:" || true) \
+  | (grep -v -- "^tests/adversarial/fixtures/guard-corpus/" || true) \
   | (grep -v -- "\.bak:" || true))
 if [ -z "$REFACTOR_AGENT_HITS" ]; then
   echo -e "${GREEN}PASS${NC}: sin referencias colgantes al agente \`refactor\` (viejo)"
