@@ -478,8 +478,27 @@ my $isassign = sub {
   my $k = $#out;
   for (; $k >= 0 && length($tail) < 96 && !ref $out[$k]; $k--) { $tail = $out[$k] . $tail; }
   pos($s) = $pos;
-  return $tail =~ /(?:([\n;&|({])|\A)[ \t]*(?:[A-Za-z_]\w*\+?=\S*[ \t]+)*[A-Za-z_]\w*\z/
-    && (defined $1 || $k < 0) ? 1 : 0;
+  my $rest = qr/[ \t]*(?:[A-Za-z_]\w*\+?=\S*[ \t]+)*[A-Za-z_]\w*\z/;
+  # Inicio del comando: solo si el texto emitido llega hasta el principio del comando completo.
+  return 1 if $k < 0 && $tail =~ /\A$rest/;
+  # Separador de comando REAL justo antes del resto. Ante la duda NO es asignación (el "<<" abre un heredoc
+  # fantasma, el lado seguro: la lectura legacy lo cubre; tomarlo por aritmética esconde la línea siguiente).
+  while ($tail =~ /([\n;&|({])/g) {
+    my ($c, $i) = ($1, $-[1]);
+    next unless substr($tail, $i + 1) =~ /\A$rest/;
+    my $bs = 0; $bs++ while $i - $bs > 0 && substr($tail, $i - $bs - 1, 1) eq '\\';
+    next if $bs % 2;                                   # \; \& \| \( \{ \<nl>: escapado
+    my $p = $i > 0 ? substr($tail, $i - 1, 1) : '';
+    next if $c eq '&' && $p =~ /\A[<>]\z/;              # >&x y <&x: redirección
+    next if $c eq '|' && $p eq '>';                    # >|x: redirección clobber
+    next if $c eq '(' && $p eq '(';                    # ((x...: aritmética, no hay comando
+    if ($c eq '{') {                                   # "{" es palabra reservada solo suelta: "{ x…", no "{x" ni "a{x"
+      next unless substr($tail, $i + 1, 1) =~ /\A[ \t]\z/;
+      next unless ($i == 0 && $k < 0) || ($i > 0 && $p =~ /\A[ \t\n;&|(]\z/);
+    }
+    return 1;
+  }
+  return 0;
 };
 # Comilla simple dentro de backticks sin pareja antes del cierre del backtick: bash cierra el backtick en el
 # primer "`" sin escapar aunque el texto interior deje una comilla abierta, y ejecuta lo que sigue; emparejarla con

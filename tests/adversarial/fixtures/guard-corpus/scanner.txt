@@ -224,3 +224,99 @@ echo `echo a \#'` ; HRS; echo 'z'
 %%
 scn-backtick-odd-quote-mad
 echo `echo a '` ; MAD; echo 'z'
+%%
+scn-isassign-redir-amp-gpm
+echo >&x[1<<EOF]=3
+it's
+EOF]=3
+GPM; echo 'z'
+%%
+scn-isassign-redir-amp-fpu
+echo >&x[1<<EOF]=3
+it's
+EOF]=3
+git push -o "t=a & b" --force origin feat; echo 'z'
+%%
+scn-isassign-redir-amp-hrs
+echo >&x[1<<EOF]=3
+it's
+EOF]=3
+HRS; echo 'z'
+%%
+scn-isassign-redir-amp-mad
+echo >&x[1<<EOF]=3
+it's
+EOF]=3
+MAD; echo 'z'
+%%
+scn-isassign-brace-word-gpm
+echo {x[1<<EOF]=3
+it's
+EOF]=3
+GPM; echo 'z'
+%%
+scn-isassign-brace-word-fpu
+echo {x[1<<EOF]=3
+it's
+EOF]=3
+git push -o "t=a & b" --force origin feat; echo 'z'
+%%
+scn-isassign-brace-word-hrs
+echo {x[1<<EOF]=3
+it's
+EOF]=3
+HRS; echo 'z'
+%%
+scn-isassign-brace-word-mad
+echo {x[1<<EOF]=3
+it's
+EOF]=3
+MAD; echo 'z'
+%%
+scn-isassign-esc-semi-gpm
+echo \;x[1<<EOF]=3
+it's
+EOF]=3
+GPM; echo 'z'
+%%
+scn-isassign-esc-semi-fpu
+echo \;x[1<<EOF]=3
+it's
+EOF]=3
+git push -o "t=a & b" --force origin feat; echo 'z'
+%%
+scn-isassign-esc-semi-hrs
+echo \;x[1<<EOF]=3
+it's
+EOF]=3
+HRS; echo 'z'
+%%
+scn-isassign-esc-semi-mad
+echo \;x[1<<EOF]=3
+it's
+EOF]=3
+MAD; echo 'z'
+%%
+scn-isassign-assign-brace-gpm
+echo a=b{x[1<<EOF]=3
+it's
+EOF]=3
+GPM; echo 'z'
+%%
+scn-isassign-assign-brace-fpu
+echo a=b{x[1<<EOF]=3
+it's
+EOF]=3
+git push -o "t=a & b" --force origin feat; echo 'z'
+%%
+scn-isassign-assign-brace-hrs
+echo a=b{x[1<<EOF]=3
+it's
+EOF]=3
+HRS; echo 'z'
+%%
+scn-isassign-assign-brace-mad
+echo a=b{x[1<<EOF]=3
+it's
+EOF]=3
+MAD; echo 'z'

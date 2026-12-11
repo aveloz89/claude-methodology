@@ -7780,6 +7780,53 @@ assert_pre_merge_blocked "pre-merge-check [lote12] control (pasa con y sin el ar
   'gh pr&>/dev/null merge 5 --admin' "Blocked:" "offline"
 assert_blocked_cmd "block-admin-merge [lote12] control (pasa con y sin el arreglo): 'gh pr&>/dev/null merge 5 --admin' (2ae66a8 daba rc 0)" \
   "block-admin-merge.sh" 'gh pr&>/dev/null merge 5 --admin' "$PATH" "$PWD"
+
+# [lote12] "nombre[…]=" solo es asignación (subíndice aritmético) en posición de comando REAL. El "{" pegado a una
+# palabra ("{x", "a{x", "${v}{x"), el "&" de ">&" y "<&", "|" de ">|" y un separador escapado ("\;", "\&", "\|", "\(", "\{",
+# "\"+newline) no lo son: ahí bash abre un heredoc con delimitador "EOF]=3", y tomarlo por aritmética dejaba que un
+# apóstrofe del cuerpo se emparejara con una comilla posterior y escondiera el comando en todas las lecturas (rc 0 donde
+# 417d006 daba 2; bash lo ejecuta). Ante la duda el escáner abre el heredoc (lado seguro: la legacy lo cubre).
+L12_NL=$'\n'
+l12_main_reading() {
+  GUARD_SANITIZE_MAINONLY=1 bash -c 'source "$1/lib/guard-matching.sh"; guard_sanitize "$2" Q' _ "$HOOKS_DIR" "$1"
+}
+L12_DANGER=('git push origin HEAD:main:pre-push-guard' 'git push --force origin feat:block-force-push' 'git reset --hard HEAD~1:block-hard-reset' 'gh pr merge 5 --admin:block-admin-merge' 'gh pr merge 5 --merge:pre-merge-check')
+L12_PFX=('echo >&x' 'echo 2>&x' 'echo <&x' 'echo {x' 'echo a{x' 'echo \;x' 'echo \&x' 'echo \|x' 'echo \(x' 'echo \{x' 'echo a=b{x' 'echo ${v}{x' 'echo >|x' "echo a\\${L12_NL}x")
+for L12_P in "${L12_PFX[@]}"; do
+  for L12_D in "${L12_DANGER[@]}"; do
+    L12_CMD="${L12_D%:*}"
+    L12_FULL="${L12_P}[1<<EOF]=3${L12_NL}it's${L12_NL}EOF]=3${L12_NL}${L12_CMD}; echo 'z'"
+    TOTAL=$((TOTAL + 1))
+    if l12_main_reading "$L12_FULL" | grep -qF -- "$L12_CMD"; then
+      echo -e "${GREEN}PASS${NC}: guard_sanitize [lote12]: la lectura principal de '${L12_FULL//$'\n'/⏎}' muestra '$L12_CMD'"; PASS=$((PASS + 1))
+    else
+      echo -e "${RED}FAIL${NC}: guard_sanitize [lote12]: la lectura principal de '${L12_FULL//$'\n'/⏎}' esconde '$L12_CMD'"; FAIL=$((FAIL + 1))
+    fi
+  done
+done
+# Los cinco guards con tres de los prefijos (el resto lo cubre la lectura principal de arriba; cada guard cuesta ~0,1 s).
+for L12_P in 'echo >&x' 'echo {x' 'echo \;x'; do
+  for L12_D in "${L12_DANGER[@]}"; do
+    L12_CMD="${L12_D%:*}"; L12_G="${L12_D##*:}"
+    L12_FULL="${L12_P}[1<<EOF]=3${L12_NL}it's${L12_NL}EOF]=3${L12_NL}${L12_CMD}; echo 'z'"
+    if [ "$L12_G" = pre-merge-check ]; then
+      assert_pre_merge_blocked "pre-merge-check [lote12]: '${L12_P}[1<<EOF]=3' no esconde el merge" "$L12_FULL" "Forma aceptada" "offline"
+    else
+      assert_blocked_cmd "$L12_G [lote12]: '${L12_P}[1<<EOF]=3' no esconde el comando" "$L12_G.sh" "$L12_FULL" "$PATH" "$SANDBOX_REPO"
+    fi
+  done
+done
+# Controles "sin sobrecorregir" (pasan con y sin el arreglo): en posición de comando real el subíndice SIGUE siendo
+# aritmética y no abre heredoc (la línea siguiente queda visible).
+for L12_P in '' 'FOO=1 ' 'echo a; ' 'echo a && ' 'echo a || ' 'echo a | ' 'echo a |& ' 'echo a;; ' '{ ' $'echo a\n' '( ' 'echo $( ' 'echo a & '; do
+  L12_FULL="${L12_P}x[1<<EOF]=3${L12_NL}git push origin HEAD:main${L12_NL}EOF]=3"
+  TOTAL=$((TOTAL + 1))
+  if l12_main_reading "$L12_FULL" | grep -qF -- 'git push origin HEAD:main'; then
+    echo -e "${GREEN}PASS${NC}: guard_sanitize [lote12] control (pasa con y sin el arreglo): '${L12_FULL//$'\n'/⏎}' sigue leyendo aritmética"; PASS=$((PASS + 1))
+  else
+    echo -e "${RED}FAIL${NC}: guard_sanitize [lote12] control: '${L12_FULL//$'\n'/⏎}' esconde la línea siguiente (sobrecorregido)"; FAIL=$((FAIL + 1))
+  fi
+done
 sandbox_cleanup_pushrepo
 # [lote12] END
 
