@@ -19,12 +19,13 @@ guard_init "block-admin-merge" " " "gh merge"
 # GUARD_GH_PR_MERGE_RE (lib) tolera hasta 2 tokens entre "gh"/"pr" y entre
 # "pr"/"merge" — detecta "gh -R o/r pr merge --admin" y "gh pr -R o/r merge
 # --admin" como la misma invocación real (#77 comentario 2, D3).
-# Segunda condición sin ancla, solo sobre la lectura principal del saneo (lo que precede al primer
-# \001: sin comentarios ni strings): "gtimeout 120 gh …", "sudo -g staff gh …" y ">\"o\" gh …"
-# (el saneo deja ">  gh" y la redirección toma "gh" como destino) no anclan pero el shell los ejecuta.
-GUARD_MAIN_TEXT="${SANITIZED_COMMAND%%$'\001'*}"
+# Segunda condición sin ancla, sobre guard_mention_text (ver la lib): la lectura principal del saneo
+# (sin comentarios ni strings) y, con modo duda, todas las lecturas. "gtimeout 120 gh …", "sudo -g
+# staff gh …" y ">\"o\" gh …" (el saneo deja ">  gh" y la redirección toma "gh" como destino) no
+# anclan pero el shell los ejecuta.
+GUARD_MENTION_TEXT=$(guard_mention_text "$SANITIZED_COMMAND")
 if echo "$SANITIZED_COMMAND" | grep -qE "${GUARD_ANCHOR}${GUARD_ENV_PREFIX}${GUARD_GH_PR_MERGE_RE}\b.*--admin" \
-  || echo "$GUARD_MAIN_TEXT" | grep -qE "${GUARD_GH_PR_MERGE_RE}\b.*--admin"; then
+  || echo "$GUARD_MENTION_TEXT" | grep -qE "${GUARD_GH_PR_MERGE_RE}\b.*--admin"; then
   echo "BLOCKED: --admin bypasses branch protections. PRs must pass all required checks before merging." >&2
   exit 2
 fi

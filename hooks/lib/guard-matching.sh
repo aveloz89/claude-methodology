@@ -966,6 +966,23 @@ guard_command_has_nul() {
   echo "$1" | jq -e '.tool_input.command // "" | contains("\u0000") or contains("\u0001") or contains("\u0002")' > /dev/null 2>&1
 }
 
+# guard_mention_text FULL: texto sobre el que los guards de gh miran la mención de un merge SIN
+# ancla (el ancla no ve "gtimeout 9 gh pr merge", "sudo -g staff gh …", ">\"o\" gh …"). Sin modo
+# duda (FULL = lectura principal \001 legacy, un solo \001) devuelve solo la lectura principal: un
+# comentario o un string que solo mencionan el merge no disparan (mejora sobre producción, que
+# los bloqueaba). Con modo duda (dos o más \001: el escáner no se fía de su lectura) devuelve
+# TODAS las lecturas, la legacy incluida: la lectura principal puede esconder un merge que el
+# shell ejecuta (un string que cruza un salto de línea se empareja con la comilla siguiente), y
+# bloquear todo lo que producción bloqueaba por mención es lo que mantiene la detección monótona
+# frente a 2ae66a8 (fixtures/frozen-2ae66a8; diff-guard-corpus.sh merge lo comprueba).
+guard_mention_text() {
+  if [[ "$1" == *$'\001'*$'\001'* ]]; then
+    printf '%s' "$1"
+  else
+    printf '%s' "${1%%$'\001'*}"
+  fi
+}
+
 # guard_sanitize_scope CMD FULL RE [PLACEHOLDER]: FULL es guard_sanitize de CMD
 # (con el mismo placeholder). Devuelve el texto principal de CMD (sin el código
 # de las sustituciones dentro de comillas, que el saneo agrega al final, una

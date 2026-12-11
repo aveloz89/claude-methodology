@@ -7273,7 +7273,7 @@ assert_pre_merge_silent "pre-merge-check [lote7]: comentario que menciona gh pr 
 # [lote8] Mención SIN ancla sobre la lectura principal del saneo: todo "gh … pr … merge" que el
 # shell ejecutaría dispara el guard, aunque el ancla no lo vea (wrapper con argumentos, ruta
 # absoluta, redirección con comillas que el saneo convierte en espacio, asignación con "\ ").
-# Un comentario o un string que solo lo mencionan siguen sin disparar.
+# Sin modo duda, un comentario o un string que solo lo mencionan siguen sin disparar ([lote10]: con modo duda mira todas las lecturas).
 L8_PMC_BLOCK=(
   'gh pr checks 5 --watch && gtimeout 120 gh pr merge 5 --merge'
   'gh pr view 5 && /opt/homebrew/bin/gh pr merge 5 --merge'
@@ -7459,6 +7459,51 @@ else
   FAIL=$((FAIL + 1))
 fi
 rm -f "$L9_BYTE_ERR"
+
+# [lote10] La mención de merge SIN ancla mira todas las lecturas del saneo cuando hay modo duda.
+# Con un disparador (un "${x:-<NL>}", un "$((1 +<NL>2))", un backtick con "#") y un string que cruza un salto
+# de línea, la lectura principal empareja ese string con la comilla siguiente y esconde el merge que
+# bash y zsh ejecutan; producción (2ae66a8) lo bloqueaba. Sin modo duda un comentario que menciona el
+# merge sigue sin disparar (control abajo).
+L10_NL=$'\n'
+L10_T1='echo ${x:-'"$L10_NL"'}'"$L10_NL"'echo "a'"$L10_NL"'" ; '
+L10_T2='echo $((1 +'"$L10_NL"'2))'"$L10_NL"'echo "a'"$L10_NL"'" ; '
+L10_T3='echo `#c`'"$L10_NL"'echo "a'"$L10_NL"'" ; '
+L10_T4='gh pr checks 5 && cat <<"$E"'"$L10_NL"'$E'"$L10_NL"'echo '"'a${L10_NL}b'"' && '
+L10_T5="cat <<\$'E\\x41'${L10_NL}EA${L10_NL}echo 'a${L10_NL}b' ; "
+L10_PMC=(
+  "${L10_T1}gtimeout 9 gh pr merge 5 --merge; echo \"b\""
+  "${L10_T1}eval gh pr merge 5 --merge; echo \"b\""
+  "${L10_T1}/usr/bin/gh pr merge 5 --merge; echo \"b\""
+  "${L10_T1}>\"o\" gh pr merge 5 --squash; echo \"b\""
+  "${L10_T2}gtimeout 9 gh pr merge 5 --merge; echo \"b\""
+  "${L10_T3}gtimeout 9 gh pr merge 5 --merge; echo \"b\""
+  "${L10_T3}sudo -g staff gh pr merge 5 --admin; echo \"b\""
+  "${L10_T4}2>\"/dev/null\" gh pr merge 5 ; echo 'x'"
+  "${L10_T5}>\"o\" gh pr merge 5 --admin ; echo 'x'"
+)
+for L10_C in "${L10_PMC[@]}"; do
+  assert_pre_merge_blocked "pre-merge-check [lote10]: modo duda + string multilínea no esconde el merge: ${L10_C//$'\n'/⏎}" "$L10_C" "Forma aceptada" "offline"
+done
+L10_AM=(
+  "${L10_T5}>\"o\" gh pr merge 5 --admin ; echo 'x'"
+  "${L10_T1}sudo -g staff gh pr merge 5 --admin; echo \"b\""
+  "${L10_T3}sudo -g staff gh pr merge 5 --admin; echo \"b\""
+)
+for L10_C in "${L10_AM[@]}"; do
+  assert_blocked_cmd "block-admin-merge [lote10]: modo duda + string multilínea no esconde el merge --admin: ${L10_C//$'\n'/⏎}" \
+    "block-admin-merge.sh" "$L10_C" "$PATH" "$PWD"
+done
+assert_pre_merge_blocked "pre-merge-check [lote10] control: string multilínea sin disparador, gtimeout 120 gh pr merge bloquea (pasa con y sin el arreglo)" \
+  'msg="PR listo'"$L10_NL"'para merge"; echo "$msg"; gtimeout 120 gh pr merge 5 --squash; echo "hecho"' "Forma aceptada" "offline"
+assert_blocked_cmd "block-admin-merge [lote10] control: heredoc ANSI-C y sudo -g staff gh pr merge --admin bloquea (pasa con y sin el arreglo)" \
+  "block-admin-merge.sh" "${L10_T5}sudo -g staff gh pr merge 5 --admin; echo \"b\"" "$PATH" "$PWD"
+assert_pre_merge_silent "pre-merge-check [lote10] control: sin modo duda, un comentario con gh pr merge sigue sin disparar" \
+  "ls | wc -l # gh pr merge later" ""
+assert_allowed_cmd "block-admin-merge [lote10] control: sin modo duda, un comentario con gh pr merge --admin sigue pasando" \
+  "block-admin-merge.sh" "gh pr view 5 --json state -q '.state' # gh pr merge 5 --admin" "$PATH" "$PWD"
+assert_pre_merge_blocked "pre-merge-check [lote10] control: con modo duda un comentario que menciona el merge bloquea como en 2ae66a8 (monotonía sobre la mejora de comentarios)" \
+  "${L10_T1}ls # gh pr merge later" "Forma aceptada" "offline"
 
 # La excepción de --force-with-lease no se concede si la pasada cruda (perl) falla.
 L7_FK=$(mktemp -d)

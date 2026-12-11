@@ -25,7 +25,14 @@
 #          salir con 2. Sin el escáner nuevo (solo la lectura de producción) estos casos
 #          pasan, y exec y daily también: este modo es el que lo detecta.
 #
-# Uso: bash tests/adversarial/diff-guard-corpus.sh exec|daily|scanner   (sale 1 si algo falla)
+#   merge  producto {disparadores del modo duda} x {envoltorios} x {gh pr merge --merge, --admin},
+#          generado en el momento (la ruta absoluta apunta a un gh FALSO del directorio temporal, nunca a
+#          un binario real). Monotonía de la detección de merge: si producción bloquea el caso con
+#          pre-merge-check o con block-admin-merge (rc 2), el guard actual también. Sin esto un
+#          disparador del modo duda que esconde el merge en la lectura principal del saneo pasaba
+#          ("echo ${x:-<NL>}<NL>echo \"a<NL>\" ; gtimeout 9 gh pr merge 5 --merge" daba rc 0).
+#
+# Uso: bash tests/adversarial/diff-guard-corpus.sh exec|daily|scanner|merge   (sale 1 si algo falla)
 
 HERE="$(cd "${0%/*}" && pwd)"
 HOOKS_DIR="${HOOKS_DIR:-$HERE/../../hooks}"
@@ -70,6 +77,13 @@ if [ "${1:-}" = "--one" ]; then
         echo "FAIL-OPEN $name guard=$g ejecuta:$ran"
       fi
     done
+  elif [ "$MODE" = "merge" ]; then
+    for g in pre-merge-check block-admin-merge; do
+      [ "$(guard_rc "$FROZEN" "$g" "$f")" -eq 2 ] || continue
+      echo "MBASE2 $name $g"
+      h=$(guard_rc "$HOOKS_DIR" "$g" "$f")
+      [ "$h" -eq 2 ] || echo "MERGE-DIFF $name guard=$g producción=2 actual=$h"
+    done
   elif [ "$MODE" = "scanner" ]; then
     # El push va sustituido por un marcador; "cat" se neutraliza como en el fuzz (un heredoc sin
     # consumidor no cambia lo que el shell ejecuta después).
@@ -106,7 +120,7 @@ if [ "${1:-}" = "--one" ]; then
   exit 0
 fi
 
-[ "$MODE" = "exec" ] || [ "$MODE" = "daily" ] || [ "$MODE" = "scanner" ] || { echo "uso: $0 exec|daily|scanner" >&2; exit 2; }
+[ "$MODE" = "exec" ] || [ "$MODE" = "daily" ] || [ "$MODE" = "scanner" ] || [ "$MODE" = "merge" ] || { echo "uso: $0 exec|daily|scanner|merge" >&2; exit 2; }
 [ -d "$FROZEN" ] || { echo "diff-guard-corpus: falta $FROZEN" >&2; exit 2; }
 
 TMP=$(mktemp -d) || exit 2
@@ -127,7 +141,32 @@ split_corpus() {
       open my $o, ">", "$dir/$name" or die; print $o $b; close $o;
     }' "$1" "$TMP/cases"
 }
-split_corpus "$CORPUS/$MODE.txt"
+# Casos del modo merge: un archivo por combinación (disparador, envoltorio, merge).
+gen_merge_cases() {
+  local nl=$'\n' t w m i=0 body
+  local triggers=(
+    ''
+    'echo ${x:-'"$nl"'}'"$nl"'echo "a'"$nl"'" ; '
+    'echo $((1 +'"$nl"'2))'"$nl"'echo "a'"$nl"'" ; '
+    'msg="PR listo'"$nl"'para merge"; echo "$msg"; '
+    'gh pr checks 5 && cat <<"$E"'"$nl"'$E'"$nl"'echo '"'a${nl}b'"' && '
+    "cat <<\$'E\\x41'${nl}EA${nl}echo 'a${nl}b' ; "
+    'echo `#c`'"$nl"'echo "a'"$nl"'" ; '
+  )
+  # Con "ruta absoluta" el envoltorio es la ruta del gh FALSO y el merge pierde su "gh".
+  local wraps=('' 'gtimeout 9 ' "$TMP/fake/gh " 'sudo -g staff ' 'eval ' '>"o" ' '2>"/dev/null" ' 'GH_REPO=a\ b ')
+  local merges=('gh pr merge 5 --merge' 'gh pr merge 5 --admin')
+  for t in "${triggers[@]}"; do
+    for w in "${wraps[@]}"; do
+      for m in "${merges[@]}"; do
+        body="$m"; [ "$w" = "$TMP/fake/gh " ] && body="${m#gh }"
+        i=$((i + 1))
+        printf '%s%s%s; echo "b"' "$t" "$w" "$body" > "$TMP/cases/$(printf 'mrg_%03d' "$i")"
+      done
+    done
+  done
+}
+if [ "$MODE" = "merge" ]; then gen_merge_cases; else split_corpus "$CORPUS/$MODE.txt"; fi
 
 if [ "$MODE" = "daily" ]; then
   # Mensajes de commit del repo como commit con heredoc, muestreo determinista (cada k-ésimo).
@@ -160,6 +199,13 @@ if [ "$MODE" = "exec" ]; then
   # Piso: un oráculo que no ejecuta nada pasaría vacío.
   [ "$exec_n" -ge 80 ] || { echo "diff-guard-corpus: solo $exec_n pares ejecutados (piso 80)" >&2; exit 1; }
   [ "$fo" -eq 0 ]
+elif [ "$MODE" = "merge" ]; then
+  b2=$(grep -c '^MBASE2 ' "$TMP/out.txt"); md=$(grep -c '^MERGE-DIFF ' "$TMP/out.txt")
+  grep '^MERGE-DIFF ' "$TMP/out.txt"
+  echo "diff-guard-corpus merge: casos=$casos producción-bloquea=$b2 diferencias=$md"
+  # Piso: sin casos que producción bloquee el diferencial pasaría vacío.
+  [ "$b2" -ge 100 ] || { echo "diff-guard-corpus: solo $b2 pares con rc 2 en producción (piso 100)" >&2; exit 1; }
+  [ "$md" -eq 0 ]
 elif [ "$MODE" = "scanner" ]; then
   scn=$(grep -c '^SCN ' "$TMP/out.txt"); fo=$(grep -c '^FAIL-OPEN ' "$TMP/out.txt"); ne=$(grep -c '^NOEXEC ' "$TMP/out.txt")
   grep -E '^(FAIL-OPEN|NOEXEC) ' "$TMP/out.txt"
