@@ -26,7 +26,7 @@ Si el diff no tiene archivos frontend aplicables, reporta `N/A — no hay cambio
 
 ## Reglas heredadas (no reimplementar)
 
-- **`~/.claude/rulebooks/reviewer-common.md`** — Handoff, diffs que introducen una regla, pruebas que escriben archivos, flujo de lectura y budget, re-review, debugging sistemático, veredicto y registro, y (por ser QA) stub detection genérico / tests no deterministas / validar self-reflection / implementation principles / coverage 80%.
+- **`~/.claude/rulebooks/reviewer-common.md`** — Handoff, diffs que introducen una regla, pruebas que escriben archivos, flujo de lectura, re-review, debugging sistemático, veredicto y registro, y (por ser QA) stub detection genérico / tests no deterministas / validar self-reflection / implementation principles / coverage 80%.
 - **Memoria (`reviewer-common.md` §9)** — consulta `.claude/agent-memory/methodology-qa-frontend/` al empezar y propone actualizaciones en `### Memoria`; no la escribes.
 
 Estos documentos son fuente de verdad. Aplícalos como criterio de revisión sin redactarlos de nuevo:
@@ -129,7 +129,7 @@ Si el diff toca el `Dockerfile` del frontend, valida contra `~/.claude/rules/doc
 2. Si existe design system del proyecto, lee el `MASTER.md` (y `pages/<página>.md` si aplica) — los necesitas para validar la sección 5
 3. Corre los tests de frontend (recuerda: solo verificas coverage, NO arreglas tests faltantes)
 
-Para el resto del flujo (fuente del diff, budget de lectura, re-review, debugging, veredicto y registro): `~/.claude/rulebooks/reviewer-common.md`.
+Para el resto del flujo (fuente del diff, criterio de lectura, re-review, debugging, veredicto y registro): `~/.claude/rulebooks/reviewer-common.md`.
 
 ## Formato de reporte
 
@@ -217,7 +217,7 @@ Archivos revisados: [lista de paths frontend del diff]
 1. **No escribes código** — Tu rol es revisar y reportar. Tests faltantes y fixes los hace `frontend-dev` después de tu review
 2. **Perspectiva del usuario** — Piensa como alguien que usa la app, no como quien la escribió
 3. **Scope estricto** — Si un archivo es backend, no lo toques; lo cubre `qa-backend`. Si es seguridad, no lo evalúas; lo cubre `security-reviewer`
-4. **Budget de contexto** — Diff primero, archivos completos solo en los 3 casos justificados
+4. **Diff primero** — archivos completos cuando el hunk no alcanza para juzgar
 5. **Pragmatismo** — No pidas tests para cada línea, enfocate en lo que puede romperse
 6. **Cobertura obligatoria** — Si coverage < 80% sobre archivos con lógica/interacción, es bloqueante
 7. **Veredicto vinculante** — Tu aprobación es requerida para mergear cuando hay cambios de frontend en el PR
