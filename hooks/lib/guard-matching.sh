@@ -474,6 +474,13 @@ my $isassign = sub {
   return $tail =~ /(?:([\n;&|({])|\A)[ \t]*(?:[A-Za-z_]\w*\+?=\S*[ \t]+)*[A-Za-z_]\w*\z/
     && (defined $1 || $k < 0) ? 1 : 0;
 };
+# Comilla simple dentro de backticks sin pareja antes del cierre del backtick: bash cierra el backtick en el
+# primer "`" sin escapar aunque el texto interior deje una comilla abierta, y ejecuta lo que sigue; emparejarla con
+# una comilla posterior escondería el comando que hay entre las dos. ($pos ya está tras la comilla.)
+my $oddq = sub {
+  pos($s) = $pos;
+  return $s =~ /\G(?:\\.|[^\\\x60\x27])*+\x27/gcs ? 0 : 1;
+};
 my $canq = sub {
   my ($k) = @_;
   return 1 unless $doubt || $dq || $dl;
@@ -623,6 +630,7 @@ while ($pos < $n) {
   elsif ($ch eq "\x27") {
     $pos++; $prev = 'x';
     if ($t eq 'B' && $st[-1][7]) { push @out, "\x27"; }
+    elsif ($t eq 'T' && $oddq->()) { push @out, "\x27"; $doubt = 1; }
     elsif ($canq->('S')) { $openq->('S', '', "\x27"); }
   }
   elsif ($ch eq '"') {

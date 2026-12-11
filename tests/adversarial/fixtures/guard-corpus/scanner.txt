@@ -212,3 +212,15 @@ scn-subscript-mad
 x[1<<EOF]+=3
 >"o" MAD
 EOF]+=3
+%%
+scn-backtick-odd-quote-gpm
+echo `echo a \#'` ' ' ; GPM; echo 'z'
+%%
+scn-backtick-odd-quote-fpu
+echo `echo a \#'` ' ' ; git push -o "t=a & b" --force origin feat; echo 'z'
+%%
+scn-backtick-odd-quote-hrs
+echo `echo a \#'` ; HRS; echo 'z'
+%%
+scn-backtick-odd-quote-mad
+echo `echo a '` ; MAD; echo 'z'

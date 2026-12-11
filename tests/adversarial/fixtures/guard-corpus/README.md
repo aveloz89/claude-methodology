@@ -17,3 +17,5 @@
   el guard salga con 2; sin el escáner nuevo falla.
   Los `scn-arith-*` y `scn-subscript-*` (`echo $[1<<EOF]`, `x[1<<EOF]=3`) son controles de monotonía: producción también
   los bloquea (la lectura legacy), y el escáner ya no esconde la línea siguiente por sí mismo.
+  Los `scn-backtick-odd-quote-*` (una comilla simple sin pareja dentro de backticks) sí son del escáner: producción los dejaba pasar y
+  `/bin/bash` ejecuta el comando (`/bin/zsh` no).

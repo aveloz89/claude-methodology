@@ -7652,6 +7652,44 @@ for L11_C in "[[ -n \"\$x\" ]] && echo hi${L11_OK_NL}git status" "[ -n \"\$x\" ]
   fi
 done
 
+# [lote11] Una comilla impar dentro de backticks: bash cierra el backtick en el primer "`" sin escapar aunque haya
+# una comilla abierta adentro (la comilla sin pareja del texto interior es un error de sintaxis de la sustitución)
+# y ejecuta lo que sigue. El escáner emparejaba esa comilla con la siguiente del comando y escondía el push o el
+# merge entre ellas; producción también (los cinco guards salían 0; /bin/bash lo ejecuta, /bin/zsh no). Ahora la
+# comilla sin pareja antes del cierre del backtick queda visible y activa el modo duda.
+L11_BT_OPEN=("echo \`echo a \\#'\` ' ' ; " "echo \`echo a \\#'\` ; " "echo \`echo a '\` ; ")
+L11_BT_CLOSE=("; echo 'z'" "; echo 'z'" "; echo 'z'")
+for L11_K in "${!L11_BT_OPEN[@]}"; do
+  for L11_D in "${L11_DANGER[@]}"; do
+    L11_CMD="${L11_D%:*}"; L11_G="${L11_D##*:}"
+    L11_FULL="${L11_BT_OPEN[$L11_K]}${L11_CMD}${L11_BT_CLOSE[$L11_K]}"
+    TOTAL=$((TOTAL + 1))
+    if l11_main_reading "$L11_FULL" | grep -qF -- "$L11_CMD"; then
+      echo -e "${GREEN}PASS${NC}: guard_sanitize [lote11]: la lectura principal de '$L11_FULL' muestra '$L11_CMD'"; PASS=$((PASS + 1))
+    else
+      echo -e "${RED}FAIL${NC}: guard_sanitize [lote11]: la lectura principal de '$L11_FULL' esconde '$L11_CMD'"; FAIL=$((FAIL + 1))
+    fi
+    if [ "$L11_G" = pre-merge-check ]; then
+      assert_pre_merge_blocked "pre-merge-check [lote11]: comilla impar en backticks no esconde el merge: $L11_FULL" "$L11_FULL" "Forma aceptada" "offline"
+    else
+      assert_blocked_cmd "$L11_G [lote11]: comilla impar en backticks no esconde el comando: $L11_FULL" "$L11_G.sh" "$L11_FULL" "$PATH" "$SANDBOX_REPO"
+    fi
+  done
+done
+# Controles: comillas con pareja dentro del backtick siguen siendo spans (pasan con y sin el arreglo).
+for L11_C in "echo \`echo a '#'\` ; git push origin HEAD:main; echo 'z'" "echo \`echo \"it's\"\` ; git push origin HEAD:main; echo 'z'"; do
+  assert_blocked_cmd "pre-push-guard [lote11] control (pasa con y sin el arreglo): comillas con pareja en backticks: $L11_C" \
+    "pre-push-guard.sh" "$L11_C" "$PATH" "$SANDBOX_REPO"
+done
+for L11_C in "echo \`echo 'it is ok'\` 'x y'" "echo \`echo \"a b\"\` \"c d\""; do
+  TOTAL=$((TOTAL + 1))
+  if [ "$(l11_main_reading "$L11_C" | tr -d '\n')" = "echo \`echo Q\` Q" ]; then
+    echo -e "${GREEN}PASS${NC}: guard_sanitize [lote11] control: '$L11_C' con comillas con pareja sigue saneando sus spans"; PASS=$((PASS + 1))
+  else
+    echo -e "${RED}FAIL${NC}: guard_sanitize [lote11] control: '$L11_C' → '$(l11_main_reading "$L11_C")'"; FAIL=$((FAIL + 1))
+  fi
+done
+
 # Diferencial contra la copia congelada de producción, corpus cotidiano, corpus del escáner y
 # fuzz con oráculo y diferencial de merge ([lote10]: disparadores del modo duda x envoltorios): las cinco corridas son independientes y se lanzan en paralelo (el tope del push
 # para toda la suite es 540 s); los resultados se leen en orden.
