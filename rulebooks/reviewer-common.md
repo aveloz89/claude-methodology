@@ -36,9 +36,10 @@ Casos típicos en que conviene leer el archivo completo:
 
 - El diff modifica una firma pública (función/componente/endpoint exportado, tipo, schema) → abre para ver qué más está expuesto
 - El diff es parte de una función/componente grande y el hunk no la muestra entera
-- Encontraste un finding y necesitas ver el blast radius → usa grep para ubicar callers, no leas cada uno completo
 
-Lo que no llegues a cubrir, decláralo en NO CUBIERTO.
+Para el blast radius de un finding, ubica los callers con grep; no hace falta leer cada uno completo.
+
+La lectura es proporcional al diff y a su riesgo; lo que no llegues a cubrir, decláralo en NO CUBIERTO.
 
 ## 5. Re-review
 
