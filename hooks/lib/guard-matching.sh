@@ -656,7 +656,7 @@ while ($pos < $n) {
   elsif ($ch eq "\x27") {
     $pos++; $prev = 'x';
     if ($t eq 'B' && $st[-1][7]) { push @out, "\x27"; }
-    elsif ($t eq 'T' && $oddq->()) { push @out, "\x27"; $doubt = 1; }
+    elsif (($t eq 'T' || (($t eq 'B' || $t eq 'P') && (grep { $_->[0] eq 'T' } @st))) && $oddq->()) { push @out, "\x27"; $doubt = 1; }
     elsif ($canq->('S')) { $openq->('S', '', "\x27"); }
   }
   elsif ($ch eq '"') {

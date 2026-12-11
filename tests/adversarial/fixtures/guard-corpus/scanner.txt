@@ -320,3 +320,15 @@ echo a=b{x[1<<EOF]=3
 it's
 EOF]=3
 MAD; echo 'z'
+%%
+scn-backtick-nested-odd-quote-gpm
+echo `echo ${x:-a'}` ; GPM; echo 'z'
+%%
+scn-backtick-nested-odd-quote-fpu
+echo `echo ${x:-a'}` ; git push -o "t=a & b" --force origin feat; echo 'z'
+%%
+scn-backtick-nested-odd-quote-hrs
+echo `echo ${x:-a'}` ; HRS; echo 'z'
+%%
+scn-backtick-nested-odd-quote-mad
+echo `echo ${x:-a'}` ; MAD; echo 'z'

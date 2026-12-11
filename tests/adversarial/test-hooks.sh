@@ -7854,6 +7854,38 @@ assert_pre_merge_blocked "pre-merge-check [lote12] control (pasa con y sin c74a3
   'gtimeout 1 gh pr merge 5' "Blocked:" "offline"
 HOOKS_DIR="$L12_REAL_HOOKS"
 rm -rf "$L12_STUB"
+# [lote12] Una comilla simple sin pareja DENTRO de una construcción anidada en un backtick ("${x:-a'}", "$(echo a')"): bash
+# corta el backtick en el primer "`" sin escapar y ejecuta lo que sigue (la comilla abierta es un error de sintaxis de la
+# sustitución). El escáner solo lo veía con la comilla directamente en el backtick: dentro de "${ }" o "$( )" emparejaba
+# el apóstrofe con una comilla posterior y escondía el comando (rc 0 en 2ae66a8, dev y 417d006; bash lo ejecuta).
+L12_BQ_OPEN=("echo \`echo \${x:-a'}\` ; " "echo \`echo \$(echo a')\` ; ")
+for L12_O in "${L12_BQ_OPEN[@]}"; do
+  for L12_D in "${L12_DANGER[@]}"; do
+    L12_CMD="${L12_D%:*}"; L12_G="${L12_D##*:}"
+    L12_FULL="${L12_O}${L12_CMD}; echo 'z'"
+    TOTAL=$((TOTAL + 1))
+    if l12_main_reading "$L12_FULL" | grep -qF -- "$L12_CMD"; then
+      echo -e "${GREEN}PASS${NC}: guard_sanitize [lote12]: la lectura principal de '$L12_FULL' muestra '$L12_CMD'"; PASS=$((PASS + 1))
+    else
+      echo -e "${RED}FAIL${NC}: guard_sanitize [lote12]: la lectura principal de '$L12_FULL' esconde '$L12_CMD'"; FAIL=$((FAIL + 1))
+    fi
+    if [ "$L12_G" = pre-merge-check ]; then
+      assert_pre_merge_blocked "pre-merge-check [lote12]: comilla impar anidada en backticks no esconde el merge: $L12_FULL" "$L12_FULL" "Forma aceptada" "offline"
+    else
+      assert_blocked_cmd "$L12_G [lote12]: comilla impar anidada en backticks no esconde el comando: $L12_FULL" "$L12_G.sh" "$L12_FULL" "$PATH" "$SANDBOX_REPO"
+    fi
+  done
+done
+# Controles (pasan con y sin el arreglo): con pareja dentro del backtick siguen siendo spans.
+for L12_C in "echo \`echo \${x:-\"a'\"}\` 'x y'" "echo \`echo \${x:-a'b'}\` 'x y'" "echo \`echo \$(echo 'a b')\` 'x y'"; do
+  TOTAL=$((TOTAL + 1))
+  L12_R=$(l12_main_reading "$L12_C" | tr -d '\n')
+  if [ "${L12_R##* }" = "Q" ] && [[ "$L12_R" != *"'"* ]]; then
+    echo -e "${GREEN}PASS${NC}: guard_sanitize [lote12] control (pasa con y sin el arreglo): '$L12_C' con comillas con pareja sigue saneando sus spans"; PASS=$((PASS + 1))
+  else
+    echo -e "${RED}FAIL${NC}: guard_sanitize [lote12] control: '$L12_C' → '$L12_R'"; FAIL=$((FAIL + 1))
+  fi
+done
 sandbox_cleanup_pushrepo
 # [lote12] END
 

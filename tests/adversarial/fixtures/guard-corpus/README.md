@@ -21,3 +21,4 @@
   Los `scn-backtick-odd-quote-*` (una comilla simple sin pareja dentro de backticks) sí son del escáner: producción los dejaba pasar y
   `/bin/bash` ejecuta el comando (`/bin/zsh` no).
   Los `scn-isassign-*` (`echo >&x[1<<EOF]=3`, `echo {x[1<<EOF]=3`, `echo \;x[1<<EOF]=3`, `echo a=b{x[1<<EOF]=3` con un apóstrofe en el cuerpo) son del escáner: producción y 417d006 los dejaban pasar y `/bin/bash` ejecuta el comando.
+  Los `scn-backtick-nested-odd-quote-*` (`` echo `echo ${x:-a'}` ; <cmd> ``) son del escáner: la comilla sin pareja anidada en un backtick; producción también los dejaba pasar.
