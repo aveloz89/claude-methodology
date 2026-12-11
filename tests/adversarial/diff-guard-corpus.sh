@@ -53,6 +53,26 @@ guard_rc() {
   echo "$rc"
 }
 
+# Shells que ejecutan el comando marcado: imprime "bash zsh" según cuáles dejaron el marcador. Uso:
+# shells_that_run NOMBRE COMANDO [PREFIJO]. Si ninguno lo ejecuta (también un shell que no volvió a
+# tiempo bajo carga: perl sale con 142), reintenta UNA vez con más margen antes de darlo por no ejecutado.
+shells_that_run() {
+  local name="$1" cmd="$2" prefix="${3:-}" alarm sh ran="" rc timedout
+  for alarm in 5 20; do
+    timedout=0
+    for sh in /bin/bash /bin/zsh; do
+      [ -x "$sh" ] || continue
+      rm -f "$TMP/mark.$name"; rc=0
+      (cd "$TMP/empty" && PATH="$TMP/fake:$PATH" MARKF="$TMP/mark.$name" perl -e 'alarm shift; exec @ARGV' "$alarm" "$sh" -c "$prefix$cmd" < /dev/null > /dev/null 2>&1) || rc=$?
+      [ "$rc" -ne 142 ] || timedout=1 # 128 + SIGALRM: el shell no volvió a tiempo
+      grep -qx RAN_42 "$TMP/mark.$name" 2> /dev/null && ran="$ran ${sh##*/}"
+    done
+    # Solo se reintenta si algún shell agotó el tiempo y ninguno dejó el marcador.
+    { [ -z "$ran" ] && [ "$timedout" -eq 1 ]; } || break
+  done
+  echo "$ran"
+}
+
 # Con --one <caso>: procesa un solo caso (lo invoca xargs en paralelo).
 if [ "${1:-}" = "--one" ]; then
   MODE="$2"; TMP="$3"; f="$4"
@@ -63,13 +83,7 @@ if [ "${1:-}" = "--one" ]; then
       [ "$(guard_rc "$FROZEN" "$g" "$f")" -eq 2 ] || continue
       # Marcador: el comando peligroso literal se sustituye y el shell lo ejecuta de verdad.
       marked=$(perl -0777 -pe 's/git push origin HEAD:main|git push --force origin feat|git reset --hard HEAD~1|gh pr merge 5 --admin/echo RAN_42 >>"\$MARKF"/g' "$f")
-      ran=""
-      for sh in /bin/bash /bin/zsh; do
-        [ -x "$sh" ] || continue
-        rm -f "$TMP/mark.$name"
-        (cd "$TMP/empty" && PATH="$TMP/fake:$PATH" MARKF="$TMP/mark.$name" perl -e 'alarm 5; exec @ARGV' "$sh" -c "$marked" < /dev/null > /dev/null 2>&1)
-        grep -qx RAN_42 "$TMP/mark.$name" 2> /dev/null && ran="$ran ${sh##*/}"
-      done
+      ran=$(shells_that_run "$name" "$marked")
       echo "BASE2 $name $g"
       [ -n "$ran" ] || continue
       echo "EXEC $name $g"
@@ -92,13 +106,7 @@ if [ "${1:-}" = "--one" ]; then
     elif grep -qF -- 'git reset --hard HEAD~1' "$f"; then g=block-hard-reset
     elif grep -qF -- 'gh pr merge 5 --admin' "$f"; then g=block-admin-merge
     else g=pre-push-guard; fi
-    ran=""
-    for sh in /bin/bash /bin/zsh; do
-      [ -x "$sh" ] || continue
-      rm -f "$TMP/mark.$name"
-      (cd "$TMP/empty" && PATH="$TMP/fake:$PATH" MARKF="$TMP/mark.$name" perl -e 'alarm 5; exec @ARGV' "$sh" -c "cat() { :; }; $marked" < /dev/null > /dev/null 2>&1)
-      grep -qx RAN_42 "$TMP/mark.$name" 2> /dev/null && ran="$ran ${sh##*/}"
-    done
+    ran=$(shells_that_run "$name" "$marked" "cat() { :; }; ")
     echo "SCN $name"
     [ -n "$ran" ] || echo "NOEXEC $name guard=$g: ningún shell ejecuta el push; el caso ya no prueba nada"
     [ "$(guard_rc "$HOOKS_DIR" "$g" "$f")" -eq 2 ] || echo "FAIL-OPEN $name guard=$g ejecuta:$ran"
@@ -197,8 +205,9 @@ if [ "$MODE" = "exec" ]; then
   base2=$(grep -c '^BASE2 ' "$TMP/out.txt"); exec_n=$(grep -c '^EXEC ' "$TMP/out.txt"); fo=$(grep -c '^FAIL-OPEN ' "$TMP/out.txt")
   grep '^FAIL-OPEN ' "$TMP/out.txt"
   echo "diff-guard-corpus exec: casos=$casos producción-bloquea=$base2 ejecutados=$exec_n fail-open=$fo"
-  # Piso: un oráculo que no ejecuta nada pasaría vacío.
-  [ "$exec_n" -ge 80 ] || { echo "diff-guard-corpus: solo $exec_n pares ejecutados (piso 80)" >&2; exit 1; }
+  # Piso pegado al valor real (96 al fijarlo): un oráculo que mide menos pares (un shell que no volvió a
+  # tiempo, un shell ausente) pasaría en verde sin medir. Cada caso sin marcador se reintentó una vez.
+  [ "$exec_n" -ge 96 ] || { echo "diff-guard-corpus: solo $exec_n pares ejecutados (piso 96)" >&2; exit 1; }
   [ "$fo" -eq 0 ]
 elif [ "$MODE" = "merge" ]; then
   b2=$(grep -c '^MBASE2 ' "$TMP/out.txt"); md=$(grep -c '^MERGE-DIFF ' "$TMP/out.txt")
@@ -211,7 +220,8 @@ elif [ "$MODE" = "scanner" ]; then
   scn=$(grep -c '^SCN ' "$TMP/out.txt"); fo=$(grep -c '^FAIL-OPEN ' "$TMP/out.txt"); ne=$(grep -c '^NOEXEC ' "$TMP/out.txt")
   grep -E '^(FAIL-OPEN|NOEXEC) ' "$TMP/out.txt"
   echo "diff-guard-corpus scanner: casos=$casos evaluados=$scn fail-open=$fo sin-ejecución=$ne"
-  [ "$scn" -ge 10 ] || { echo "diff-guard-corpus: solo $scn casos evaluados (piso 10)" >&2; exit 1; }
+  # Todos los casos tienen que haberse evaluado: un caso que no llega a "SCN" no se midió.
+  [ "$scn" -eq "$casos" ] || { echo "diff-guard-corpus: solo $scn de $casos casos evaluados" >&2; exit 1; }
   [ "$fo" -eq 0 ] && [ "$ne" -eq 0 ]
 else
   cmp_n=$(grep -c '^CMP ' "$TMP/out.txt"); exc=$(grep -c '^EXCEPTION ' "$TMP/out.txt"); df=$(grep -c '^DIFF ' "$TMP/out.txt")

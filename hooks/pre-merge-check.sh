@@ -61,8 +61,9 @@ source "$LIB"
 # GUARD_GH_PR_MERGE_RE.
 guard_init "pre-merge-check" " "
 
-# "perl falló en tiempo de ejecución" y "perl ausente" (chequeado arriba,
-# antes de leer stdin) son el mismo estado para este guard: bloquea. Los
+# "perl falló en tiempo de ejecución" y "perl ausente" son el mismo estado para este guard (el saneo
+# degradado, GUARD_SANITIZE_STATUS distinto de 0): bloquea, pero solo si el texto menciona gh … merge
+# (más abajo); la falta de perl ya no se chequea al inicio, porque eso bloqueaba todo Bash. Los
 # otros guards que sanean (block-admin-merge.sh y los de git) también
 # bloquean en degradado cuando el texto crudo menciona lo vigilado (guard_init):
 # el texto crudo no es una dirección segura. Este guard además es

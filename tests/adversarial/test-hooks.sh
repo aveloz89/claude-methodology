@@ -7409,16 +7409,22 @@ L9_ENV=(
   'X="a b"'
   "X='a b'"
 )
+# Medido contra los hooks previos a fc089e0: con X="a b" y X='a b' pasan los tres guards de git (ya se
+# reconocían) y, en pre-merge-check y block-admin-merge, TODAS las entradas (la mención sin ancla del
+# [lote8] ya las bloqueaba). Esos tests son controles: no protegen el arreglo de "\ ".
 for L9_E in "${L9_ENV[@]}"; do
-  assert_blocked_cmd "pre-push-guard [lote9]: '$L9_E git push origin HEAD:main' bloquea (valor con espacio escapado o entrecomillado)" \
+  L9_TAG_GIT="[lote9]"
+  case "$L9_E" in 'X="a b"' | "X='a b'") L9_TAG_GIT="[lote9] control (pasa con y sin el arreglo)" ;; esac
+  L9_TAG_GH="[lote9] control (pasa con y sin el arreglo; lo bloquea la mención sin ancla)"
+  assert_blocked_cmd "pre-push-guard $L9_TAG_GIT: '$L9_E git push origin HEAD:main' bloquea (valor con espacio escapado o entrecomillado)" \
     "pre-push-guard.sh" "$L9_E git push origin HEAD:main" "$PATH" "$PWD"
-  assert_blocked_cmd "block-force-push [lote9]: '$L9_E git push --force origin feat' bloquea" \
+  assert_blocked_cmd "block-force-push $L9_TAG_GIT: '$L9_E git push --force origin feat' bloquea" \
     "block-force-push.sh" "$L9_E git push --force origin feat" "$PATH" "$PWD"
-  assert_blocked_cmd "block-hard-reset [lote9]: '$L9_E git reset --hard HEAD~1' bloquea" \
+  assert_blocked_cmd "block-hard-reset $L9_TAG_GIT: '$L9_E git reset --hard HEAD~1' bloquea" \
     "block-hard-reset.sh" "$L9_E git reset --hard HEAD~1" "$PATH" "$PWD"
-  assert_blocked_cmd "block-admin-merge [lote9]: '$L9_E gh pr merge 5 --admin' bloquea" \
+  assert_blocked_cmd "block-admin-merge $L9_TAG_GH: '$L9_E gh pr merge 5 --admin' bloquea" \
     "block-admin-merge.sh" "$L9_E gh pr merge 5 --admin" "$PATH" "$PWD"
-  assert_pre_merge_blocked "pre-merge-check [lote9]: '$L9_E gh pr merge 5' bloquea" \
+  assert_pre_merge_blocked "pre-merge-check $L9_TAG_GH: '$L9_E gh pr merge 5' bloquea" \
     "$L9_E gh pr merge 5" "Forma aceptada" "offline"
 done
 assert_allowed_cmd "pre-push-guard [lote9]: control, X=a\\ b antes de un git status no bloquea" \
@@ -7434,10 +7440,10 @@ L9_T0=$(date +%s); L9_RC=0
 jq -n --arg c "$L9_LONG" '{tool_input:{command:$c}}' | perl -e 'alarm 30; exec @ARGV' bash "$HOOKS_DIR/pre-push-guard.sh" > /dev/null 2>&1 || L9_RC=$?
 L9_DT=$(( $(date +%s) - L9_T0 ))
 if [ "$L9_RC" -eq 0 ] && [ "$L9_DT" -lt 15 ]; then
-  echo -e "${GREEN}PASS${NC}: pre-push-guard [lote9]: 400 asignaciones con espacio escapado sin push terminan en ${L9_DT}s con rc 0"
+  echo -e "${GREEN}PASS${NC}: pre-push-guard [lote9] control (pasa con y sin el arreglo): 400 asignaciones con espacio escapado sin push terminan en ${L9_DT}s con rc 0"
   PASS=$((PASS + 1))
 else
-  echo -e "${RED}FAIL${NC}: pre-push-guard [lote9]: 400 asignaciones con espacio escapado sin push (rc $L9_RC, ${L9_DT}s, esperado rc 0 en <15 s)"
+  echo -e "${RED}FAIL${NC}: pre-push-guard [lote9] control: 400 asignaciones con espacio escapado sin push (rc $L9_RC, ${L9_DT}s, esperado rc 0 en <15 s)"
   FAIL=$((FAIL + 1))
 fi
 
