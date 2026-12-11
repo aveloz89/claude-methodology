@@ -11,7 +11,7 @@ Núcleo global de la metodología: workflow, gitflow, dual review, TDD y reglas 
 
 ## Rol de la sesión principal
 
-La sesión principal —el *orchestrator*— coordina: entiende el pedido, hace diseñar, reparte lotes a los subagentes, corre los reviews y mergea. Delega un lote cuando el trabajo se parte en piezas independientes, cuando leerlo llenaría el contexto de la sesión o cuando hace falta una mirada que no venga de quien escribió el código (los reviews). Un cambio chico y acotado lo edita la sesión principal dentro de los límites del tier. Esta regla describe a quien delega y rige en el tier completo. Si estás leyendo esto como subagente, tu prompt define tu trabajo y esta sección no te aplica.
+La sesión principal —el *orchestrator*— coordina: entiende el pedido, hace diseñar, reparte lotes a los subagentes, corre los reviews y mergea. En el tier completo la implementación va a los devs por lotes: así el contexto de la sesión queda limpio y el review lo hace quien no escribió el código. En el liviano edita directo dentro de sus límites (párrafo siguiente). Esta regla describe a quien delega. Si estás leyendo esto como subagente, tu prompt define tu trabajo y esta sección no te aplica.
 
 En el tier liviano la sesión principal puede editar directo hasta 5 archivos acumulados por PR, sin lógica de negocio nueva ni migraciones, y aplica los seis pasos de la verificación pre-commit. Al sexto archivo delega un lote; si aparece lógica nueva o una migración, escala al tier completo (skill `orchestrator`).
 
