@@ -25,7 +25,7 @@
 #          salir con 2. Sin el escáner nuevo (solo la lectura de producción) estos casos
 #          pasan, y exec y daily también: este modo es el que lo detecta.
 #
-#   merge  producto {disparadores del modo duda y aritmética con "<<" (echo $[1<<EOF], x[1<<EOF]=3)} x {envoltorios} x {gh pr merge --merge, --admin},
+#   merge  formas con "&>" pegado a una opción (gh -R&>/dev/null o/r pr merge …) y el producto {disparadores del modo duda y aritmética con "<<" (echo $[1<<EOF], x[1<<EOF]=3)} x {envoltorios} x {gh pr merge --merge, --admin},
 #          generado en el momento (la ruta absoluta apunta a un gh FALSO del directorio temporal, nunca a
 #          un binario real). Monotonía de la detección de merge: si producción bloquea el caso con
 #          pre-merge-check o con block-admin-merge (rc 2), el guard actual también. Sin esto un
@@ -149,6 +149,17 @@ split_corpus() {
       open my $o, ">", "$dir/$name" or die; print $o $b; close $o;
     }' "$1" "$TMP/cases"
 }
+# Formas del merge con "&>" pegado a una opción (ronda 8): la lectura legacy normaliza "&>" a " &>" y parte
+# "-R&>/dev/null" en dos tokens, fuera de la tolerancia de 2 tokens del patrón de mención. Producción da rc 2.
+gen_merge_forms() {
+  local f i=100
+  for f in 'gh -R&>/dev/null o/r pr merge 5 --admin' 'gh -R&>/dev/null o/r pr merge 5' \
+    'gtimeout 1 gh -R&>/dev/null o/r pr merge 5' 'gh --repo&>/dev/null o/r pr merge 5' \
+    'gh pr -R&>/dev/null o/r merge 5 --admin'; do
+    i=$((i + 1))
+    printf '%s' "$f" > "$TMP/cases/$(printf 'frm_%03d' "$i")"
+  done
+}
 # Casos del modo merge: un archivo por combinación (disparador, envoltorio, merge).
 # shellcheck disable=SC2016  # los disparadores llevan $, ` y \ literales: son texto de shell a probar
 gen_merge_cases() {
@@ -187,7 +198,7 @@ gen_merge_cases() {
     done
   done
 }
-if [ "$MODE" = "merge" ]; then gen_merge_cases; else split_corpus "$CORPUS/$MODE.txt"; fi
+if [ "$MODE" = "merge" ]; then gen_merge_cases; gen_merge_forms; else split_corpus "$CORPUS/$MODE.txt"; fi
 
 if [ "$MODE" = "daily" ]; then
   # Mensajes de commit del repo como commit con heredoc, muestreo determinista (cada k-ésimo).

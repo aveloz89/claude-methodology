@@ -144,8 +144,11 @@ PMC_MENTION_RE="${GUARD_ANCHOR}${PMC_PREFIX}${GUARD_ENV_PREFIX}${GUARD_GH_PR_MER
 # escondía la línea siguiente), así que la lectura legacy cuenta siempre: la detección por mención es
 # monótona frente a 2ae66a8 por construcción. Costo aceptado: un comentario o un string que solo
 # mencionan "gh pr merge" bloquean con el mensaje de forma, como en 2ae66a8.
+# Y sobre el saneo de 2ae66a8 SIN cambios (guard_sanitize_frozen): la normalización de "&>" de la legacy parte
+# "-R&>/dev/null" en dos tokens y saca "gh -R&>/dev/null o/r pr merge 5" de la tolerancia de 2 tokens del patrón.
 if ! echo "$SANITIZED_COMMAND" | grep -qE "$PMC_MENTION_RE" \
-  && ! echo "$SANITIZED_COMMAND" | grep -qE "${GUARD_GH_PR_MERGE_RE}\b"; then
+  && ! echo "$SANITIZED_COMMAND" | grep -qE "${GUARD_GH_PR_MERGE_RE}\b" \
+  && ! guard_sanitize_frozen "$COMMAND" | grep -qE "${GUARD_GH_PR_MERGE_RE}\b"; then
   exit 0
 fi
 

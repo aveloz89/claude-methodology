@@ -23,9 +23,12 @@ guard_init "block-admin-merge" " " "gh merge"
 # modo duda y la legacy de 2ae66a8): "gtimeout 120 gh …", "sudo -g staff gh …" y ">\"o\" gh …" (el
 # saneo deja ">  gh" y la redirección toma "gh" como destino) no anclan pero el shell los ejecuta, y
 # el escáner puede esconder la línea de un merge sin declararse dudoso. Como en 2ae66a8, un comentario
-# o un string que mencionan "gh pr merge --admin" también bloquean.
+# o un string que mencionan "gh pr merge --admin" también bloquean. Además se mira el saneo de 2ae66a8
+# sin cambios (guard_sanitize_frozen): la normalización de "&>" de la legacy parte "-R&>/dev/null" en dos
+# tokens y saca el merge de la tolerancia de 2 tokens del patrón.
 if echo "$SANITIZED_COMMAND" | grep -qE "${GUARD_ANCHOR}${GUARD_ENV_PREFIX}${GUARD_GH_PR_MERGE_RE}\b.*--admin" \
-  || echo "$SANITIZED_COMMAND" | grep -qE "${GUARD_GH_PR_MERGE_RE}\b.*--admin"; then
+  || echo "$SANITIZED_COMMAND" | grep -qE "${GUARD_GH_PR_MERGE_RE}\b.*--admin" \
+  || guard_sanitize_frozen "$COMMAND" | grep -qE "${GUARD_GH_PR_MERGE_RE}\b.*--admin"; then
   echo "BLOCKED: --admin bypasses branch protections. PRs must pass all required checks before merging." >&2
   exit 2
 fi

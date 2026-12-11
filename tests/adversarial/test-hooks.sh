@@ -7746,6 +7746,43 @@ else
 fi
 sandbox_cleanup_pushrepo
 
+# [lote12] BEGIN
+# [lote12] La mención de merge se evalúa TAMBIÉN sobre el saneo de 2ae66a8 sin cambios (GUARD_SANITIZE_FROZEN_PERL_SRC).
+# La lectura legacy agrega "&>" -> " &>" y esa normalización parte "-R&>/dev/null" en dos tokens: el patrón de mención
+# (tolera 2 tokens entre gh/pr/merge) deja de casar en TODAS las lecturas, y el merge con --admin pasaba (rc 0 donde
+# 2ae66a8 daba 2; bash lo ejecuta). La normalización no se quita: cierra "gh pr&>/dev/null merge 5 --admin".
+sandbox_create_pushrepo
+L12_FROZEN_FILE="$REPO_ROOT/tests/adversarial/fixtures/frozen-2ae66a8/hooks/lib/guard-matching.sh"
+L12_EXP=$(perl -0777 -ne 'print "$1\n" if /perl -0777 -pe \x27\n(.*?)\n    \x27\)\n/s' "$L12_FROZEN_FILE"; printf x); L12_EXP="${L12_EXP%x}"
+L12_GOT=$(bash -c 'source "$1/lib/guard-matching.sh"; printf "%s" "$GUARD_SANITIZE_FROZEN_PERL_SRC"; printf x' _ "$HOOKS_DIR"); L12_GOT="${L12_GOT%x}"
+TOTAL=$((TOTAL + 1))
+if [ -n "$L12_EXP" ] && [ "$L12_EXP" = "$L12_GOT" ]; then
+  echo -e "${GREEN}PASS${NC}: guard-matching [lote12]: GUARD_SANITIZE_FROZEN_PERL_SRC es idéntica (texto) al saneo congelado de 2ae66a8"; PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: guard-matching [lote12]: GUARD_SANITIZE_FROZEN_PERL_SRC difiere del saneo congelado de 2ae66a8 (o está vacía)"; FAIL=$((FAIL + 1))
+fi
+L12_PMC=(
+  'gh -R&>/dev/null o/r pr merge 5 --admin'
+  'gh -R&>/dev/null o/r pr merge 5'
+  'gtimeout 1 gh -R&>/dev/null o/r pr merge 5'
+  'gh --repo&>/dev/null o/r pr merge 5'
+  'gh pr -R&>/dev/null o/r merge 5 --admin'
+)
+for L12_X in "${L12_PMC[@]}"; do
+  assert_pre_merge_blocked "pre-merge-check [lote12]: '&>' pegado a una opción no saca el merge de la mención: $L12_X" "$L12_X" "Blocked:" "offline"
+done
+for L12_X in 'gh -R&>/dev/null o/r pr merge 5 --admin' 'gh pr -R&>/dev/null o/r merge 5 --admin'; do
+  assert_blocked_cmd "block-admin-merge [lote12]: '&>' pegado a una opción no saca el merge --admin de la mención: $L12_X" \
+    "block-admin-merge.sh" "$L12_X" "$PATH" "$PWD"
+done
+# Control (pasa con y sin el arreglo): la normalización de "&>" de la legacy sigue cerrando lo que 2ae66a8 dejaba pasar.
+assert_pre_merge_blocked "pre-merge-check [lote12] control (pasa con y sin el arreglo): 'gh pr&>/dev/null merge 5 --admin' (2ae66a8 daba rc 0)" \
+  'gh pr&>/dev/null merge 5 --admin' "Blocked:" "offline"
+assert_blocked_cmd "block-admin-merge [lote12] control (pasa con y sin el arreglo): 'gh pr&>/dev/null merge 5 --admin' (2ae66a8 daba rc 0)" \
+  "block-admin-merge.sh" 'gh pr&>/dev/null merge 5 --admin' "$PATH" "$PWD"
+sandbox_cleanup_pushrepo
+# [lote12] END
+
 # Diferencial contra la copia congelada de producción, corpus cotidiano, corpus del escáner y
 # fuzz con oráculo y diferencial de merge ([lote10]: disparadores del modo duda x envoltorios): las cinco corridas son independientes y se lanzan en paralelo (el tope del push
 # para toda la suite es 540 s); los resultados se leen en orden.

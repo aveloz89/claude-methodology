@@ -31,6 +31,13 @@
 # error honesto plausible. No son un parser de shell ni un control de evasión.
 # Verificado contra los hooks reales, estas formas pasan sin bloquear y quedan
 # así por decisión:
+#   - "&>" pegado a una opción de git: "git -C&>/dev/null . push origin HEAD:main",
+#     "git -C&>/dev/null . push --force origin feat" y "git -C&>/dev/null . reset --hard
+#     HEAD~1" (bash y zsh los ejecutan como "git -C . …", la redirección no lleva
+#     espacio). Ni producción (2ae66a8, rc 0) ni los guards de git actuales los ven:
+#     PASAN. Los guards de gh sí: miran la mención también sobre el saneo de 2ae66a8
+#     sin cambios (guard_sanitize_frozen), porque ahí producción bloqueaba
+#     "gh -R&>/dev/null o/r pr merge 5 --admin".
 #   - un heredoc dentro de "$( )" cuyo cuerpo trae un ")" seguido de comilla: bash
 #     3.2 cierra el "$(" en ese ")" y ejecuta lo que sigue; zsh lo parsea como
 #     heredoc y NO ejecuta ese push. Forma VÁLIDA (también con <<'EOF', y sin
@@ -845,6 +852,53 @@ IFS= read -r -d '' GUARD_SANITIZE_LEGACY_PERL_SRC <<'PERL' || true
       s/\n+\z//;
       $_ .= "\x02";
 PERL
+
+# GUARD_SANITIZE_FROZEN_PERL_SRC: el programa de saneo de 2ae66a8 BYTE A BYTE (el texto entre las comillas
+# del perl -0777 -pe de tests/adversarial/fixtures/frozen-2ae66a8/hooks/lib/guard-matching.sh; un test
+# estructural compara ambos textos: no lo edites). La lectura legacy de arriba agrega "&>" -> " &>" y un
+# centinela, y esa normalización parte "-R&>/dev/null" en dos tokens: el patrón de mención de merge (tolera
+# 2 tokens entre gh/pr/merge) deja de casar ("gh -R&>/dev/null o/r pr merge 5 --admin" daba rc 0 donde
+# 2ae66a8 daba 2). La normalización sí cierra casos que 2ae66a8 dejaba pasar ("gh pr&>/dev/null merge 5
+# --admin"), así que no se quita: los guards de gh miran la mención TAMBIÉN sobre esta lectura exacta
+# (guard_sanitize_frozen).
+IFS= read -r -d '' GUARD_SANITIZE_FROZEN_PERL_SRC <<'PERL' || true
+      BEGIN { alarm 5 }
+      s/(?<!\\)((?:\\\\)*)\\\n/$1/g;
+      s/\\\z//;
+      s{(?<!<)<<(?!<)-?[ \t]*[\x27"]?([A-Za-z0-9_-]+)[\x27"]?([^\n]*)\n(?:(?!^[ \t]*\1[ \t]*$)[^\n]*\n)*?[ \t]*\1(?:\n|$)}{
+        my ($whole, $tail, $line) = ($&, $2, substr($_, 0, $-[0]));
+        $line =~ s/\A.*\n//s;
+        if ($line =~ m{\(\([^)]*\z}) { $whole }
+        else {
+          if ($tail =~ m{(?<!\\)[ \t]#}) { my $pre = substr($tail, 0, $+[0] - 1); $tail = $pre if $pre !~ m{[\x27"\x60\$]|\(\(}; }
+          "$tail\n";
+        }
+      }gsme;
+      s{((?:\$?\x27[^\x27]*\x27|\$?"(?:[^"\\]|\\.)*")+)}{
+        my ($run, $ph, $d) = ($1, $ENV{GUARD_SANITIZE_PH}, q{[\s;&|(){}<>\x60]});
+        my $pre = $-[0] > 0 ? substr($_, $-[0] - 1, 1) : q{};
+        my $post = $+[0] < length($_) ? substr($_, $+[0], 1) : q{};
+        my $attached = ($pre ne q{} && $pre !~ m{$d}) || ($post ne q{} && $post !~ m{$d}) || $run =~ m{\A\$};
+        my $text = join q{}, map { my $t = $_; $t =~ s/\A\$//; substr($t, 1, length($t) - 2) } ($run =~ m{\$?\x27[^\x27]*\x27|\$?"(?:[^"\\]|\\.)*"}g);
+        ($attached && $text =~ m{\A[A-Za-z0-9._/:+=@%,-]*\z}) ? $text : $ph;
+      }ge;
+      s{\\([^;&|\x27"<>()\$\x60\s\\])}{$1}g;
+PERL
+
+# guard_sanitize_frozen CMD [PLACEHOLDER]: imprime la lectura de 2ae66a8 sin cambios. Si perl no vuelve
+# (alarma, error) o no está, imprime el comando crudo y devuelve 1: el consumidor solo decide bloquear o
+# no, y el texto crudo da más menciones (falso positivo, la dirección segura).
+guard_sanitize_frozen() {
+  local out status
+  [ -n "$1" ] || return 0
+  command -v perl > /dev/null 2>&1 || { printf '%s' "$1"; return 1; }
+  out=$(printf '%s' "$1" | GUARD_SANITIZE_PH="${2:- }" perl -0777 -pe "$GUARD_SANITIZE_FROZEN_PERL_SRC") && status=0 || status=$?
+  if [ "$status" -ne 0 ]; then
+    printf '%s' "$1"
+    return 1
+  fi
+  printf '%s' "$out"
+}
 
 guard_sanitize() {
   if [ -z "${GUARD_SANITIZE_PERL_SRC:-}" ]; then
