@@ -143,7 +143,13 @@ if [ "$MODE" = "daily" ]; then
   done < <(git -C "$HERE" log --format=%H 2> /dev/null)
 fi
 
-(cd "$TMP/cases" && printf '%s\0' *) | xargs -0 -P 4 -I{} bash "$0" --one "$MODE" "$TMP" "$TMP/cases/{}" > "$TMP/out.txt"
+# Paralelismo: los núcleos de la máquina (tope 8; 4 si no se pueden contar). Con -P 4 fijo, daily y exec
+# eran ~65 s de los ~540 s de la suite, cuyo tope en el push es 540 s.
+JOBS=$(sysctl -n hw.ncpu 2> /dev/null || nproc 2> /dev/null || echo 4)
+case "$JOBS" in ''|*[!0-9]*) JOBS=4 ;; esac
+[ "$JOBS" -le 8 ] || JOBS=8
+[ "$JOBS" -ge 1 ] || JOBS=4
+(cd "$TMP/cases" && printf '%s\0' *) | xargs -0 -P "$JOBS" -I{} bash "$0" --one "$MODE" "$TMP" "$TMP/cases/{}" > "$TMP/out.txt"
 
 CASE_FILES=("$TMP"/cases/*)
 casos=${#CASE_FILES[@]}

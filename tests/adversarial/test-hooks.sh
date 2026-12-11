@@ -7398,31 +7398,39 @@ else
 fi
 sandbox_cleanup_pushrepo
 
-# Diferencial contra la copia congelada de producción y corpus cotidiano (casos del repo).
+# Diferencial contra la copia congelada de producción, corpus cotidiano, corpus del escáner y
+# fuzz con oráculo: las cuatro corridas son independientes y se lanzan en paralelo (el tope del push
+# para toda la suite es 540 s); los resultados se leen en orden.
+L7_PAR=$(mktemp -d)
+for L7_MODE in exec daily scanner; do
+  ( L7_RC=0; L7_OUT=$(bash "$SCRIPT_DIR/diff-guard-corpus.sh" "$L7_MODE" 2>&1) || L7_RC=$?
+    printf '%s' "$L7_RC" > "$L7_PAR/$L7_MODE.rc"; printf '%s' "$L7_OUT" > "$L7_PAR/$L7_MODE.out" ) &
+done
+# [lote4] Fuzz determinista con oráculo (semilla fija, 300 comandos): lo que bash o zsh
+# ejecutan como push (sustituido por un marcador) tiene que bloquearlo el guard real.
+# La corrida larga (8 semillas x 4000) se hace a mano: fuzz-guard-oracle.sh SEMILLA N.
+FZ_START=$(date +%s)
+( FZ_RC=0; FZ_OUT=$(bash "$SCRIPT_DIR/fuzz-guard-oracle.sh" 4242 300 2>&1) || FZ_RC=$?
+  printf '%s' "$FZ_RC" > "$L7_PAR/fuzz.rc"; printf '%s' "$FZ_OUT" > "$L7_PAR/fuzz.out" ) &
+wait
+FZ_SECS=$(( $(date +%s) - FZ_START ))
 for L7_MODE in exec daily scanner; do
   TOTAL=$((TOTAL + 1))
-  L7_RC=0
-  L7_OUT=$(bash "$SCRIPT_DIR/diff-guard-corpus.sh" "$L7_MODE" 2>&1) || L7_RC=$?
-  if [ "$L7_RC" -eq 0 ]; then
+  L7_RC=$(cat "$L7_PAR/$L7_MODE.rc"); L7_OUT=$(cat "$L7_PAR/$L7_MODE.out")
+  if [ "$L7_RC" = 0 ]; then
     echo -e "${GREEN}PASS${NC}: diferencial [lote7] $L7_MODE: $(echo "$L7_OUT" | tail -1)"; PASS=$((PASS + 1))
   else
     echo -e "${RED}FAIL${NC}: diferencial [lote7] $L7_MODE (rc=$L7_RC): $L7_OUT"; FAIL=$((FAIL + 1))
   fi
 done
-
-# [lote4] Fuzz determinista con oráculo (semilla fija, 300 comandos): lo que bash o zsh
-# ejecutan como push (sustituido por un marcador) tiene que bloquearlo el guard real.
-# La corrida larga (8 semillas x 4000) se hace a mano: fuzz-guard-oracle.sh SEMILLA N.
 TOTAL=$((TOTAL + 1))
-FZ_START=$(date +%s)
-FZ_RC=0
-FZ_OUT=$(bash "$SCRIPT_DIR/fuzz-guard-oracle.sh" 4242 300 2>&1) || FZ_RC=$?
-FZ_SECS=$(( $(date +%s) - FZ_START ))
-if [ "$FZ_RC" -eq 0 ]; then
-  echo -e "${GREEN}PASS${NC}: fuzz [lote4]: 300 comandos aleatorios, ningún push que el shell ejecuta pasa el guard (${FZ_SECS}s) — $(echo "$FZ_OUT" | tail -1)"; PASS=$((PASS + 1))
+FZ_RC=$(cat "$L7_PAR/fuzz.rc"); FZ_OUT=$(cat "$L7_PAR/fuzz.out")
+if [ "$FZ_RC" = 0 ]; then
+  echo -e "${GREEN}PASS${NC}: fuzz [lote4]: 300 comandos aleatorios, ningún push que el shell ejecuta pasa el guard (${FZ_SECS}s con las otras tres corridas) — $(echo "$FZ_OUT" | tail -1)"; PASS=$((PASS + 1))
 else
   echo -e "${RED}FAIL${NC}: fuzz [lote4]: rc=$FZ_RC en ${FZ_SECS}s: $FZ_OUT"; FAIL=$((FAIL + 1))
 fi
+rm -rf "$L7_PAR"
 
 # De punta a punta con los hooks reales (cwd cualquiera: el bloqueo por
 # destino main ocurre antes de cualquier suite).
