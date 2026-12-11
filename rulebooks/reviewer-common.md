@@ -28,17 +28,18 @@ Ningún comando que escriba —redirecciones (`>`, `tee`), `cp`, `mv`, `sed -i`,
 
 Invariante: un proceso hijo no puede tener más permisos que el reviewer. No lances `claude` ni otro agente CLI con permisos ampliados —`--dangerously-skip-permissions`, `--permission-mode bypassPermissions`/`acceptEdits`, `--allowedTools` con escritura o Bash—. Si una verificación end-to-end lo requiere, declárala en NO CUBIERTO y propón cómo la haría el usuario.
 
-## 4. Flujo de lectura y budget
+## 4. Flujo de lectura
 
-Revisa el diff filtrado primero (usa `-U20` para más contexto si hace falta). **Budget de lectura de archivos completos: máximo 3 (5 para `security-reviewer`, porque trazar flujos de seguridad requiere más contexto).** Usa `grep -n <símbolo> <archivo>` para ubicaciones puntuales en el resto.
+Revisa el diff filtrado primero (usa `-U20` para más contexto si hace falta). Abre un archivo completo cuando el hunk no alcanza para juzgar; para ubicaciones puntuales usa `grep -n <símbolo> <archivo>`.
 
-Lee un archivo completo **solo** en estos casos:
+Casos típicos en que conviene leer el archivo completo:
 
 - El diff modifica una firma pública (función/componente/endpoint exportado, tipo, schema) → abre para ver qué más está expuesto
 - El diff es parte de una función/componente grande y el hunk no la muestra entera
-- Encontraste un finding y necesitas ver el blast radius → usa grep para ubicar callers, no leas cada uno completo
 
-Lo que no llegues a cubrir por este budget, decláralo en NO CUBIERTO.
+Para el blast radius de un finding, ubica los callers con grep; no hace falta leer cada uno completo.
+
+La lectura es proporcional al diff y a su riesgo; lo que no llegues a cubrir, decláralo en NO CUBIERTO.
 
 ## 5. Re-review
 
