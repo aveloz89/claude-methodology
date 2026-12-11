@@ -1025,12 +1025,30 @@ guard_init() {
   # menciona de forma laxa lo que el guard vigila ($3: palabras que deben aparecer,
   # sin distinguir mayúsculas), se bloquea.
   if [ "$GUARD_SANITIZE_STATUS" -ne 0 ] && [ -n "${3:-}" ]; then
-    local w lax=1
+    local w lax=1 norm
+    # Sobre el crudo normalizado: "git pu''sh" es "git push" para el shell.
+    norm=$(guard_lax_normalize "$COMMAND")
     for w in $3; do
-      printf '%s' "$COMMAND" | grep -qiF -- "$w" || lax=0
+      printf '%s' "$norm" | grep -qiF -- "$w" || lax=0
     done
-    [ "$lax" -eq 0 ] || guard_block "no se pudo analizar el comando (saneo degradado); simplifícalo o divídelo"
+    if [ "$lax" -ne 0 ]; then
+      if command -v perl > /dev/null 2>&1; then
+        guard_block "no se pudo analizar el comando (saneo degradado); simplifícalo o divídelo"
+      fi
+      guard_block "falta perl: no se puede analizar el comando; instala perl"
+    fi
   fi
+}
+
+# guard_lax_normalize <texto>: imprime el texto sin comillas simples ni dobles, "\", "\"+newline ni
+# "$": las formas con que el shell parte una palabra sin cambiarla ("pu''sh", "pu\sh", "pu\<nl>sh",
+# "pu$''sh"). Es el crudo de la búsqueda laxa del modo degradado (sin saneo no hay otra lectura).
+# Bash puro: sirve también cuando falta perl.
+guard_lax_normalize() {
+  local t="$1"
+  t="${t//\\$'\n'/}"
+  t="${t//[\'\"\\\$]/}"
+  printf '%s' "$t"
 }
 
 # guard_session_dir: imprime el directorio de la sesión resuelto con

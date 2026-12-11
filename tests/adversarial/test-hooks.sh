@@ -5481,7 +5481,7 @@ assert_pre_merge_missing_dep_blocks() {
   TOTAL=$((TOTAL + 1))
   local exit_code=0 stderr_output
   stderr_output=$(echo '{"tool_input":{"command":"gh pr merge 5"}}' | PATH="$restricted_path" bash "$HOOKS_DIR/pre-merge-check.sh" 2>&1 > /dev/null) || exit_code=$?
-  if [ "$exit_code" -eq 2 ] && [ "$stderr_output" = "BLOCKED: pre-merge-check no operativo: falta perl, jq o grep" ]; then
+  if [ "$exit_code" -eq 2 ] && [ "$stderr_output" = "BLOCKED: pre-merge-check no operativo: falta jq o grep" ]; then
     echo -e "${GREEN}PASS${NC}: $test_name"
     PASS=$((PASS + 1))
   else
@@ -7303,6 +7303,79 @@ assert_allowed_cmd "block-admin-merge [lote8]: comentario con gh pr merge --admi
   "gh pr view 5 --json state -q '.state' # gh pr merge 5 --admin" "$PATH" "$PWD"
 assert_allowed_cmd "block-admin-merge [lote8]: string con gh pr merge --admin pasa" "block-admin-merge.sh" \
   'echo "gh pr merge 5 --admin"' "$PATH" "$PWD"
+
+# [lote8] Modo degradado: la búsqueda laxa corre sobre el crudo normalizado (sin comillas, "\" ni "$"),
+# y sin perl pre-merge-check solo bloquea lo que menciona gh … merge.
+# l8_run GUARD PATH CMD: imprime "rc|stderr" del guard con ese PATH (cwd = el del test).
+l8_run() {
+  local json rc=0 err
+  json=$(jq -n --arg cmd "$3" '{tool_name:"Bash",tool_input:{command:$cmd}}')
+  err=$(printf '%s' "$json" | PATH="$2" bash "$HOOKS_DIR/$1.sh" 2>&1 > /dev/null) || rc=$?
+  printf '%s|%s' "$rc" "$err"
+}
+# l8_expect NOMBRE GUARD PATH CMD RC [SUBCADENA]
+l8_expect() {
+  local out rc
+  TOTAL=$((TOTAL + 1))
+  out=$(l8_run "$2" "$3" "$4")
+  rc="${out%%|*}"
+  if [ "$rc" = "$5" ] && { [ -z "${6:-}" ] || [[ "${out#*|}" == *"$6"* ]]; }; then
+    echo -e "${GREEN}PASS${NC}: $1"; PASS=$((PASS + 1))
+  else
+    echo -e "${RED}FAIL${NC}: $1 (rc=$rc, esperado $5; stderr: ${out#*|})"; FAIL=$((FAIL + 1))
+  fi
+}
+L8_NP=$(mktemp -d)
+for L8_B in bash jq grep cat sed tr git head mktemp rm; do
+  L8_P=$(command -v "$L8_B") && ln -s "$L8_P" "$L8_NP/$L8_B"
+done
+L8_ABORT=$(mktemp -d)
+printf '#!/bin/bash\ncat > /dev/null\nexit 142\n' > "$L8_ABORT/perl"; chmod +x "$L8_ABORT/perl"
+L8_SPLIT_GUARDS=(pre-push-guard block-force-push block-hard-reset block-admin-merge pre-merge-check)
+L8_SPLIT_CMDS=("git pu''sh origin HEAD:main" "git push --for\"\"ce origin feat" "git re''set --hard HEAD~1" "gh pr mer''ge 5 --admin" "gh pr mer''ge 5 --admin")
+for L8_I in 0 1 2 3 4; do
+  l8_expect "${L8_SPLIT_GUARDS[$L8_I]} [lote8]: palabra partida con comillas y saneo abortado bloquea" \
+    "${L8_SPLIT_GUARDS[$L8_I]}" "$L8_ABORT:$PATH" "${L8_SPLIT_CMDS[$L8_I]}" 2
+  l8_expect "${L8_SPLIT_GUARDS[$L8_I]} [lote8]: palabra partida sin perl bloquea y dice que falta perl" \
+    "${L8_SPLIT_GUARDS[$L8_I]}" "$L8_NP" "${L8_SPLIT_CMDS[$L8_I]}" 2 "falta perl"
+done
+l8_expect "pre-push-guard [lote8]: 'git pu\\sh' con saneo abortado bloquea (barra invertida)" \
+  pre-push-guard "$L8_ABORT:$PATH" 'git pu\sh origin HEAD:main' 2
+l8_expect "pre-push-guard [lote8]: 'git pu\\<nl>sh' con saneo abortado bloquea (continuación de línea)" \
+  pre-push-guard "$L8_ABORT:$PATH" $'git pu\\\nsh origin HEAD:main' 2
+l8_expect "pre-push-guard [lote8]: 'git pu\$\"\"sh' con saneo abortado bloquea (dólar)" \
+  pre-push-guard "$L8_ABORT:$PATH" 'git pu$""sh origin HEAD:main' 2
+l8_expect "pre-merge-check [lote8]: sin perl, 'ls -la' pasa" pre-merge-check "$L8_NP" "ls -la" 0
+l8_expect "pre-merge-check [lote8]: sin perl, 'gh pr merge 5 --merge' bloquea y dice que falta perl" \
+  pre-merge-check "$L8_NP" "gh pr merge 5 --merge" 2 "falta perl"
+l8_expect "pre-merge-check [lote8]: con perl abortando, 'ls -la' pasa" pre-merge-check "$L8_ABORT:$PATH" "ls -la" 0
+l8_expect "pre-merge-check [lote8]: con perl abortando, el mensaje sigue hablando del saneo" \
+  pre-merge-check "$L8_ABORT:$PATH" "gh pr merge 5" 2 "el saneo del comando falló"
+for L8_G in pre-push-guard block-force-push block-hard-reset block-admin-merge; do
+  l8_expect "$L8_G [lote8]: sin perl, 'ls -la' pasa" "$L8_G" "$L8_NP" "ls -la" 0
+done
+rm -rf "$L8_ABORT"
+
+# Relleno real que hace abortar al escáner (alarm): línea 1 con el comando y 10000 "cat <<EOF" debajo.
+# Los cinco guards corren en paralelo (cada uno espera ~5 s la alarma del saneo).
+L8_FILL=$(perl -e 'print "cat <<EOF\n" x 10000')
+L8_FD=$(mktemp -d)
+for L8_I in 0 1 2 3 4; do
+  (
+    L8_O=$(l8_run "${L8_SPLIT_GUARDS[$L8_I]}" "$PATH" "${L8_SPLIT_CMDS[$L8_I]}"$'\n'"$L8_FILL")
+    printf '%s' "${L8_O%%|*}" > "$L8_FD/${L8_SPLIT_GUARDS[$L8_I]}"
+  ) &
+done
+wait
+for L8_G in "${L8_SPLIT_GUARDS[@]}"; do
+  TOTAL=$((TOTAL + 1))
+  if [ "$(cat "$L8_FD/$L8_G" 2> /dev/null)" = 2 ]; then
+    echo -e "${GREEN}PASS${NC}: $L8_G [lote8]: palabra partida + relleno de ~100 KB que aborta el escáner bloquea"; PASS=$((PASS + 1))
+  else
+    echo -e "${RED}FAIL${NC}: $L8_G [lote8]: palabra partida + relleno de ~100 KB (rc=$(cat "$L8_FD/$L8_G" 2> /dev/null), esperado 2)"; FAIL=$((FAIL + 1))
+  fi
+done
+rm -rf "$L8_FD" "$L8_NP"
 
 # La excepción de --force-with-lease no se concede si la pasada cruda (perl) falla.
 L7_FK=$(mktemp -d)

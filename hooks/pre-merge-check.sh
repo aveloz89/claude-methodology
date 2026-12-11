@@ -36,15 +36,18 @@
 # con su contexto; variables de entorno de archivos de arranque; y, sin
 # --repo, un `.cwd` que no coincide con el cwd del proceso.
 
-if ! command -v perl > /dev/null 2>&1 || ! command -v jq > /dev/null 2>&1 || ! command -v grep > /dev/null 2>&1; then
-  echo "BLOCKED: pre-merge-check no operativo: falta perl, jq o grep" >&2
+# perl NO se exige acá: sin perl el saneo queda degradado y el gate de mención de más abajo
+# (búsqueda laxa sobre el crudo normalizado) bloquea solo lo que menciona "gh … merge". Este hook
+# corre en TODO Bash: exigir perl de entrada bloqueaba hasta "ls -la" sin perl.
+if ! command -v jq > /dev/null 2>&1 || ! command -v grep > /dev/null 2>&1; then
+  echo "BLOCKED: pre-merge-check no operativo: falta jq o grep" >&2
   exit 2
 fi
 
 # Resolución del path del lib sin depender de un binario externo (dirname):
 # "${0%/*}" es el idioma de shell para dirname cuando $0 trae al menos un
 # "/" — siempre el caso dado cómo el harness invoca los hooks. Ver #50: la
-# misma razón por la que el check de perl/jq de arriba no puede fallar
+# misma razón por la que el check de jq/grep de arriba no puede fallar
 # abierto, un `source` de un path que dirname no pudo resolver tampoco.
 LIB="${0%/*}/lib/guard-matching.sh"
 if [ ! -r "$LIB" ]; then
@@ -91,9 +94,16 @@ guard_init "pre-merge-check" " "
 # limitación ya existe hoy en el camino de fallback de abajo (el check de
 # "es una invocación real", más adelante en este archivo), así que acotar
 # no empeora nada.
+# La búsqueda laxa corre sobre el crudo NORMALIZADO (guard_lax_normalize: sin comillas, "\" ni "$"):
+# "gh pr mer''ge 5" ejecuta el merge y el literal "merge" no aparece en el crudo.
 if [ "$GUARD_SANITIZE_STATUS" -ne 0 ]; then
-  if echo "$COMMAND" | grep -qi 'gh' && echo "$COMMAND" | grep -qi 'pr' && echo "$COMMAND" | grep -qi 'merge'; then
-    echo "BLOCKED: pre-merge-check no operativo: el saneo del comando falló (perl abortó en tiempo de ejecución) — no se puede confiar en la extracción del número de PR sobre texto sin sanear" >&2
+  PMC_NORM=$(guard_lax_normalize "$COMMAND")
+  if echo "$PMC_NORM" | grep -qi 'gh' && echo "$PMC_NORM" | grep -qi 'pr' && echo "$PMC_NORM" | grep -qi 'merge'; then
+    if command -v perl > /dev/null 2>&1; then
+      echo "BLOCKED: pre-merge-check no operativo: el saneo del comando falló (perl abortó en tiempo de ejecución) — no se puede confiar en la extracción del número de PR sobre texto sin sanear" >&2
+    else
+      echo "BLOCKED: pre-merge-check no operativo: falta perl — no se puede analizar un comando que menciona gh … merge; instala perl" >&2
+    fi
     exit 2
   fi
   exit 0
