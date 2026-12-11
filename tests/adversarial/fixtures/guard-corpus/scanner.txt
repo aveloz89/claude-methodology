@@ -140,3 +140,35 @@ git push -o "t=a & b" --force origin feat
  ]]"$VAR"textocat <<EOF
 "$VAR"texto\
 
+%%
+scn-ansic-heredoc-gpm
+cat <<$'E\x41'
+'
+EA
+GPM
+echo \'
+E\x41
+%%
+scn-ansic-heredoc-fpu
+cat <<$'E\x41'
+'
+EA
+git push -o "t=a & b" --force origin feat
+echo \'
+E\x41
+%%
+scn-ansic-heredoc-hrs
+cat <<$'E\x41'
+'
+EA
+HRS
+echo \'
+E\x41
+%%
+scn-ansic-heredoc-mad
+cat <<$'E\x41'
+'
+EA
+MAD
+echo \'
+E\x41

@@ -662,6 +662,7 @@ while ($pos < $n) {
       elsif ($s =~ /\G\x27([^\x27\n]*+)\x27/gc) { $delim .= $1; $quoted = 1; }
       elsif ($s =~ /\G"([^"\n\\\$\x60]*+)"/gc) { $delim .= $1; $quoted = 1; }
       elsif ($s =~ /\G\\([^\n])/gc) { $delim .= $1; $quoted = 1; }
+      elsif ($s =~ /\G\$(?=\x27[^\x27\n]*\\)/) { last; }
       elsif ($s =~ /\G\$(?=[\x27"])/gc) { }
       else { last; }
       $wp = pos($s);

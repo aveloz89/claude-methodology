@@ -7377,6 +7377,24 @@ for L8_G in "${L8_SPLIT_GUARDS[@]}"; do
 done
 rm -rf "$L8_FD" "$L8_NP"
 
+# [lote9] Delimitador de heredoc "$'...'" con escapes: bash 3.2 y zsh decodifican ANSI-C, así que
+# <<$'E\x41' termina en la línea "EA". El escáner no lo decodifica: un delimitador "$'...'" que
+# contenga "\" se trata como no reconocible (modo duda: el cuerpo no se quita). Con el literal
+# E\x41 el cuerpo se alargaba más allá del terminador real y el comando de la línea 4 se perdía.
+L9_PAY() { printf "cat <<\$'E\\\\x41'\n'\nEA\n%s\necho \\\\'\nE\\\\x41\n" "$1"; }
+assert_blocked_cmd "pre-push-guard [lote9]: heredoc ANSI-C con escape hexadecimal en el delimitador y el push a main tras la línea EA bloquea" \
+  "pre-push-guard.sh" "$(L9_PAY 'git push origin HEAD:main')" "$PATH" "$PWD"
+assert_blocked_cmd "block-force-push [lote9]: heredoc ANSI-C con escape hexadecimal en el delimitador y force push tras la línea EA bloquea" \
+  "block-force-push.sh" "$(L9_PAY 'git push --force origin feat')" "$PATH" "$PWD"
+assert_blocked_cmd "block-hard-reset [lote9]: heredoc ANSI-C con escape hexadecimal en el delimitador y reset --hard tras la línea EA bloquea" \
+  "block-hard-reset.sh" "$(L9_PAY 'git reset --hard HEAD~1')" "$PATH" "$PWD"
+assert_blocked_cmd "block-admin-merge [lote9]: heredoc ANSI-C con escape hexadecimal en el delimitador y merge --admin tras la línea EA bloquea" \
+  "block-admin-merge.sh" "$(L9_PAY 'gh pr merge 5 --admin')" "$PATH" "$PWD"
+assert_pre_merge_blocked "pre-merge-check [lote9]: heredoc ANSI-C con escape hexadecimal en el delimitador y gh pr merge tras la línea EA bloquea" \
+  "$(L9_PAY 'gh pr merge 5')" "Forma aceptada" "offline"
+assert_blocked_cmd "pre-push-guard [lote9]: control, heredoc \$'EOF' sin escapes sigue bloqueando el push tras el terminador" \
+  "pre-push-guard.sh" "$(printf "cat <<\$'EOF'\n'\nEOF\ngit push origin HEAD:main\necho \\\\'\nEOF\n")" "$PATH" "$PWD"
+
 # La excepción de --force-with-lease no se concede si la pasada cruda (perl) falla.
 L7_FK=$(mktemp -d)
 L7_REALPERL=$(command -v perl)
