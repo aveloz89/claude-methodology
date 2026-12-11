@@ -87,8 +87,10 @@ guard_force_with_lease_allowed() {
   local dir branch push_segment push_segments
   # Una "cd" de una sustitución entre comillas (subshell) no cuenta salvo que traiga un push.
   CD_TEXT=$(guard_sanitize_scope "$COMMAND" "$SANITIZED_COMMAND" "${GUARD_ANCHOR}${GUARD_ENV_PREFIX}git\s+${GUARD_GIT_OPTS}push\b" Q)
-  # La lectura legacy (tras el último \001) también cuenta.
-  if printf '%s\n%s\n' "$CD_TEXT" "${SANITIZED_COMMAND##*$'\001'}" | grep -qE "$CD_PUSHD_RE"; then
+  # Las demás lecturas (las alternativas del modo duda y la legacy, tras el primer \001) también
+  # cuentan, como en pre-push-guard: una "cd" que solo una lectura intermedia ve no se ignora.
+  CD_OTHER="${SANITIZED_COMMAND#*$'\001'}"
+  if printf '%s\n%s\n' "$CD_TEXT" "${CD_OTHER//$'\001'/$'\n'}" | grep -qE "$CD_PUSHD_RE"; then
     LEASE_CD_BLOCK=1
     return 1
   fi

@@ -7690,6 +7690,22 @@ for L11_C in "echo \`echo 'it is ok'\` 'x y'" "echo \`echo \"a b\"\` \"c d\""; d
   fi
 done
 
+# [lote11] block-force-push: la excepción de --force-with-lease cuenta "cd" en TODAS las lecturas del saneo (como
+# pre-push-guard desde ce18a33), no solo en la principal y la legacy: con un disparador del modo duda, el "cd /o &&"
+# que solo ve una lectura intermedia no se descartaba y el push forzado pasaba por la excepción.
+sandbox_create_pushrepo
+git -C "$SANDBOX_REPO" checkout -q -b feat
+L11_LEASE_T="${L11_NL}"
+L11_LEASE_PRE=": # don't${L11_LEASE_T}echo \${x:-${L11_LEASE_T}}${L11_LEASE_T}echo \"a${L11_LEASE_T}\" ; "
+L11_LEASE_POST="; echo \"b\"${L11_LEASE_T}echo 'z'"
+assert_blocked_cmd "block-force-push [lote11]: cd /o && git push --force-with-lease tras un disparador del modo duda bloquea" \
+  "block-force-push.sh" "${L11_LEASE_PRE}cd /o && git push --force-with-lease origin feat${L11_LEASE_POST}" "$PATH" "$SANDBOX_REPO"
+assert_blocked_cmd "block-force-push [lote11] control (pasa con y sin el arreglo): cd /o && git push --force-with-lease sin modo duda bloquea" \
+  "block-force-push.sh" "cd /o && git push --force-with-lease origin feat" "$PATH" "$SANDBOX_REPO"
+assert_allowed_cmd "block-force-push [lote11] control (pasa con y sin el arreglo): git push --force-with-lease a una rama de feature tras un disparador del modo duda pasa" \
+  "block-force-push.sh" "${L11_LEASE_PRE}git push --force-with-lease origin feat${L11_LEASE_POST}" "$PATH" "$SANDBOX_REPO"
+sandbox_cleanup_pushrepo
+
 # Diferencial contra la copia congelada de producción, corpus cotidiano, corpus del escáner y
 # fuzz con oráculo y diferencial de merge ([lote10]: disparadores del modo duda x envoltorios): las cinco corridas son independientes y se lanzan en paralelo (el tope del push
 # para toda la suite es 540 s); los resultados se leen en orden.
