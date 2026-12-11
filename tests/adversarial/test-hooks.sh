@@ -7593,7 +7593,7 @@ L11_PMC=(
   "${L11_C1}gtimeout 1 gh pr merge 5${L11_C2}"
 )
 for L11_X in "${L11_PMC[@]}"; do
-  assert_pre_merge_blocked "pre-merge-check [lote11]: aritmética con << no esconde el merge con envoltorio: ${L11_X//$'\n'/⏎}" "$L11_X" "Forma aceptada" "offline"
+  assert_pre_merge_blocked "pre-merge-check [lote11] control (pasa con y sin c74a3c3; lo hace pasar el escáner de 76e3064; c74a3c3 lo protege [lote12]): aritmética con << no esconde el merge con envoltorio: ${L11_X//$'\n'/⏎}" "$L11_X" "Forma aceptada" "offline"
 done
 L11_AM=(
   "${L11_A1}sudo -g staff gh pr merge 5 --admin${L11_A2}"
@@ -7602,7 +7602,7 @@ L11_AM=(
   "${L11_C1}gtimeout 1 gh pr merge 5 --admin${L11_C2}"
 )
 for L11_X in "${L11_AM[@]}"; do
-  assert_blocked_cmd "block-admin-merge [lote11]: aritmética con << no esconde el merge --admin con envoltorio: ${L11_X//$'\n'/⏎}" \
+  assert_blocked_cmd "block-admin-merge [lote11] control (pasa con y sin c74a3c3; lo hace pasar el escáner de 76e3064; c74a3c3 lo protege [lote12]): aritmética con << no esconde el merge --admin con envoltorio: ${L11_X//$'\n'/⏎}" \
     "block-admin-merge.sh" "$L11_X" "$PATH" "$PWD"
 done
 # Consecuencia aceptada de la monotonía (se pierde la mejora de comentarios): un comentario que menciona
@@ -7827,6 +7827,33 @@ for L12_P in '' 'FOO=1 ' 'echo a; ' 'echo a && ' 'echo a || ' 'echo a | ' 'echo 
     echo -e "${RED}FAIL${NC}: guard_sanitize [lote12] control: '${L12_FULL//$'\n'/⏎}' esconde la línea siguiente (sobrecorregido)"; FAIL=$((FAIL + 1))
   fi
 done
+# [lote12] La mención de merge mira la lectura legacy (c74a3c3) por si el escáner esconde la línea del merge SIN declararse
+# dudoso. Aislar ese cambio exige un escáner que esconda sin duda: se simula con una copia de hooks/ cuyo programa principal
+# del saneo devuelve texto vacío (sin modo duda). La única lectura que ve el merge es la legacy; la de 2ae66a8 sin cambios
+# (guard_sanitize_frozen) coincide con ella salvo la normalización de "&>", así que el payload decisivo es "gh pr&>/dev/null
+# merge 5 --admin" (2ae66a8 daba rc 0: "pr&>/dev/null" es un token; la legacy lo parte y el patrón lo reconoce).
+L12_STUB=$(mktemp -d)
+cp -R "$HOOKS_DIR" "$L12_STUB/hooks"
+perl -0777 -i -pe 's/(GUARD_SANITIZE_PERL_SRC <<\x27PERL\x27 \|\| true\n).*?\nPERL\n/$1\$_ = ""; \$_ .= "\\x02";\nPERL\n/s' "$L12_STUB/hooks/lib/guard-matching.sh"
+L12_REAL_HOOKS="$HOOKS_DIR"
+HOOKS_DIR="$L12_STUB/hooks"
+TOTAL=$((TOTAL + 1))
+if [ -z "$(l12_main_reading 'gh pr merge 5 --admin' | tr -d '\n\001')" ]; then
+  echo -e "${GREEN}PASS${NC}: guard-matching [lote12]: el escáner simulado esconde todo sin modo duda (precondición de los tests de c74a3c3)"; PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: guard-matching [lote12]: el escáner simulado no esconde la línea (los tests de c74a3c3 no miden nada)"; FAIL=$((FAIL + 1))
+fi
+assert_pre_merge_blocked "pre-merge-check [lote12]: con un escáner que esconde sin duda, la lectura legacy ve 'gtimeout 1 gh pr&>/dev/null merge 5 --admin'" \
+  'gtimeout 1 gh pr&>/dev/null merge 5 --admin' "Blocked:" "offline"
+assert_pre_merge_blocked "pre-merge-check [lote12]: con un escáner que esconde sin duda, la lectura legacy ve 'sudo -g staff gh pr&>/dev/null merge 5'" \
+  'sudo -g staff gh pr&>/dev/null merge 5' "Blocked:" "offline"
+assert_blocked_cmd "block-admin-merge [lote12]: con un escáner que esconde sin duda, la lectura legacy ve 'gtimeout 1 gh pr&>/dev/null merge 5 --admin'" \
+  "block-admin-merge.sh" 'gtimeout 1 gh pr&>/dev/null merge 5 --admin' "$PATH" "$PWD"
+# Control (pasa con y sin c74a3c3): sin "&>" la lectura de 2ae66a8 sin cambios ya ve el merge.
+assert_pre_merge_blocked "pre-merge-check [lote12] control (pasa con y sin c74a3c3: lo ve la lectura de 2ae66a8): escáner ciego y 'gtimeout 1 gh pr merge 5'" \
+  'gtimeout 1 gh pr merge 5' "Blocked:" "offline"
+HOOKS_DIR="$L12_REAL_HOOKS"
+rm -rf "$L12_STUB"
 sandbox_cleanup_pushrepo
 # [lote12] END
 

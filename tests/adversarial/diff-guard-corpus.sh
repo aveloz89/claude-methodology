@@ -12,7 +12,8 @@
 #   daily  corpus fixtures/guard-corpus/daily.txt (comandos cotidianos: commits, PRs, comentarios):
 #          el rc de cada guard actual tiene que ser igual al de producción, salvo los pares
 #          "caso guard" de fixtures/guard-corpus/daily-exceptions.txt (falsos positivos del guard
-#          actual donde producción daba rc 0: solo se admite esa dirección, la más estricta). Además, TODOS los mensajes de commit del
+#          actual donde producción daba rc 0: solo se admite esa dirección, la más estricta; una
+#          entrada que no se aplicó en la corrida es STALE-EXCEPTION y falla). Además, TODOS los mensajes de commit del
 #          repo (git log --format=%B, muestreo determinista de al menos 300) como
 #          git commit -m "$(cat <<'EOF' … EOF)" dan rc 0 en los cinco guards.
 #
@@ -260,6 +261,14 @@ else
   grep '^DIFF ' "$TMP/out.txt"
   echo "diff-guard-corpus daily: casos=$casos mensajes-de-commit=$msgs comparaciones=$cmp_n excepciones=$exc diferencias=$df"
   bad=$(grep -c '^MSGBAD ' "$TMP/out.txt"); grep '^MSGBAD ' "$TMP/out.txt"
+  # Una excepción que ya no se usa (el caso desapareció o el guard actual coincide con producción) es una
+  # excusa vieja: tapa un hueco futuro de ese par. Cada entrada de daily-exceptions.txt tiene que haberse
+  # aplicado en esta corrida.
+  stale=0
+  while IFS= read -r exc; do
+    case "$exc" in ''|'#'*) continue ;; esac
+    grep -qxF "EXCEPTION $exc" "$TMP/out.txt" || { echo "STALE-EXCEPTION $exc: ya no aplica; bórrala de daily-exceptions.txt" >&2; stale=$((stale + 1)); }
+  done < "$CORPUS/daily-exceptions.txt"
   [ "$msgs" -ge $((total < 300 ? total / 2 : 300)) ] || { echo "diff-guard-corpus: solo $msgs mensajes de commit (piso $((total < 300 ? total / 2 : 300)))" >&2; exit 1; }
-  [ "$df" -eq 0 ] && [ "$bad" -eq 0 ]
+  [ "$df" -eq 0 ] && [ "$bad" -eq 0 ] && [ "$stale" -eq 0 ]
 fi

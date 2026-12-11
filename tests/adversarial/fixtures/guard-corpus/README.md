@@ -10,7 +10,8 @@
   `pre-merge-check` un comentario que menciona `gh pr merge` bloquea igual que en 2ae66a8 (ya no hay excepciones ahí:
   se perdió la mejora de comentarios para que la detección sea monótona frente a producción por construcción).
   `block-admin-merge` de 2ae66a8 estaba anclado y no bloqueaba ese comentario; el actual sí, de ahí la excepción.
-- `diff-guard-corpus.sh merge`: no usa corpus; genera el producto disparadores del modo duda x envoltorios x `gh pr merge --merge|--admin` y exige que lo que producción bloquea en `pre-merge-check` o `block-admin-merge` siga bloqueando.
+  Una entrada que no se aplica en la corrida (`STALE-EXCEPTION`) hace fallar `daily`: bórrala.
+- `diff-guard-corpus.sh merge`: no usa corpus; genera las formas con `&>` pegado a una opción (`gh -R&>/dev/null o/r pr merge 5 --admin`, ronda 8) y el producto disparadores del modo duda x envoltorios x `gh pr merge --merge|--admin` y exige que lo que producción bloquea en `pre-merge-check` o `block-admin-merge` siga bloqueando.
 - `scanner.txt`: casos que el escáner de contexto léxico bloquea y la lectura de producción no (hallados por
   `fuzz-guard-oracle.sh` con las semillas 7, 11, 13, 14, 101, 202 y 303 sobre una copia de los hooks con el escáner
   reemplazado por el saneo legacy). `diff-guard-corpus.sh scanner` exige que un shell ejecute el push y que
@@ -19,3 +20,4 @@
   los bloquea (la lectura legacy), y el escáner ya no esconde la línea siguiente por sí mismo.
   Los `scn-backtick-odd-quote-*` (una comilla simple sin pareja dentro de backticks) sí son del escáner: producción los dejaba pasar y
   `/bin/bash` ejecuta el comando (`/bin/zsh` no).
+  Los `scn-isassign-*` (`echo >&x[1<<EOF]=3`, `echo {x[1<<EOF]=3`, `echo \;x[1<<EOF]=3`, `echo a=b{x[1<<EOF]=3` con un apóstrofe en el cuerpo) son del escáner: producción y 417d006 los dejaban pasar y `/bin/bash` ejecuta el comando.
