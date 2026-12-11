@@ -7524,6 +7524,21 @@ assert_blocked_cmd 'pre-push-guard [lote10]: git --git-dir=<ruta> push tras un d
 assert_allowed_cmd 'pre-push-guard [lote10] control: echo "Branch: $(git -C "$dir" rev-parse HEAD)" && git push origin feature/x sigue pasando' \
   "pre-push-guard.sh" 'echo "Branch: $(git -C "$dir" rev-parse HEAD)" && git push origin feature/x' "$PATH" "$SANDBOX_REPO"
 
+# [lote10] Rendimiento (con margen amplio): "${rest//[...]/}" era cuadrático en bash 3.2 y un echo de
+# 14,5 KB de texto sin comillas antes del push tardaba ~28 s en _ppg_only_push_segments. Ahora es lineal
+# (~0,5 s medidos); el tope de 5 s deja 10x de margen y sigue siendo 5x menos que el caso lento.
+L10_BIG="echo $(perl -e 'print "word " x 2900'); git push origin feat"
+L10_PERF_RC=0
+L10_PERF_T0=$(date +%s)
+(cd "$SANDBOX_REPO" && jq -n --arg c "$L10_BIG" '{tool_input:{command:$c}}' | perl -e 'alarm 60; exec @ARGV' /bin/bash "$HOOKS_DIR/pre-push-guard.sh" > /dev/null 2>&1) || L10_PERF_RC=$?
+L10_PERF_DT=$(( $(date +%s) - L10_PERF_T0 ))
+TOTAL=$((TOTAL + 1))
+if [ "$L10_PERF_RC" -ne 142 ] && [ "$L10_PERF_DT" -lt 5 ]; then
+  echo -e "${GREEN}PASS${NC}: pre-push-guard [lote10] rendimiento: echo de ${#L10_BIG} bytes sin comillas antes del push termina en ${L10_PERF_DT}s (< 5 s, rc $L10_PERF_RC)"; PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: pre-push-guard [lote10] rendimiento: echo de ${#L10_BIG} bytes sin comillas antes del push (rc $L10_PERF_RC, ${L10_PERF_DT}s, esperado < 5 s)"; FAIL=$((FAIL + 1))
+fi
+
 # La excepción de --force-with-lease no se concede si la pasada cruda (perl) falla.
 L7_FK=$(mktemp -d)
 L7_REALPERL=$(command -v perl)

@@ -309,12 +309,13 @@ _ppg_tags_unpublished() {
 # && ; || | & newline, subshell o sustitución) deja el resto no vacío → 1.
 _ppg_only_push_segments() {
   local reading rest seg any=0
-  local sep='[[:space:]&|;(){}]' # en variable: bash 3.2 rompe el "}" dentro de ${//[...]/}
+  # Los borrados de espacios y separadores van con tr: "${rest//[...]/}" es cuadrático en bash 3.2
+  # (28 s con 14,5 KB de texto sin comillas antes del push) y tr es lineal.
   # Cada lectura del saneo (separadas por \001) tiene que quedar vacía: la decisión de no
   # correr la suite exige que TODAS digan "solo un push de borrado o de tags".
   while IFS= read -r -d $'\001' reading || [ -n "$reading" ]; do
     rest="$reading"
-    [ -z "${rest//[[:space:]]/}" ] && continue
+    [ -z "$(printf '%s' "$rest" | tr -d '[:space:]')" ] && continue
     any=1
     if [[ "$COMMAND" =~ ^cd[[:blank:]]+/[A-Za-z0-9_./-]*[[:blank:]]*\&\& ]]; then
       [[ "$rest" =~ ^[[:space:]]*cd[[:space:]]+/[A-Za-z0-9_./-]*[[:space:]]*(\&\&.*)$ ]] || return 1
@@ -324,7 +325,7 @@ _ppg_only_push_segments() {
       [ -z "$seg" ] && continue
       rest="${rest//"$seg"/}"
     done <<< "$PUSH_SEGMENTS"
-    rest="${rest//$sep/}"
+    rest=$(printf '%s' "$rest" | tr -d '[:space:]&|;(){}')
     [ -z "$rest" ] || return 1
   done <<< "$SANITIZED_COMMAND"
   [ "$any" -eq 1 ]
