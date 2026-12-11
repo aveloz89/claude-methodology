@@ -142,6 +142,7 @@ split_corpus() {
     }' "$1" "$TMP/cases"
 }
 # Casos del modo merge: un archivo por combinación (disparador, envoltorio, merge).
+# shellcheck disable=SC2016  # los disparadores llevan $, ` y \ literales: son texto de shell a probar
 gen_merge_cases() {
   local nl=$'\n' t w m i=0 body
   local triggers=(

@@ -7540,10 +7540,10 @@ fi
 sandbox_cleanup_pushrepo
 
 # Diferencial contra la copia congelada de producción, corpus cotidiano, corpus del escáner y
-# fuzz con oráculo: las cuatro corridas son independientes y se lanzan en paralelo (el tope del push
+# fuzz con oráculo y diferencial de merge ([lote10]: disparadores del modo duda x envoltorios): las cinco corridas son independientes y se lanzan en paralelo (el tope del push
 # para toda la suite es 540 s); los resultados se leen en orden.
 L7_PAR=$(mktemp -d)
-for L7_MODE in exec daily scanner; do
+for L7_MODE in exec daily scanner merge; do
   ( L7_RC=0; L7_OUT=$(bash "$SCRIPT_DIR/diff-guard-corpus.sh" "$L7_MODE" 2>&1) || L7_RC=$?
     printf '%s' "$L7_RC" > "$L7_PAR/$L7_MODE.rc"; printf '%s' "$L7_OUT" > "$L7_PAR/$L7_MODE.out" ) &
 done
@@ -7555,7 +7555,7 @@ FZ_START=$(date +%s)
   printf '%s' "$FZ_RC" > "$L7_PAR/fuzz.rc"; printf '%s' "$FZ_OUT" > "$L7_PAR/fuzz.out" ) &
 wait
 FZ_SECS=$(( $(date +%s) - FZ_START ))
-for L7_MODE in exec daily scanner; do
+for L7_MODE in exec daily scanner merge; do
   TOTAL=$((TOTAL + 1))
   L7_RC=$(cat "$L7_PAR/$L7_MODE.rc"); L7_OUT=$(cat "$L7_PAR/$L7_MODE.out")
   if [ "$L7_RC" = 0 ]; then
