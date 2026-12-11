@@ -7256,6 +7256,40 @@ assert_pre_merge_blocked 'pre-merge-check [lote7]: x=$(gh pr merge 5) bloquea (f
 assert_pre_merge_silent "pre-merge-check [lote7]: comentario que menciona gh pr merge no dispara la verificación" \
   "ls | wc -l # gh pr merge later" ""
 
+# [lote8] Mención SIN ancla sobre la lectura principal del saneo: todo "gh … pr … merge" que el
+# shell ejecutaría dispara el guard, aunque el ancla no lo vea (wrapper con argumentos, ruta
+# absoluta, redirección con comillas que el saneo convierte en espacio, asignación con "\ ").
+# Un comentario o un string que solo lo mencionan siguen sin disparar.
+L8_PMC_BLOCK=(
+  'gh pr checks 5 --watch && gtimeout 120 gh pr merge 5 --merge'
+  'gh pr view 5 && /opt/homebrew/bin/gh pr merge 5 --merge'
+  'gh pr checks 5 && sudo -g staff gh pr merge 5 --admin'
+  'gh auth status; >"o" gh pr merge 5 --squash'
+  'gh auth status; 2>"/dev/null" gh pr merge 5'
+  "gh auth status; >'o' gh pr merge 5"
+  'gh auth status; GH_REPO=a\ b gh pr merge 5'
+  'eval gh pr merge 5 --merge'
+)
+for L8_C in "${L8_PMC_BLOCK[@]}"; do
+  assert_pre_merge_blocked "pre-merge-check [lote8]: '$L8_C' bloquea (mención sin ancla)" "$L8_C" "Forma aceptada" "offline"
+done
+assert_pre_merge_silent "pre-merge-check [lote8]: comentario final con gh pr merge no dispara" \
+  "gh pr view 5 --json state -q '.state' # gh pr merge 5 --admin" ""
+assert_pre_merge_silent "pre-merge-check [lote8]: string entre comillas con gh pr merge no dispara" \
+  'echo "gh pr merge 5 --admin"' ""
+L8_AM_BLOCK=(
+  '>"out" gh pr merge 5 --admin'
+  '2>"/dev/null" gh pr merge 5 --admin'
+  'sudo -g staff gh pr merge 5 --admin'
+)
+for L8_C in "${L8_AM_BLOCK[@]}"; do
+  assert_blocked_cmd "block-admin-merge [lote8]: '$L8_C' bloquea (mención sin ancla)" "block-admin-merge.sh" "$L8_C" "$PATH" "$PWD"
+done
+assert_allowed_cmd "block-admin-merge [lote8]: comentario con gh pr merge --admin pasa" "block-admin-merge.sh" \
+  "gh pr view 5 --json state -q '.state' # gh pr merge 5 --admin" "$PATH" "$PWD"
+assert_allowed_cmd "block-admin-merge [lote8]: string con gh pr merge --admin pasa" "block-admin-merge.sh" \
+  'echo "gh pr merge 5 --admin"' "$PATH" "$PWD"
+
 # La excepción de --force-with-lease no se concede si la pasada cruda (perl) falla.
 L7_FK=$(mktemp -d)
 L7_REALPERL=$(command -v perl)
