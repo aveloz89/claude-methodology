@@ -14,7 +14,7 @@ Cada invocación de un agente tiene un techo finito: la ventana de contexto y el
 RED → GREEN → REFACTOR → COMMIT → siguiente tarea
 ```
 
-Si la invocación se corta a mitad, los commits anteriores ya están en el branch local; cero pérdida del trabajo previo. Lint, build y self-review ocurren al cierre de la invocación, después de todos los commits per-tarea. El dev no pushea ni abre PR — el orchestrator invoca `docs`, corre el review dual local y recién ahí hace push + PR (`rulebooks/orchestrator-runbook.md`, Fases 2.5–2.7).
+Si la invocación se corta a mitad, los commits anteriores ya están en el branch local; cero pérdida del trabajo previo. Tests, lint, build y self-review corren antes de cada commit (`rulebooks/dev-common.md`); al cierre de la invocación va la verificación final del lote. El dev no pushea ni abre PR — el orchestrator invoca `docs`, corre el review dual local y recién ahí hace push + PR (`rulebooks/orchestrator-runbook.md`, Fases 2.5–2.7).
 
 ### 3. `state.json` actualizado entre tareas
 
