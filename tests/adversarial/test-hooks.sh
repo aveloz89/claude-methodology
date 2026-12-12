@@ -7797,8 +7797,10 @@ for L12_P in "${L12_PFX[@]}"; do
     L12_CMD="${L12_D%:*}"
     L12_FULL="${L12_P}[1<<EOF]=3${L12_NL}it's${L12_NL}EOF]=3${L12_NL}${L12_CMD}; echo 'z'"
     TOTAL=$((TOTAL + 1))
+    # "echo a\<nl>x" es control: la ronda 9 midió que pasa con y sin el arreglo de a3c94d0 ("\"+newline se une antes del escáner).
+    L12_CTL=''; [ "$L12_P" = "echo a\\${L12_NL}x" ] && L12_CTL=' control (pasa con y sin el arreglo):'
     if l12_main_reading "$L12_FULL" | grep -qF -- "$L12_CMD"; then
-      echo -e "${GREEN}PASS${NC}: guard_sanitize [lote12]: la lectura principal de '${L12_FULL//$'\n'/⏎}' muestra '$L12_CMD'"; PASS=$((PASS + 1))
+      echo -e "${GREEN}PASS${NC}: guard_sanitize [lote12]${L12_CTL} la lectura principal de '${L12_FULL//$'\n'/⏎}' muestra '$L12_CMD'"; PASS=$((PASS + 1))
     else
       echo -e "${RED}FAIL${NC}: guard_sanitize [lote12]: la lectura principal de '${L12_FULL//$'\n'/⏎}' esconde '$L12_CMD'"; FAIL=$((FAIL + 1))
     fi
@@ -7833,6 +7835,9 @@ done
 # (guard_sanitize_frozen) coincide con ella salvo la normalización de "&>", así que el payload decisivo es "gh pr&>/dev/null
 # merge 5 --admin" (2ae66a8 daba rc 0: "pr&>/dev/null" es un token; la legacy lo parte y el patrón lo reconoce).
 L12_STUB=$(mktemp -d)
+# El temporal se borra aunque la suite se corte; se guarda el trap EXIT previo (si lo hay) para restaurarlo al terminar.
+L12_OLD_TRAP=$(trap -p EXIT)
+trap 'rm -rf "$L12_STUB"' EXIT
 cp -R "$HOOKS_DIR" "$L12_STUB/hooks"
 perl -0777 -i -pe 's/(GUARD_SANITIZE_PERL_SRC <<\x27PERL\x27 \|\| true\n).*?\nPERL\n/$1\$_ = ""; \$_ .= "\\x02";\nPERL\n/s' "$L12_STUB/hooks/lib/guard-matching.sh"
 L12_REAL_HOOKS="$HOOKS_DIR"
@@ -7854,6 +7859,7 @@ assert_pre_merge_blocked "pre-merge-check [lote12] control (pasa con y sin c74a3
   'gtimeout 1 gh pr merge 5' "Blocked:" "offline"
 HOOKS_DIR="$L12_REAL_HOOKS"
 rm -rf "$L12_STUB"
+trap - EXIT; [ -z "$L12_OLD_TRAP" ] || eval "$L12_OLD_TRAP"
 # [lote12] Una comilla simple sin pareja DENTRO de una construcción anidada en un backtick ("${x:-a'}", "$(echo a')"): bash
 # corta el backtick en el primer "`" sin escapar y ejecuta lo que sigue (la comilla abierta es un error de sintaxis de la
 # sustitución). El escáner solo lo veía con la comilla directamente en el backtick: dentro de "${ }" o "$( )" emparejaba
@@ -7900,7 +7906,9 @@ sandbox_cleanup_pushrepo
 sandbox_create_pushrepo
 git -C "$SANDBOX_REPO" checkout -q -b feature/l13
 L13_NL=$'\n'; L13_TAB=$'\t'
-L13_DIR=$(mktemp -d)
+L13_DIR=$(mktemp -d); L13_FSTUB=''
+L13_OLD_TRAP=$(trap -p EXIT)
+trap 'rm -rf "$L13_DIR" "$L13_FSTUB"' EXIT
 # l13_runs CMD: imprime los shells ("bash zsh") que ejecutan el marcador RAN_42 de CMD (cuerpo ya sustituido).
 l13_runs() {
   local sh ran=""
@@ -7969,7 +7977,6 @@ assert_allowed_cmd "pre-push-guard [lote13] control (pasa con y sin el arreglo):
 # El heredoc de x[1]=3 cat <<EOF no se confunde con duda: un push a main DENTRO del cuerpo no se bloquea (no es código).
 assert_allowed_cmd "pre-push-guard [lote13] control (pasa con y sin el arreglo): 'x[1]=3 cat <<EOF' con el push solo en el cuerpo del heredoc" \
   "pre-push-guard.sh" "x[1]=3 cat <<EOF${L13_NL}git push origin HEAD:main${L13_NL}EOF" "$PATH" "$SANDBOX_REPO"
-rm -rf "$L13_DIR"
 sandbox_cleanup_pushrepo
 # [lote13] Si la lectura de 2ae66a8 sin cambios (guard_sanitize_frozen) no se obtiene (alarma agotada, error), los guards de
 # gh caen a la búsqueda laxa de las palabras (gh/pr/merge; gh/merge en block-admin-merge) sobre el crudo normalizado, no a la
@@ -7994,7 +8001,8 @@ assert_pre_merge_continue "pre-merge-check [lote13] control (pasa con y sin el a
 assert_allowed_cmd "block-admin-merge [lote13] control (pasa con y sin el arreglo): con la frozen abortada 'gh pr list --admin' pasa" \
   "block-admin-merge.sh" "gh pr list --admin" "$PATH" "$PWD"
 HOOKS_DIR="$L13_REAL_HOOKS"
-rm -rf "$L13_FSTUB"
+rm -rf "$L13_FSTUB" "$L13_DIR"
+trap - EXIT; [ -z "$L13_OLD_TRAP" ] || eval "$L13_OLD_TRAP"
 # [lote13] END
 
 # Diferencial contra la copia congelada de producción, corpus cotidiano, corpus del escáner y

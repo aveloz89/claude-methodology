@@ -244,6 +244,14 @@ elif [ "$MODE" = "merge" ]; then
   b2=$(grep -c '^MBASE2 ' "$TMP/out.txt"); md=$(grep -c '^MERGE-DIFF ' "$TMP/out.txt")
   grep '^MERGE-DIFF ' "$TMP/out.txt"
   echo "diff-guard-corpus merge: casos=$casos producción-bloquea=$b2 diferencias=$md"
+  # Cada forma frm_* tiene que tener al menos un par que producción bloquea: una que el congelado dejara de bloquear
+  # se saltaba sin fallo y la forma dejaba de medirse.
+  frm_sin=0
+  for f in "$TMP"/cases/frm_*; do
+    [ -e "$f" ] || continue
+    grep -q "^MBASE2 ${f##*/} " "$TMP/out.txt" || { echo "FRM-SIN-BASE ${f##*/}: producción no la bloquea con ningún guard; la forma no mide nada: $(cat "$f")" >&2; frm_sin=$((frm_sin + 1)); }
+  done
+  [ "$frm_sin" -eq 0 ] || exit 1
   # Piso: sin casos que producción bloquee el diferencial pasaría vacío.
   [ "$b2" -ge 100 ] || { echo "diff-guard-corpus: solo $b2 pares con rc 2 en producción (piso 100)" >&2; exit 1; }
   [ "$md" -eq 0 ]
@@ -265,9 +273,10 @@ else
   # excusa vieja: tapa un hueco futuro de ese par. Cada entrada de daily-exceptions.txt tiene que haberse
   # aplicado en esta corrida.
   stale=0
-  while IFS= read -r exc; do
-    case "$exc" in ''|'#'*) continue ;; esac
-    grep -qxF "EXCEPTION $exc" "$TMP/out.txt" || { echo "STALE-EXCEPTION $exc: ya no aplica; bórrala de daily-exceptions.txt" >&2; stale=$((stale + 1)); }
+  # "|| [ -n ... ]": una última entrada sin salto de línea final también cuenta (read la devuelve con rc 1).
+  while IFS= read -r exc_line || [ -n "$exc_line" ]; do
+    case "$exc_line" in ''|'#'*) continue ;; esac
+    grep -qxF "EXCEPTION $exc_line" "$TMP/out.txt" || { echo "STALE-EXCEPTION $exc_line: ya no aplica; bórrala de daily-exceptions.txt" >&2; stale=$((stale + 1)); }
   done < "$CORPUS/daily-exceptions.txt"
   [ "$msgs" -ge $((total < 300 ? total / 2 : 300)) ] || { echo "diff-guard-corpus: solo $msgs mensajes de commit (piso $((total < 300 ? total / 2 : 300)))" >&2; exit 1; }
   [ "$df" -eq 0 ] && [ "$bad" -eq 0 ] && [ "$stale" -eq 0 ]
