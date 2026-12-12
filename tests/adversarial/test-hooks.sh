@@ -8005,6 +8005,77 @@ rm -rf "$L13_FSTUB" "$L13_DIR"
 trap - EXIT; [ -z "$L13_OLD_TRAP" ] || eval "$L13_OLD_TRAP"
 # [lote13] END
 
+# [lote14] BEGIN
+# [lote14] Tarea 1: la lectura de 2ae66a8 sin cambios (guard_sanitize_frozen) corre SIEMPRE en los guards de gh; la búsqueda laxa
+# por palabras queda solo para cuando esa lectura no se obtiene. Antes (9d31006) se exigían las palabras sobre el crudo normalizado
+# ANTES de lanzar perl, y eso era falso: la regla de heredoc del saneo congelado pega lo de antes de "<<" con lo de después del
+# delimitador ("g<<'E'h" es "gh"), así que las palabras no estaban en el crudo y producción (rc 2) pasaba a rc 0.
+L14_NL=$'\n'
+for L14_O in "<<'E'" '<<E' '<<"E"' '<<-E'; do
+  for L14_F in "g${L14_O}h -R&>/dev/null o/r pr merge 5 --admin${L14_NL}E" \
+    "gh -R&>/dev/null o/r pr mer${L14_O}ge 5 --admin${L14_NL}E" \
+    "gh -R&>/dev/null o/r p${L14_O}r merge 5 --admin${L14_NL}E"; do
+    assert_pre_merge_blocked "pre-merge-check [lote14]: el heredoc que parte la palabra no saca el merge de la mención (2ae66a8 daba rc 2): ${L14_F//$'\n'/⏎}" "$L14_F" "Blocked:" "offline"
+    assert_blocked_cmd "block-admin-merge [lote14]: el heredoc que parte la palabra no saca el merge --admin de la mención (2ae66a8 daba rc 2): ${L14_F//$'\n'/⏎}" \
+      "block-admin-merge.sh" "$L14_F" "$PATH" "$PWD"
+  done
+done
+# Rendimiento (margen amplio): guard_lax_normalize usaba "${t//[...]/}", cuadrático en bash 3.2 (20 KB con comillas: ~35 s, sobre el
+# timeout de 20 s y 30 s de hooks.json), y corría en CADA comando Bash. Ahora es lineal (decenas de ms) y la frozen corre sin
+# exigir nada antes. Comando benigno de 12 KB con muchas comillas: cada guard de gh < 3 s y rc 0.
+L14_BIG=$(perl -e 'print join("; ", ("echo \x27a\x27 \"b\" \x27c d\x27") x 600)')
+for L14_G in pre-merge-check block-admin-merge; do
+  L14_RC=0; L14_T0=$(date +%s)
+  (cd "$PWD" && jq -n --arg c "$L14_BIG" '{tool_input:{command:$c}}' | PATH="$FAKE_GH_DIR:$PATH" FAKE_GH_MODE=offline perl -e 'alarm 60; exec @ARGV' /bin/bash "$HOOKS_DIR/$L14_G.sh" > /dev/null 2>&1) || L14_RC=$?
+  L14_DT=$(( $(date +%s) - L14_T0 ))
+  TOTAL=$((TOTAL + 1))
+  if [ "$L14_RC" -eq 0 ] && [ "$L14_DT" -lt 3 ]; then
+    echo -e "${GREEN}PASS${NC}: $L14_G [lote14] rendimiento: comando benigno de ${#L14_BIG} bytes con comillas termina en ${L14_DT}s (< 3 s, rc 0)"; PASS=$((PASS + 1))
+  else
+    echo -e "${RED}FAIL${NC}: $L14_G [lote14] rendimiento: comando benigno de ${#L14_BIG} bytes con comillas (rc $L14_RC, ${L14_DT}s, esperado rc 0 en < 3 s)"; FAIL=$((FAIL + 1))
+  fi
+done
+L14_BIGQ=$(perl -e 'print join(" ", ("a\x27b\"c\\\\d\$e") x 2000)')
+L14_T0=$(date +%s)
+bash -c 'source "$1/lib/guard-matching.sh"; guard_lax_normalize "$2" > /dev/null' _ "$HOOKS_DIR" "$L14_BIGQ"
+L14_DT=$(( $(date +%s) - L14_T0 ))
+TOTAL=$((TOTAL + 1))
+if [ "$L14_DT" -lt 2 ]; then
+  echo -e "${GREEN}PASS${NC}: guard-matching [lote14] rendimiento: guard_lax_normalize de ${#L14_BIGQ} bytes con ~8000 caracteres a quitar termina en ${L14_DT}s (< 2 s)"; PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: guard-matching [lote14] rendimiento: guard_lax_normalize de ${#L14_BIGQ} bytes tardó ${L14_DT}s (esperado < 2 s)"; FAIL=$((FAIL + 1))
+fi
+# guard_lax_normalize lineal = la implementación anterior byte a byte (muestra variada: comillas, "\", "$", "\"+newline, "\\"+newline,
+# newline final, vacío, UTF-8, tabuladores).
+L14_OLD='t="$1"; t="${t//\\$'"'"'\n'"'"'/}"; t="${t//[\'"'"'\"\\\$]/}"; printf "%s" "$t"'
+L14_SAMPLES=("" "gh pr merge 5" "gh pr mer''ge 5" 'pu\sh' $'pu\\\nsh' $'a\\\\\nb' $'a\\\n\\\nb' $'x\\' $'x\n' $'\n\n' "p\$'ush'" 'a"b"c$d\e' $'línea ñ\t"é"\n\\\nz' $'a\\\\\\\nb' $'cmd \\\n  --admin \\\n  5\n' "'''" '$$$' $'\\\n' $'a\\\\\n\nb' $'\\\\\n\n\\é"\n\t')
+L14_BAD=0
+for L14_S in "${L14_SAMPLES[@]}"; do
+  L14_A=$(bash -c "$L14_OLD; printf x" _ "$L14_S"); L14_B=$(bash -c 'source "$1/lib/guard-matching.sh"; guard_lax_normalize "$2"; printf x' _ "$HOOKS_DIR" "$L14_S")
+  [ "$L14_A" = "$L14_B" ] || { L14_BAD=$((L14_BAD + 1)); echo "  distinta: $(printf '%q' "$L14_S") viejo=$(printf '%q' "${L14_A%x}") nuevo=$(printf '%q' "${L14_B%x}")"; }
+done
+TOTAL=$((TOTAL + 1))
+if [ "$L14_BAD" -eq 0 ]; then
+  echo -e "${GREEN}PASS${NC}: guard-matching [lote14]: guard_lax_normalize da lo mismo que la implementación anterior en ${#L14_SAMPLES[@]} muestras"; PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: guard-matching [lote14]: guard_lax_normalize difiere de la implementación anterior en $L14_BAD de ${#L14_SAMPLES[@]} muestras"; FAIL=$((FAIL + 1))
+fi
+# Con la frozen abortada: la búsqueda laxa de block-admin-merge exige también "admin" (antes 'echo highlight the merge' bloqueaba con
+# el mensaje de --admin); la de pre-merge-check sigue siendo gh/pr/merge.
+L14_FSTUB=$(mktemp -d)
+cp -R "$HOOKS_DIR" "$L14_FSTUB/hooks"
+perl -0777 -i -pe 's/(GUARD_SANITIZE_FROZEN_PERL_SRC <<\x27PERL\x27 \|\| true\n).*?\nPERL\n/$1BEGIN { exit 3 }\nPERL\n/s' "$L14_FSTUB/hooks/lib/guard-matching.sh"
+L14_REAL_HOOKS="$HOOKS_DIR"
+HOOKS_DIR="$L14_FSTUB/hooks"
+assert_allowed_cmd "block-admin-merge [lote14]: con la frozen abortada 'echo highlight the merge' pasa (sin la palabra admin)" \
+  "block-admin-merge.sh" "echo highlight the merge" "$PATH" "$PWD"
+assert_blocked_cmd "block-admin-merge [lote14] control (pasa con y sin el arreglo): con la frozen abortada 'gh -R&>/dev/null o/r p''r merge 5 --admin' bloquea" \
+  "block-admin-merge.sh" "gh -R&>/dev/null o/r p''r merge 5 --admin" "$PATH" "$PWD"
+assert_pre_merge_blocked "pre-merge-check [lote14] control (pasa con y sin el arreglo): con la frozen abortada 'gh -R&>/dev/null o/r p''r merge 5' bloquea" "gh -R&>/dev/null o/r p''r merge 5" "Blocked:" "offline"
+HOOKS_DIR="$L14_REAL_HOOKS"
+rm -rf "$L14_FSTUB"
+# [lote14] END
+
 # Diferencial contra la copia congelada de producción, corpus cotidiano, corpus del escáner y
 # fuzz con oráculo y diferencial de merge ([lote10]: disparadores del modo duda x envoltorios): las cinco corridas son independientes y se lanzan en paralelo (el tope del push
 # para toda la suite es 540 s); los resultados se leen en orden.

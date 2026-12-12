@@ -893,23 +893,23 @@ guard_sanitize_frozen() {
   printf '%s' "$out"
 }
 
-# guard_frozen_mentions CMD REGEX PALABRA...: 0 si la lectura de 2ae66a8 sin cambios muestra REGEX, o, si esa
-# lectura no se pudo obtener (perl ausente, alarma agotada), si el crudo normalizado (guard_lax_normalize)
-# contiene TODAS las PALABRAS sin distinguir mayúsculas; 1 si no. Antes de lanzar perl se exigen las palabras
-# sobre el crudo normalizado: el saneo de 2ae66a8 solo quita o reemplaza texto (comillas, heredocs, "\") y
-# nunca produce una palabra que el crudo normalizado no contenga, así que sin ellas no hay mención posible.
+# guard_frozen_mentions CMD REGEX PALABRA...: 0 si la lectura de 2ae66a8 sin cambios muestra REGEX; si esa
+# lectura no se pudo obtener (perl ausente, alarma agotada), 0 si el crudo normalizado (guard_lax_normalize)
+# contiene TODAS las PALABRAS sin distinguir mayúsculas; 1 en los demás casos. La lectura corre siempre: no se
+# puede decidir de antemano, mirando el crudo, que no hay mención (la regla de heredoc de 2ae66a8 pega lo de
+# antes de "<<" con lo de después del delimitador: "g<<'E'h" es "gh").
 guard_frozen_mentions() {
   local cmd="$1" re="$2" norm w out
   shift 2
+  if out=$(guard_sanitize_frozen "$cmd"); then
+    printf '%s' "$out" | grep -qE "$re"
+    return
+  fi
   norm=$(guard_lax_normalize "$cmd")
   for w in "$@"; do
     printf '%s' "$norm" | grep -qiF -- "$w" || return 1
   done
-  if out=$(guard_sanitize_frozen "$cmd"); then
-    printf '%s' "$out" | grep -qE "$re"
-  else
-    return 0
-  fi
+  return 0
 }
 
 guard_sanitize() {
@@ -1143,6 +1143,16 @@ guard_init() {
 # "pu$''sh"). Es el crudo de la búsqueda laxa del modo degradado (sin saneo no hay otra lectura).
 # Bash puro: sirve también cuando falta perl.
 guard_lax_normalize() {
+  local out
+  # Lineal (bash 3.2: "${t//[...]/}" es cuadrático en el número de coincidencias). awk quita cada "\" que cierra una
+  # línea junto con su salto (como "${t//\\$'\n'/}": una sola pasada, el resto de la línea no se vuelve a mirar); tr quita
+  # ' " $ y "\" (octal). printf añade un salto final: el último "\" del texto, sin salto, lo quita tr. Si el pipeline falla
+  # (awk o tr ausentes), cae a la expansión en bash puro: lenta pero con el mismo resultado, para que el modo degradado
+  # no se quede sin texto.
+  if out=$(set -o pipefail; { printf '%s\n' "$1" | LC_ALL=C awk 'BEGIN { sep = "" } { n = length($0); if (substr($0, n, 1) == "\\") { printf "%s%s", sep, substr($0, 1, n - 1); sep = "" } else { printf "%s%s", sep, $0; sep = "\n" } }' | LC_ALL=C tr -d '\047\042\044\134'; } && printf x) && [ "${out%x}" != "$out" ]; then
+    printf '%s' "${out%x}"
+    return 0
+  fi
   local t="$1"
   t="${t//\\$'\n'/}"
   t="${t//[\'\"\\\$]/}"

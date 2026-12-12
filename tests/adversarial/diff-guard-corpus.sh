@@ -160,6 +160,18 @@ gen_merge_forms() {
     i=$((i + 1))
     printf '%s' "$f" > "$TMP/cases/$(printf 'frm_%03d' "$i")"
   done
+  # Lote 14: la regla de heredoc del saneo congelado pega lo de antes de "<<" con lo de después del delimitador
+  # ("g<<'E'h" es "gh" para ella), y combinada con "-R&>/dev/null" deja la mención donde la lectura legacy y el
+  # escáner no la ven. Producción da rc 2 (no hace falta que un shell ejecute el merge: es monotonía).
+  local nl=$'\n' open
+  for open in "<<'E'" '<<E' '<<"E"' '<<-E'; do
+    for f in "g${open}h -R&>/dev/null o/r pr merge 5 --admin${nl}E" \
+      "gh -R&>/dev/null o/r pr mer${open}ge 5 --admin${nl}E" \
+      "gh -R&>/dev/null o/r p${open}r merge 5 --admin${nl}E"; do
+      i=$((i + 1))
+      printf '%s' "$f" > "$TMP/cases/$(printf 'frm_%03d' "$i")"
+    done
+  done
 }
 # Casos del modo merge: un archivo por combinación (disparador, envoltorio, merge).
 # shellcheck disable=SC2016  # los disparadores llevan $, ` y \ literales: son texto de shell a probar

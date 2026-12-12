@@ -26,10 +26,10 @@ guard_init "block-admin-merge" " " "gh merge"
 # o un string que mencionan "gh pr merge --admin" también bloquean. Además se mira el saneo de 2ae66a8
 # sin cambios (guard_sanitize_frozen): la normalización de "&>" de la legacy parte "-R&>/dev/null" en dos
 # tokens y saca el merge de la tolerancia de 2 tokens del patrón. Si esa lectura no se obtiene (alarma agotada,
-# perl ausente) cuenta la búsqueda laxa de gh y merge sobre el crudo normalizado, no la regex sobre el crudo.
+# perl ausente) cuenta la búsqueda laxa de gh, merge y admin sobre el crudo normalizado, no la regex sobre el crudo.
 if echo "$SANITIZED_COMMAND" | grep -qE "${GUARD_ANCHOR}${GUARD_ENV_PREFIX}${GUARD_GH_PR_MERGE_RE}\b.*--admin" \
   || echo "$SANITIZED_COMMAND" | grep -qE "${GUARD_GH_PR_MERGE_RE}\b.*--admin" \
-  || guard_frozen_mentions "$COMMAND" "${GUARD_GH_PR_MERGE_RE}\b.*--admin" gh merge; then
+  || guard_frozen_mentions "$COMMAND" "${GUARD_GH_PR_MERGE_RE}\b.*--admin" gh merge admin; then
   echo "BLOCKED: --admin bypasses branch protections. PRs must pass all required checks before merging." >&2
   exit 2
 fi
