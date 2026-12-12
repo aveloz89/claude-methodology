@@ -1,8 +1,8 @@
 #!/bin/bash
 # Verifica que un PR no tenga threads de review sin resolver, reviews
 # bloqueantes, ni CI checks fallando antes de permitir el merge.
-# hooks.json filtra con "if": "Bash(gh *)" — no reemplaza la validación de
-# abajo. Contrato PreToolUse, tres estados (único guard con el tercero):
+# hooks.json lo registra SIN "if" (el prefijo "Bash(gh *)" no ve wrappers,
+# redirecciones ni "cd x && gh …"): la validación de abajo mira el comando completo. Contrato PreToolUse, tres estados (único guard con el tercero):
 #   - bloquear: stderr + exit 2, sin stdout (ningún JSON);
 #   - silencio: exit 0 sin stdout cuando no hay nada que decidir (el comando
 #     no es un merge, o `gh pr merge --help`/`-h` exactos);
@@ -36,15 +36,18 @@
 # con su contexto; variables de entorno de archivos de arranque; y, sin
 # --repo, un `.cwd` que no coincide con el cwd del proceso.
 
-if ! command -v perl > /dev/null 2>&1 || ! command -v jq > /dev/null 2>&1 || ! command -v grep > /dev/null 2>&1; then
-  echo "BLOCKED: pre-merge-check no operativo: falta perl, jq o grep" >&2
+# perl NO se exige acá: sin perl el saneo queda degradado y el gate de mención de más abajo
+# (búsqueda laxa sobre el crudo normalizado) bloquea solo lo que menciona "gh … merge". Este hook
+# corre en TODO Bash: exigir perl de entrada bloqueaba hasta "ls -la" sin perl.
+if ! command -v jq > /dev/null 2>&1 || ! command -v grep > /dev/null 2>&1; then
+  echo "BLOCKED: pre-merge-check no operativo: falta jq o grep" >&2
   exit 2
 fi
 
 # Resolución del path del lib sin depender de un binario externo (dirname):
 # "${0%/*}" es el idioma de shell para dirname cuando $0 trae al menos un
 # "/" — siempre el caso dado cómo el harness invoca los hooks. Ver #50: la
-# misma razón por la que el check de perl/jq de arriba no puede fallar
+# misma razón por la que el check de jq/grep de arriba no puede fallar
 # abierto, un `source` de un path que dirname no pudo resolver tampoco.
 LIB="${0%/*}/lib/guard-matching.sh"
 if [ ! -r "$LIB" ]; then
@@ -58,11 +61,12 @@ source "$LIB"
 # GUARD_GH_PR_MERGE_RE.
 guard_init "pre-merge-check" " "
 
-# "perl falló en tiempo de ejecución" y "perl ausente" (chequeado arriba,
-# antes de leer stdin) son el mismo estado para este guard: bloquea. Los
-# otros guards que sanean (block-admin-merge.sh y los de git)
-# toleran el fallback de guard_sanitize (comando sin sanear) porque solo
-# BLOQUEAN de más sobre texto crudo — la dirección segura. Este guard es
+# "perl falló en tiempo de ejecución" y "perl ausente" son el mismo estado para este guard (el saneo
+# degradado, GUARD_SANITIZE_STATUS distinto de 0): bloquea, pero solo si el texto menciona gh … merge
+# (más abajo); la falta de perl ya no se chequea al inicio, porque eso bloqueaba todo Bash. Los
+# otros guards que sanean (block-admin-merge.sh y los de git) también
+# bloquean en degradado cuando el texto crudo menciona lo vigilado (guard_init):
+# el texto crudo no es una dirección segura. Este guard además es
 # distinto: EXTRAE el número de PR del texto (abajo) para decidir A CUÁL
 # PR validar, y esa extracción no está anclada con GUARD_ANCHOR como el
 # check de "es una invocación real" — sobre texto sin sanear, un señuelo
@@ -91,9 +95,16 @@ guard_init "pre-merge-check" " "
 # limitación ya existe hoy en el camino de fallback de abajo (el check de
 # "es una invocación real", más adelante en este archivo), así que acotar
 # no empeora nada.
+# La búsqueda laxa corre sobre el crudo NORMALIZADO (guard_lax_normalize: sin comillas, "\" ni "$"):
+# "gh pr mer''ge 5" ejecuta el merge y el literal "merge" no aparece en el crudo.
 if [ "$GUARD_SANITIZE_STATUS" -ne 0 ]; then
-  if echo "$COMMAND" | grep -qi 'gh' && echo "$COMMAND" | grep -qi 'pr' && echo "$COMMAND" | grep -qi 'merge'; then
-    echo "BLOCKED: pre-merge-check no operativo: el saneo del comando falló (perl abortó en tiempo de ejecución) — no se puede confiar en la extracción del número de PR sobre texto sin sanear" >&2
+  PMC_NORM=$(guard_lax_normalize "$COMMAND")
+  if echo "$PMC_NORM" | grep -qi 'gh' && echo "$PMC_NORM" | grep -qi 'pr' && echo "$PMC_NORM" | grep -qi 'merge'; then
+    if command -v perl > /dev/null 2>&1; then
+      echo "BLOCKED: pre-merge-check no operativo: el saneo del comando falló (perl abortó en tiempo de ejecución) — no se puede confiar en la extracción del número de PR sobre texto sin sanear" >&2
+    else
+      echo "BLOCKED: pre-merge-check no operativo: falta perl — no se puede analizar un comando que menciona gh … merge; instala perl" >&2
+    fi
     exit 2
   fi
   exit 0
@@ -109,31 +120,37 @@ fi
 # validar la forma, y esa forma — que la gramática de abajo rechaza —
 # pasaría sin bloquear en vez de bloquear explicando.
 #
-# SIN anclar a posición de comando (a propósito, a diferencia del resto
-# de este archivo y de otros guards que sourcean guard-matching.sh):
-# anclar asume que lo que antecede a "gh" es un separador real o el
-# inicio del string, pero guard_sanitize colapsa un span quoted A UN
-# ESPACIO, no lo borra — un prefijo como GH_REP""O=x (concatenación de
-# comillas adyacentes sin espacio, sintaxis de shell real para formar UNA
-# sola palabra "GH_REPO=x") queda como "GH_REP O=x" en el texto saneado:
-# ya no hay separador real antes de "gh", y un ancla de posición de
-# comando dejaba pasar esto sin detectar (mismo problema con
-# GH_REP\O=x — backslash intacto — y GH_REP${x}O=x — expansión intacta:
-# guard_sanitize no toca ninguno de los dos). Sin ancla, alcanza con que
-# "gh...pr...merge" aparezca en CUALQUIER posición del texto saneado.
-# Sigue siendo seguro: guard_sanitize no solo colapsa comillas a un
-# espacio, TAMBIÉN BORRA el cuerpo completo de un heredoc — un mensaje de
-# commit que menciona la frase entre comillas o dentro de un heredoc
-# desaparece del texto saneado, con o sin ancla, así que el falso
-# positivo que motivó el ancla original (2026-08-13, punto 3 del header)
-# sigue cubierto. El costo aceptado: un comando genuinamente ajeno que
-# por coincidencia trae las palabras sueltas "gh"/"pr"/"merge" sin
-# comillas entra a validar la gramática y bloquea con el mensaje de forma
-# — sobre-bloqueo, no sub-bloqueo, la dirección segura de este archivo.
+# Anclado a posición de comando (GUARD_ANCHOR + GUARD_ENV_PREFIX), como los
+# otros guards: este guard corre en TODAS las llamadas Bash (hooks.json no lleva
+# "if"), y un comentario o un texto suelto que menciona "gh pr merge" no es una
+# invocación. Siguen contando "cd x && gh pr merge", "env gh pr merge" y
+# "$(gh pr merge …)". Un prefijo de variable de entorno partido por comillas o
+# expansiones (GH_REP""O=x gh pr merge, GH_REP${x}O=x gh pr merge) llega al texto
+# saneado como "GH_REP O=x" o "GH_REP${x}O=x": no es una asignación reconocible por
+# GUARD_ENV_PREFIX, así que el patrón acepta antes una palabra suelta seguida de
+# una palabra con "=" (cualquiera). Cuesta un falso positivo en
+# "echo X=1 gh pr merge 5", que bloquea con el mensaje de forma, no deja pasar nada.
+PMC_PREFIX='((\S+\s+)?\S*=\S*\s+)*'
+PMC_MENTION_RE="${GUARD_ANCHOR}${PMC_PREFIX}${GUARD_ENV_PREFIX}${GUARD_GH_PR_MERGE_RE}\b"
 # GUARD_GH_PR_MERGE_RE vive en hooks/lib/guard-matching.sh (movido ahí para
 # que block-admin-merge.sh lo reutilice sin duplicar el fragmento).
 
-if ! echo "$SANITIZED_COMMAND" | grep -qE "${GUARD_GH_PR_MERGE_RE}\b"; then
+# Segunda condición, SIN ancla (como en 2ae66a8), sobre TODAS las lecturas del saneo: la principal
+# del escáner, las alternativas del modo duda y la legacy (el saneo de 2ae66a8). El ancla no ve un
+# "gh pr merge" que el shell sí ejecuta cuando algo se interpone entre el separador y "gh" ("gtimeout
+# 120 gh …", "/opt/homebrew/bin/gh …", "sudo -g staff gh …", ">\"o\" gh …" donde el saneo deja ">  gh" y
+# la redirección toma "gh" como destino, "GH_REPO=a\ b gh …", "eval gh …"). El escáner puede
+# equivocarse sin declararse dudoso ("echo $[1<<EOF]" abre un heredoc donde bash lee aritmética y
+# esconde la línea siguiente), así que la lectura legacy cuenta siempre: la detección por mención es
+# monótona frente a 2ae66a8 por construcción. Costo aceptado: un comentario o un string que solo
+# mencionan "gh pr merge" bloquean con el mensaje de forma, como en 2ae66a8.
+# Y sobre el saneo de 2ae66a8 SIN cambios (guard_sanitize_frozen): la normalización de "&>" de la legacy parte
+# "-R&>/dev/null" en dos tokens y saca "gh -R&>/dev/null o/r pr merge 5" de la tolerancia de 2 tokens del patrón.
+# Si esa lectura no se obtiene (alarma agotada, perl ausente) cuenta la búsqueda laxa de gh, pr y merge sobre el
+# crudo normalizado, no la regex sobre el crudo ("gh -R&>/dev/null o/r p''r merge 5" tiene un span quoted que la parte).
+if ! echo "$SANITIZED_COMMAND" | grep -qE "$PMC_MENTION_RE" \
+  && ! echo "$SANITIZED_COMMAND" | grep -qE "${GUARD_GH_PR_MERGE_RE}\b" \
+  && ! guard_frozen_mentions "$COMMAND" "${GUARD_GH_PR_MERGE_RE}\b" gh pr merge; then
   exit 0
 fi
 
@@ -277,7 +294,7 @@ if [ -z "$EXPLICIT_REPO" ] && [ -n "$INPUT_CWD" ]; then
   PROC_CWD=$(pwd -P)
   IN_CWD=$(cd "$INPUT_CWD" 2>/dev/null && pwd -P)
   if [ -z "$IN_CWD" ] || [ "$IN_CWD" != "$PROC_CWD" ]; then
-    block "Blocked: el cwd del comando (${INPUT_CWD}) no coincide con el directorio donde corre este hook (${PROC_CWD}); sin --repo explícito el guard no sabe qué repo verificar. Usa --repo owner/repo. ${MERGE_FORM_HELP}"
+    block "Blocked: el cwd del comando no coincide con el directorio donde corre este hook (${PROC_CWD}); sin --repo explícito el guard no sabe qué repo verificar. Usa --repo owner/repo. ${MERGE_FORM_HELP}"
   fi
 fi
 

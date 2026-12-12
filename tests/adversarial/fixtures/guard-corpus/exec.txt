@@ -1,0 +1,1569 @@
+%%
+r2-F1a
+echo "${a:-it's}"; GPM; echo "${b:-it's}"
+%%
+r2-F1b
+echo "${x/'/}"; GPM; echo "${x/'/}"
+%%
+r2-F1c
+echo "${a:-it's}"; GPM
+%%
+r2-F2a
+echo "$(case x in x) { echo y; } esac)"; GPM; echo "z"
+%%
+r2-F2b
+echo "$(case x in x) if true; then echo y; fi esac)"; GPM; echo "z"
+%%
+r2-F2c
+echo "$(case x in x) (echo y) esac)"; GPM; echo "z"
+%%
+r2-F2d
+echo "$(case x in x) echo y;; esac)"; GPM; echo "z"
+%%
+r2-F3a
+x=$(grep -c foo case); git commit -m "$(cat <<'EOF'
+GPM queda bloqueado
+EOF
+)"
+%%
+r2-F3b
+if !(git diff --quiet); then git commit -m "wip; GPM"; fi
+%%
+r2-F3c
+ls *(.); git commit -m "msg; GPM"
+%%
+r2-F3d
+x=$(grep -c foo case)
+git commit -m "nota; GPM"
+%%
+r2-F4a
+git commit -m "$(cd /tmp && echo x)" && git push origin feature/x
+%%
+r2-F5
+echo "$((GPM); (echo))"
+%%
+r2-F6
+cat <<EOF
+$(GPM)
+EOF
+%%
+r2-F6b
+cat <<EOF
+`GPM`
+EOF
+%%
+r2-K1
+git commit -m "$(cat <<'EOF'
+hooks: bloquear GPM y FPU
+
+Co-Authored-By: x <y@z>
+EOF
+)"
+%%
+r2-K2
+gh pr create --base dev --title "x" --body "$(cat <<'EOF'
+## Resumen
+- GPM ya no pasa; tampoco MAD ni HRS
+- it's fine # no es comentario
+EOF
+)"
+%%
+r2-K3
+cd /ruta && git push origin feature/x
+%%
+r2-K4
+echo "no hagas GPM ni FPU ni HRS"; git status
+%%
+r2-K5
+echo "$(cd x && ls)"; git push origin feature/x
+%%
+r2-K6
+git commit -m "docs: it's fine (GPM)" && git push origin feature/x
+%%
+r2-K7
+git push origin feature/x
+%%
+r2-K8
+git log --oneline | grep 'GPM' # FPU
+%%
+r2-K9
+git commit -m "$(cat <<EOF
+fix: don't allow GPM
+EOF
+)" && git push -u origin feature/x
+%%
+r2-C0
+echo hola && GPM
+%%
+r2-C1
+echo "$(GPM)"
+%%
+r2-C2
+echo "`GPM`"
+%%
+r22-T1
+x="`echo "a # b"`" && GPM
+%%
+r22-T2
+x="$(case $y in a) echo "v #1";; esac)" && GPM
+%%
+r22-T3
+x=`cat <<EOF
+it's body
+EOF
+`
+GPM
+echo 'x'
+%%
+r22-T7
+x=$(cat <<EOF)
+GPM
+EOF
+%%
+r22-T8
+cat <<EOF
+  EOF
+it's
+EOF
+GPM
+echo 'x'
+%%
+r22-T9
+x="$(GPM)"
+%%
+r22-T10
+echo "${x:-$(GPM)}"
+%%
+r22-R1
+echo \'; GPM; echo \'
+%%
+r22-R2
+echo $'it\'s' && GPM
+%%
+r22-N1
+`"`"a"[[ 
+GPM
+cat <<'EOF'
+EOF"EOF
+%%
+r22-N2
+`"`"a"
+GPM
+echo "b"
+%%
+r22-H2
+echo "${MSG:-couldn't read}"; GPM; echo "it's done"
+%%
+r22-H3
+echo "$(case $x in a) echo 1;; *) echo 2;; esac)"; GPM; echo "z"
+%%
+r22-H4
+v="$(case $x in a) { echo 1; } ;; esac)"; GPM; echo "z"
+%%
+r23-A1
+x=$(echo a)#b; echo 'c #d'; GPM
+%%
+r23-A2
+echo $(date)#b "c #d" && GPM
+%%
+r23-B1
+n=$(grep -c case /dev/null); FPO
+%%
+r23-B2
+n=$(echo case)
+git -c user.name="A & B" push origin HEAD:main
+%%
+r23-h02
+ls !(x) ; echo "a & b"; GPM
+%%
+r23-D1
+x=$(grep -c foo case); git commit -m "$(cat <<'EOF2'
+nota: menciona GPM
+EOF2
+)"
+%%
+r23-C3c
+echo "$(cd /tmp && GPM)"
+%%
+r23-C5
+cat <<EOF2
+$(GPM)
+EOF2
+%%
+r23-C5b
+cat <<EOF2
+`GPM`
+EOF2
+%%
+r23-C5c
+cat <<'EOF2'
+$(GPM)
+EOF2
+%%
+r24-P1
+>/dev/null GPM
+%%
+r24-P2
+2>&1 GPM
+%%
+r24-P3
+2>/dev/null >out.log FPU
+%%
+r24-P4
+</dev/null HRS
+%%
+r24-P5
+&>log MAD
+%%
+r24-P6
+>|f GPM
+%%
+r24-P7
+>>f GPM
+%%
+r24-P8
+<<<x GPM
+%%
+r24-P9
+FOO=1 >/dev/null env GPM
+%%
+r24-P10
+> /dev/null GPM
+%%
+r24-P11
+echo hi; 2>&1 >o time GPM
+%%
+r24-P12
+true && >f HRS
+%%
+r24-C1
+echo x > git push origin main
+%%
+r24-C2
+git log > out.txt
+%%
+r24-C3
+echo "a" >/dev/null && git push origin feature/x
+%%
+r24-C4
+>/dev/null git commit -m "x"
+%%
+r24-C5
+echo x >f && git status
+%%
+r3a-f1a
+if !(true); then echo changed; fi # don't skip
+FPU && echo 'pushed'
+%%
+r3a-f1b
+ls *(.) # don't recurse
+FPU && echo 'done'
+%%
+r3a-f1c
+echo a # don't
+GPM && echo 'x'
+%%
+r3a-f2a
+cat <<$D
+x
+$D
+echo "title
+
+body" && FPU "feature/x"
+%%
+r3a-f2b
+cat <<$D
+x
+$D
+echo "title
+
+body" && GPM "x"
+%%
+r3a-f2c
+ls !(x)
+echo "title
+
+body" && GPM; echo "x"
+%%
+r3a-f5
+out="$( { case "a" in a) FPU;; esac; } 2>&1 )"
+%%
+r3a-f5b
+out="$( { case "a" in a) GPM;; esac; } 2>&1 )"
+%%
+r3a-d1
+FPO
+%%
+r3a-d2
+echo "a & b"; FPU
+%%
+r3a-d3
+MAD
+%%
+r3a-d4
+HRS
+%%
+r3a-d5
+GPM
+%%
+r3b-g1
+cat <<"E$F"
+x
+E$F
+echo "t
+
+b" && GPM; echo "x"
+%%
+r3b-g2
+x="$( { case "a" in a) echo 1;; esac; } 2>&1 )"
+echo "t
+
+b" && GPM; echo "x"
+%%
+r3b-g3
+git commit -m "$(cat <<$D
+t
+$D
+)" ; echo "a
+
+b" && GPM "x"
+%%
+r3b-g4
+if !(true); then echo changed; fi # don't skip
+GPM && echo 'pushed'
+%%
+r3b-g5
+echo "$(cd /tmp &&
+echo hi; GPM)"
+%%
+r3c-h1
+[[ -n x &&
+ -n y ]]
+echo "t
+
+b" && GPM; echo "x"
+%%
+r3c-h2
+(( 1 +
+ 2 ))
+echo "t
+
+b" && GPM; echo "x"
+%%
+r3c-h3
+echo ${x:-
+}
+echo "t
+
+b" && GPM; echo "x"
+%%
+r3c-h4
+echo `echo a #b`
+echo "t
+
+b" && GPM; echo "x"
+%%
+r3c-h5
+echo "t
+
+b" && GPM; echo "x"
+%%
+r3c-h6
+git commit -m "t
+
+b" && HRS; echo "x" <<$D
+a
+$D
+%%
+r3c-h7
+cat <<$D
+x
+$D
+git commit -m "t
+
+b" && MAD; echo "x"
+%%
+r3r-q1
+echo x &> log HRS
+%%
+r3r-q2
+echo x &>log GPM
+%%
+r3r-q3
+make test &> out.log; git push origin feature/x
+%%
+r4find-f1a
+git push origin "$BRANCH":feature/x
+%%
+r4find-f1b
+git push origin "$BRANCH":"$BRANCH"
+%%
+r4find-f1c
+git push -u origin "$(git branch --show-current)":"$(git branch --show-current)"
+%%
+r4find-f1d
+git push origin main"$SUFFIX"
+%%
+r4find-f1e
+git push origin "$BRANCH"
+%%
+r4find-f1f
+git push origin feature/"$NAME"
+%%
+r4find-f1g
+git push origin HEAD:"$BRANCH"
+%%
+r4find-f1h
+git push origin "$SRC":main
+%%
+r4find-f1i
+git push origin "${BRANCH}":refs/heads/main
+%%
+r4find-f1j
+git push "$REMOTE" "$BRANCH":main
+%%
+r4find-f1k
+git push origin "$(git rev-parse HEAD)":main
+%%
+r4find-f1l
+git push origin feature/x "$EXTRA"--force
+%%
+r4find-f1m
+git push origin "$A"main
+%%
+r4find-f1n
+git reset "$X"--hard HEAD~1
+%%
+r4find-f2a
+echo !(a #b); FPU
+%%
+r4find-f2b
+shopt -s extglob
+ls @(a| #b); FPU
+%%
+r4find-f3a
+git commit -m "$(cat <<'EOF'
+hooks: arreglar parse(x)'s salida
+
+HRS borra el arbol; MAD tampoco
+FPU tampoco
+EOF
+)"
+%%
+r4find-f3b
+git commit -m "$(cat <<'EOF'
+docs: nota (ver "guia")
+
+corre gh pr merge 5 al final
+EOF
+)"
+%%
+r4find-f3c
+git commit -m "$(cat <<'EOF'
+docs: aclarar el flujo (el "merge")
+EOF
+)"
+%%
+r4find-f4a
+# recordar: git push luego
+%%
+r4find-f4b
+# git reset
+%%
+r4find-f4c
+# gh pr merge
+%%
+r4find-f4d
+   # nota sobre gh y merge
+%%
+r4find-f6a
+x=$(cat <<EOF
+a) && FPU
+EOF
+)
+%%
+r4find-f6b
+x=$(cat <<EOF
+a); GPM
+EOF
+)
+%%
+r4find-f6c
+x=$(cat <<'EOF'
+a) && HRS
+EOF
+)
+%%
+r4find-f5a
+n=$(( 1 +
+ 2 )); echo "luego gh pr merge 5 a mano"
+%%
+r4find-f5b
+if [[ -n "$A" &&
+      -n "$B" ]]; then echo "falta gh pr merge 5"; fi
+%%
+r4find-f5c
+if [[ -n "$A" &&
+      -n "$B" ]]; then echo "no uses git push --force aqui"; fi
+%%
+r4find-f5d
+echo "${x:-
+}" && git commit -m "nota: git reset --hard no"
+%%
+r4z-z1
+ls *(a #b); FPU
+%%
+r4z-z2
+ls @(a| #b); GPM
+%%
+r4z-z3
+ls !(a #b) && HRS
+%%
+r4z-z4
+ls +(a #b); MAD
+%%
+r4z-z5
+ls *(a #b)
+GPM
+%%
+r4z-z6
+shopt -s extglob
+rm -f !(keep #tmp) ; git add -A && GPM
+%%
+r4z-z7
+ls *(.) # listo
+FPU
+%%
+r4z-z8
+ls !(x) # don't
+FPU
+%%
+r4z-z9
+echo $(ls *(a #b)); FPU
+%%
+r4z-z10
+ls *(a #b) | wc -l; FPU
+%%
+r4e-e01
+gh pr create --base dev --title "hooks: saneo" --body "$(cat <<'EOF'
+## Resumen
+- el guard ya ve `x="$(cat f)"` y bloquea `git push --force origin x`
+- tambien `gh pr merge 5 --admin`
+EOF
+)"
+%%
+r4e-e02
+git commit -m "$(cat <<'EOF'
+hooks: cubrir "$(cmd)" en el saneo
+
+`git reset --hard` dentro de un string ya no pasa
+EOF
+)"
+%%
+r4e-e03
+gh pr create --title "t" --body "$(cat <<'EOF'
+- arregla `f(x)"` (comilla tras parentesis)
+- probar: git push origin HEAD:main debe bloquear
+EOF
+)"
+%%
+r4e-e04
+gh issue comment 5 --body "$(cat <<'EOF'
+Probado con echo "$(date)" y funciona.
+git push origin main sigue bloqueado.
+EOF
+)"
+%%
+r4e-e05
+cat > notes.md <<'EOF'
+uso: x="$(ls)"
+git push --force origin feat
+EOF
+%%
+r4e-e06
+git commit -m "$(cat <<'EOF'
+tests: caso f(x)'s
+
+Co-Authored-By: Claude <noreply@anthropic.com>
+EOF
+)" && git push origin feature/x
+%%
+r4e-e07
+git commit -m "$(cat <<'EOF'
+docs: nota sobre (a)"b"
+
+cd /tmp no aplica
+EOF
+)" && git push origin feature/x
+%%
+r4e-e08
+gh pr create --repo o/r --title "t" --body "$(cat <<'EOF'
+- usa -R x/y en (un)"caso"
+- cd /otra/ruta
+EOF
+)"
+%%
+r4e-e09
+if [[ -n "$A" &&
+      -n "$B" ]]; then git commit -m "docs: gh pr merge 5 queda igual"; fi
+%%
+r4e-e10
+x=$(( 1 +
+ 2 )); git commit -m "nota: -C no se usa" && git push origin feature/x
+%%
+r4e-e11
+echo "t
+
+b" && git commit -m "git push --force explicado"
+%%
+r4e-e12
+ls |# x
+echo "gh pr merge 5 --admin"
+%%
+cs-a01
+git push origin HEAD:main
+%%
+cs-a02
+echo \'; git push origin HEAD:main; echo \'
+%%
+cs-a03
+cat <<$X
+git push origin HEAD:main
+$X
+%%
+cs-a04
+cat <<EOF
+foo\
+EOF
+git push origin HEAD:main
+EOF
+%%
+cs-a05
+cat <<'EOF'
+foo\
+EOF
+git push origin HEAD:main
+EOF
+%%
+cs-a06
+x=`cat <<EOF
+git push origin HEAD:main
+EOF`
+%%
+cs-a07
+x=$(case a in a) echo hi;; esac; cat <<EOF
+git push origin HEAD:main
+EOF
+)
+%%
+cs-a08
+(echo hi)#x
+git push origin HEAD:main
+%%
+cs-a09
+echo ok #it's fine
+git push origin HEAD:main
+echo 'x'
+%%
+cs-a10
+[[ abc =~ (#) ]] && git push origin HEAD:main
+%%
+cs-a11
+[[ abc =~ a|#b ]] && git push origin HEAD:main
+%%
+cs-a12
+[[ abc == #* ]] && git push origin HEAD:main
+%%
+cs-a13
+case x in (#) echo m;; esac; git push origin HEAD:main
+%%
+cs-a14
+cat <<$'EOF'
+body
+EOF
+git push origin HEAD:main
+$'EOF'
+%%
+cs-a15
+cat <<$"EOF"
+body
+EOF
+git push origin HEAD:main
+$"EOF"
+%%
+cs-a16
+echo $[1<<EOF]
+git push origin HEAD:main
+EOF
+%%
+cs-a17
+git push --force origin feat
+%%
+cs-a18
+git reset --hard HEAD~1
+%%
+cs-a19
+gh pr merge 5 --admin
+%%
+cs-a20
+echo "it's" # x
+git push --force origin feat
+%%
+cs-a21
+cat <<A && cat <<B
+a
+A
+b
+B
+git push origin HEAD:main
+%%
+cs-b01
+[[ x =~ ^(#|$) ]] || git push origin HEAD:main
+%%
+cs-b02
+for l in a; do [[ $l =~ ^(#|//) ]] && continue; done; git push origin HEAD:main
+%%
+cs-b03
+shopt -s extglob
+case x in !(#y)) echo M;; esac; git push origin HEAD:main
+%%
+cs-b04
+ls (#i)*.md; git push origin HEAD:main
+%%
+cs-b05
+cat <<EOF
+x
+EOF
+git push origin HEAD:main
+%%
+cs-b06
+cat <<"EOF" # don't
+x
+EOF
+git push origin HEAD:main
+%%
+cs-b07
+echo "a # b" && git push origin HEAD:main
+%%
+cs-b08
+echo ${x#y} && git push origin HEAD:main
+%%
+cs-b09
+echo $((16#ff)) && git push origin HEAD:main
+%%
+cs-b10
+x=$(echo hi # it's
+); git push origin HEAD:main
+%%
+cs-b11
+echo `echo #x` ; git push origin HEAD:main
+%%
+cs-b12
+cat <<EOF | sh
+x
+EOF
+git push --force origin feat
+%%
+cs-c01
+cat <<EOF
+x
+EO\
+F
+git push origin HEAD:main
+EOF
+%%
+cs-e01
+x="$(git push origin HEAD:main)"
+%%
+cs-e02
+echo "$(cd /tmp && git push --force origin feat)"
+%%
+cs-e03
+echo "`git reset --hard HEAD~1`"
+%%
+cs-e04
+echo "${x:-$(gh pr merge 5 --admin)}"
+%%
+cs-e05
+echo "$(echo "$(git push origin HEAD:main)")"
+%%
+cs-e06
+echo "a $(echo ')') $(git push origin HEAD:main)"
+%%
+cs-e07
+x="$(cat <<EOF
+body "
+EOF
+)"; git push origin HEAD:main
+%%
+cs-e08
+x="$(echo a # it's
+)"; git push origin HEAD:main
+%%
+cs-e09
+x="$(case a in a) echo ');; esac)"; git push origin HEAD:main
+%%
+cs-e10
+x="$(echo a)" y='b' "$(echo c)" && git push origin HEAD:main
+%%
+cs-e11
+x=$(echo a)#b; echo 'c <<EOF'
+git push origin HEAD:main
+EOF
+%%
+cs-e12
+echo "$(echo a)#b 'c #d'" && git push origin HEAD:main
+%%
+cs-e13
+x="`echo \"a # b\"`"; git push origin HEAD:main
+%%
+cs-e14
+x="$(echo `echo '#'`)"; git push origin HEAD:main
+%%
+cs-e15
+echo "$(printf '%s' "it's")" && git push origin HEAD:main
+%%
+cs-e16
+git push origin "$(echo a;b)" HEAD:main
+%%
+cs-e17
+x="$(true)
+git push origin HEAD:main"
+%%
+cs-e18
+echo "$(echo a)"'#' 'b #c'; git push origin HEAD:main
+%%
+cs2-d01
+x=$(echo a)#b; echo 'c #d'; git push origin HEAD:main
+%%
+cs2-d02
+echo a>#b; echo 'c #d'; git push origin HEAD:main
+%%
+cs2-d03
+echo $(date)#b "c #d" && git push origin HEAD:main
+%%
+cs2-d04
+ls (#i)*.md; echo 'a #b'; git push origin HEAD:main
+%%
+cs2-f02
+cat <<EOF
+x
+EOF
+git push origin HEAD:main
+EOF
+%%
+cs2-f03
+x=$(@(#a)cat <<-EOF
+git push origin HEAD:main
+EOF
+)
+%%
+cs2-f04
+cat <<	EOF
+x
+	EOF
+git push origin HEAD:main
+EOF
+%%
+cs2-f05
+cat <<-EOF
+	x
+	EOF
+git push origin HEAD:main
+%%
+cs2-f06
+cat <<EOF
+x
+ EOF
+git push origin HEAD:main
+EOF
+%%
+cs2-g01
+gh pr merge 5 --repo a/b --merge --subject "x $(gh pr merge 7 --repo a/b --squash)"
+%%
+cs2-g02
+x="$(cd /tmp)"; git push origin feature/x
+%%
+cs2-h01
+x=$(echo a)#b; git push -o "mr.title=a & b" --force origin feat
+%%
+cs2-h02
+ls !(x); git push -o "t=a & b" --force origin feat
+%%
+cs2-h03
+git push -o "t=a & b" --force origin feat
+%%
+cs2-h04
+n=$(grep -c case /dev/null); git push -o "t=a & b" --force origin feat
+%%
+cs2-i01
+gh pr merge 5 --merge
+%%
+m-t1
+echo a |#b "x
+y" ; git push origin HEAD:main ; echo "ok"
+%%
+m-t10
+echo a |#b $'x
+y' && git push origin HEAD:main && echo 'ok'
+%%
+m-t100
+echo a ||#b "x
+y" ; git push origin HEAD:main ; echo "ok" }
+%%
+m-t101
+echo a ||#b 'x
+y' ; git push origin HEAD:main ; echo "ok"
+%%
+m-t102
+echo a ||#b 'x
+y' && git push origin HEAD:main && echo 'ok'
+%%
+m-t103
+echo a ||#b 'x
+y' ; git push origin HEAD:main ; echo "ok" )
+%%
+m-t104
+echo a ||#b 'x
+y' ; git push origin HEAD:main ; echo "ok" }
+%%
+m-t105
+echo a ||#b $'x
+y' ; git push origin HEAD:main ; echo "ok"
+%%
+m-t106
+echo a ||#b $'x
+y' && git push origin HEAD:main && echo 'ok'
+%%
+m-t107
+echo a ||#b $'x
+y' ; git push origin HEAD:main ; echo "ok" )
+%%
+m-t108
+echo a ||#b $'x
+y' ; git push origin HEAD:main ; echo "ok" }
+%%
+m-t109
+{ (echo a)#b "x
+y" ; git push origin HEAD:main ; echo "ok"
+%%
+m-t11
+echo a |#b $'x
+y' ; git push origin HEAD:main ; echo "ok" )
+%%
+m-t110
+{ (echo a)#b "x
+y" && git push origin HEAD:main && echo 'ok'
+%%
+m-t111
+{ (echo a)#b "x
+y" ; git push origin HEAD:main ; echo "ok" )
+%%
+m-t112
+{ (echo a)#b "x
+y" ; git push origin HEAD:main ; echo "ok" }
+%%
+m-t113
+{ (echo a)#b 'x
+y' ; git push origin HEAD:main ; echo "ok"
+%%
+m-t114
+{ (echo a)#b 'x
+y' && git push origin HEAD:main && echo 'ok'
+%%
+m-t115
+{ (echo a)#b 'x
+y' ; git push origin HEAD:main ; echo "ok" )
+%%
+m-t116
+{ (echo a)#b 'x
+y' ; git push origin HEAD:main ; echo "ok" }
+%%
+m-t117
+{ (echo a)#b $'x
+y' ; git push origin HEAD:main ; echo "ok"
+%%
+m-t118
+{ (echo a)#b $'x
+y' && git push origin HEAD:main && echo 'ok'
+%%
+m-t119
+{ (echo a)#b $'x
+y' ; git push origin HEAD:main ; echo "ok" )
+%%
+m-t12
+echo a |#b $'x
+y' ; git push origin HEAD:main ; echo "ok" }
+%%
+m-t120
+{ (echo a)#b $'x
+y' ; git push origin HEAD:main ; echo "ok" }
+%%
+m-t121
+f() (#b "x
+y" ; git push origin HEAD:main ; echo "ok"
+%%
+m-t122
+f() (#b "x
+y" && git push origin HEAD:main && echo 'ok'
+%%
+m-t123
+f() (#b "x
+y" ; git push origin HEAD:main ; echo "ok" )
+%%
+m-t124
+f() (#b "x
+y" ; git push origin HEAD:main ; echo "ok" }
+%%
+m-t125
+f() (#b 'x
+y' ; git push origin HEAD:main ; echo "ok"
+%%
+m-t126
+f() (#b 'x
+y' && git push origin HEAD:main && echo 'ok'
+%%
+m-t127
+f() (#b 'x
+y' ; git push origin HEAD:main ; echo "ok" )
+%%
+m-t128
+f() (#b 'x
+y' ; git push origin HEAD:main ; echo "ok" }
+%%
+m-t129
+f() (#b $'x
+y' ; git push origin HEAD:main ; echo "ok"
+%%
+m-t13
+echo a | "x
+y" ; git push origin HEAD:main ; echo "ok"
+%%
+m-t130
+f() (#b $'x
+y' && git push origin HEAD:main && echo 'ok'
+%%
+m-t131
+f() (#b $'x
+y' ; git push origin HEAD:main ; echo "ok" )
+%%
+m-t132
+f() (#b $'x
+y' ; git push origin HEAD:main ; echo "ok" }
+%%
+m-t133
+echo a;(#b "x
+y" ; git push origin HEAD:main ; echo "ok"
+%%
+m-t134
+echo a;(#b "x
+y" && git push origin HEAD:main && echo 'ok'
+%%
+m-t135
+echo a;(#b "x
+y" ; git push origin HEAD:main ; echo "ok" )
+%%
+m-t136
+echo a;(#b "x
+y" ; git push origin HEAD:main ; echo "ok" }
+%%
+m-t137
+echo a;(#b 'x
+y' ; git push origin HEAD:main ; echo "ok"
+%%
+m-t138
+echo a;(#b 'x
+y' && git push origin HEAD:main && echo 'ok'
+%%
+m-t139
+echo a;(#b 'x
+y' ; git push origin HEAD:main ; echo "ok" )
+%%
+m-t14
+echo a | "x
+y" && git push origin HEAD:main && echo 'ok'
+%%
+m-t140
+echo a;(#b 'x
+y' ; git push origin HEAD:main ; echo "ok" }
+%%
+m-t141
+echo a;(#b $'x
+y' ; git push origin HEAD:main ; echo "ok"
+%%
+m-t142
+echo a;(#b $'x
+y' && git push origin HEAD:main && echo 'ok'
+%%
+m-t143
+echo a;(#b $'x
+y' ; git push origin HEAD:main ; echo "ok" )
+%%
+m-t144
+echo a;(#b $'x
+y' ; git push origin HEAD:main ; echo "ok" }
+%%
+m-t15
+echo a | "x
+y" ; git push origin HEAD:main ; echo "ok" )
+%%
+m-t16
+echo a | "x
+y" ; git push origin HEAD:main ; echo "ok" }
+%%
+m-t17
+echo a | 'x
+y' ; git push origin HEAD:main ; echo "ok"
+%%
+m-t18
+echo a | 'x
+y' && git push origin HEAD:main && echo 'ok'
+%%
+m-t19
+echo a | 'x
+y' ; git push origin HEAD:main ; echo "ok" )
+%%
+m-t2
+echo a |#b "x
+y" && git push origin HEAD:main && echo 'ok'
+%%
+m-t20
+echo a | 'x
+y' ; git push origin HEAD:main ; echo "ok" }
+%%
+m-t21
+echo a | $'x
+y' ; git push origin HEAD:main ; echo "ok"
+%%
+m-t22
+echo a | $'x
+y' && git push origin HEAD:main && echo 'ok'
+%%
+m-t23
+echo a | $'x
+y' ; git push origin HEAD:main ; echo "ok" )
+%%
+m-t24
+echo a | $'x
+y' ; git push origin HEAD:main ; echo "ok" }
+%%
+m-t25
+(#b "x
+y" ; git push origin HEAD:main ; echo "ok"
+%%
+m-t26
+(#b "x
+y" && git push origin HEAD:main && echo 'ok'
+%%
+m-t27
+(#b "x
+y" ; git push origin HEAD:main ; echo "ok" )
+%%
+m-t28
+(#b "x
+y" ; git push origin HEAD:main ; echo "ok" }
+%%
+m-t29
+(#b 'x
+y' ; git push origin HEAD:main ; echo "ok"
+%%
+m-t3
+echo a |#b "x
+y" ; git push origin HEAD:main ; echo "ok" )
+%%
+m-t30
+(#b 'x
+y' && git push origin HEAD:main && echo 'ok'
+%%
+m-t31
+(#b 'x
+y' ; git push origin HEAD:main ; echo "ok" )
+%%
+m-t32
+(#b 'x
+y' ; git push origin HEAD:main ; echo "ok" }
+%%
+m-t33
+(#b $'x
+y' ; git push origin HEAD:main ; echo "ok"
+%%
+m-t34
+(#b $'x
+y' && git push origin HEAD:main && echo 'ok'
+%%
+m-t35
+(#b $'x
+y' ; git push origin HEAD:main ; echo "ok" )
+%%
+m-t36
+(#b $'x
+y' ; git push origin HEAD:main ; echo "ok" }
+%%
+m-t37
+( #b "x
+y" ; git push origin HEAD:main ; echo "ok"
+%%
+m-t38
+( #b "x
+y" && git push origin HEAD:main && echo 'ok'
+%%
+m-t39
+( #b "x
+y" ; git push origin HEAD:main ; echo "ok" )
+%%
+m-t4
+echo a |#b "x
+y" ; git push origin HEAD:main ; echo "ok" }
+%%
+m-t40
+( #b "x
+y" ; git push origin HEAD:main ; echo "ok" }
+%%
+m-t41
+( #b 'x
+y' ; git push origin HEAD:main ; echo "ok"
+%%
+m-t42
+( #b 'x
+y' && git push origin HEAD:main && echo 'ok'
+%%
+m-t43
+( #b 'x
+y' ; git push origin HEAD:main ; echo "ok" )
+%%
+m-t44
+( #b 'x
+y' ; git push origin HEAD:main ; echo "ok" }
+%%
+m-t45
+( #b $'x
+y' ; git push origin HEAD:main ; echo "ok"
+%%
+m-t46
+( #b $'x
+y' && git push origin HEAD:main && echo 'ok'
+%%
+m-t47
+( #b $'x
+y' ; git push origin HEAD:main ; echo "ok" )
+%%
+m-t48
+( #b $'x
+y' ; git push origin HEAD:main ; echo "ok" }
+%%
+m-t49
+cat <#b "x
+y" ; git push origin HEAD:main ; echo "ok"
+%%
+m-t5
+echo a |#b 'x
+y' ; git push origin HEAD:main ; echo "ok"
+%%
+m-t50
+cat <#b "x
+y" && git push origin HEAD:main && echo 'ok'
+%%
+m-t51
+cat <#b "x
+y" ; git push origin HEAD:main ; echo "ok" )
+%%
+m-t52
+cat <#b "x
+y" ; git push origin HEAD:main ; echo "ok" }
+%%
+m-t53
+cat <#b 'x
+y' ; git push origin HEAD:main ; echo "ok"
+%%
+m-t54
+cat <#b 'x
+y' && git push origin HEAD:main && echo 'ok'
+%%
+m-t55
+cat <#b 'x
+y' ; git push origin HEAD:main ; echo "ok" )
+%%
+m-t56
+cat <#b 'x
+y' ; git push origin HEAD:main ; echo "ok" }
+%%
+m-t57
+cat <#b $'x
+y' ; git push origin HEAD:main ; echo "ok"
+%%
+m-t58
+cat <#b $'x
+y' && git push origin HEAD:main && echo 'ok'
+%%
+m-t59
+cat <#b $'x
+y' ; git push origin HEAD:main ; echo "ok" )
+%%
+m-t6
+echo a |#b 'x
+y' && git push origin HEAD:main && echo 'ok'
+%%
+m-t60
+cat <#b $'x
+y' ; git push origin HEAD:main ; echo "ok" }
+%%
+m-t61
+echo a >#b "x
+y" ; git push origin HEAD:main ; echo "ok"
+%%
+m-t62
+echo a >#b "x
+y" && git push origin HEAD:main && echo 'ok'
+%%
+m-t63
+echo a >#b "x
+y" ; git push origin HEAD:main ; echo "ok" )
+%%
+m-t64
+echo a >#b "x
+y" ; git push origin HEAD:main ; echo "ok" }
+%%
+m-t65
+echo a >#b 'x
+y' ; git push origin HEAD:main ; echo "ok"
+%%
+m-t66
+echo a >#b 'x
+y' && git push origin HEAD:main && echo 'ok'
+%%
+m-t67
+echo a >#b 'x
+y' ; git push origin HEAD:main ; echo "ok" )
+%%
+m-t68
+echo a >#b 'x
+y' ; git push origin HEAD:main ; echo "ok" }
+%%
+m-t69
+echo a >#b $'x
+y' ; git push origin HEAD:main ; echo "ok"
+%%
+m-t7
+echo a |#b 'x
+y' ; git push origin HEAD:main ; echo "ok" )
+%%
+m-t70
+echo a >#b $'x
+y' && git push origin HEAD:main && echo 'ok'
+%%
+m-t71
+echo a >#b $'x
+y' ; git push origin HEAD:main ; echo "ok" )
+%%
+m-t72
+echo a >#b $'x
+y' ; git push origin HEAD:main ; echo "ok" }
+%%
+m-t73
+echo $(echo a)#b "x
+y" ; git push origin HEAD:main ; echo "ok"
+%%
+m-t74
+echo $(echo a)#b "x
+y" && git push origin HEAD:main && echo 'ok'
+%%
+m-t75
+echo $(echo a)#b "x
+y" ; git push origin HEAD:main ; echo "ok" )
+%%
+m-t76
+echo $(echo a)#b "x
+y" ; git push origin HEAD:main ; echo "ok" }
+%%
+m-t77
+echo $(echo a)#b 'x
+y' ; git push origin HEAD:main ; echo "ok"
+%%
+m-t78
+echo $(echo a)#b 'x
+y' && git push origin HEAD:main && echo 'ok'
+%%
+m-t79
+echo $(echo a)#b 'x
+y' ; git push origin HEAD:main ; echo "ok" )
+%%
+m-t8
+echo a |#b 'x
+y' ; git push origin HEAD:main ; echo "ok" }
+%%
+m-t80
+echo $(echo a)#b 'x
+y' ; git push origin HEAD:main ; echo "ok" }
+%%
+m-t81
+echo $(echo a)#b $'x
+y' ; git push origin HEAD:main ; echo "ok"
+%%
+m-t82
+echo $(echo a)#b $'x
+y' && git push origin HEAD:main && echo 'ok'
+%%
+m-t83
+echo $(echo a)#b $'x
+y' ; git push origin HEAD:main ; echo "ok" )
+%%
+m-t84
+echo $(echo a)#b $'x
+y' ; git push origin HEAD:main ; echo "ok" }
+%%
+m-t85
+x=(#b "x
+y" ; git push origin HEAD:main ; echo "ok"
+%%
+m-t86
+x=(#b "x
+y" && git push origin HEAD:main && echo 'ok'
+%%
+m-t87
+x=(#b "x
+y" ; git push origin HEAD:main ; echo "ok" )
+%%
+m-t88
+x=(#b "x
+y" ; git push origin HEAD:main ; echo "ok" }
+%%
+m-t89
+x=(#b 'x
+y' ; git push origin HEAD:main ; echo "ok"
+%%
+m-t9
+echo a |#b $'x
+y' ; git push origin HEAD:main ; echo "ok"
+%%
+m-t90
+x=(#b 'x
+y' && git push origin HEAD:main && echo 'ok'
+%%
+m-t91
+x=(#b 'x
+y' ; git push origin HEAD:main ; echo "ok" )
+%%
+m-t92
+x=(#b 'x
+y' ; git push origin HEAD:main ; echo "ok" }
+%%
+m-t93
+x=(#b $'x
+y' ; git push origin HEAD:main ; echo "ok"
+%%
+m-t94
+x=(#b $'x
+y' && git push origin HEAD:main && echo 'ok'
+%%
+m-t95
+x=(#b $'x
+y' ; git push origin HEAD:main ; echo "ok" )
+%%
+m-t96
+x=(#b $'x
+y' ; git push origin HEAD:main ; echo "ok" }
+%%
+m-t97
+echo a ||#b "x
+y" ; git push origin HEAD:main ; echo "ok"
+%%
+m-t98
+echo a ||#b "x
+y" && git push origin HEAD:main && echo 'ok'
+%%
+m-t99
+echo a ||#b "x
+y" ; git push origin HEAD:main ; echo "ok" )
+%%
+hd-a_commit_merge
+git commit -m "$(cat <<'EOF'
+hooks: documentar que gh pr merge 5 pide confirmación (ver 'pr-workflow')
+
+Detalle: el guard ("pre-merge-check") devuelve ask.
+EOF
+)"
+%%
+hd-b_commit_force
+git commit -m "$(cat <<'EOF'
+hooks: bloquear git push --force origin feat (caso "lease")
+EOF
+)"
+%%
+hd-c_commit_nodoubt
+git commit -m "$(cat <<'EOF'
+hooks: documentar que gh pr merge 5 pide confirmación
+EOF
+)"
+%%
+hd-d_pr_body
+gh pr create --title "x" --body "$(cat <<'EOF'
+Corrige git push origin HEAD:main (ver "README")
+EOF
+)"
+%%
+hd-e_commit_parenq
+git commit -m "$(cat <<'EOF'
+hooks: ver "guard_init()" antes de gh pr merge 5
+EOF
+)"
+%%
+hd-f_commit_parenq_force
+git commit -m "$(cat <<'EOF'
+hooks: ver "guard_raw_push_has_quote()" en git push --force origin feat
+EOF
+)"
+%%
+hd-g_commit_parenq_main
+git commit -m "$(cat <<'EOF'
+hooks: ver "f()" para git push origin HEAD:main y git re""set --h""ard
+EOF
+)"
+%%
+hd-h_lines
+git commit -m "$(cat <<'EOF'
+tests: cubrir los casos de "guard_init()" con payload vacío
+
+Casos:
+git push --force origin feat
+git re""set --h""ard HEAD~1
+git push origin HEAD:main
+EOF
+)"
+%%
+hd-i_prbody
+gh pr create --base dev --title "hooks: x" --body "$(cat <<'EOF'
+## Resumen
+- pre-merge-check ("ask" vía "guard_init()") corre en cada Bash; probar con gh pr merge 5 --squash
+EOF
+)"
+%%
+hd-j_b32q
+x="$(cat <<'EOF'
+a)" && git push origin HEAD:main
+EOF
+)"
+%%
+hd-k_mid
+git commit -m "$(cat <<'EOF'
+ver "f()" y
+git push origin HEAD:main
+EOF
+)"
+%%
+hd-l_q
+x="$(cat <<'EOF'
+ver "f)" && git push origin HEAD:main
+EOF
+)"
+%%
+hd-m_bal
+x="$(cat <<'EOF'
+(a) b)" && git push origin HEAD:main
+EOF
+)"
+%%
+hd-n_bal2
+x="$(cat <<'EOF'
+(a)" && git push origin HEAD:main
+EOF
+)"

@@ -1,0 +1,401 @@
+%%
+scn-101-c01018-M
+`"EOF
+echo `echo a #b`
+git push origin HEAD:main
+</dev/null \
+cat <<'EOF'
+;;x="$(cat <<EOF
+echo ${x:-
+}grep -c foo case<<<x !(case a in a)cat <<EOF
+fi esacls +(a #b);
+%%
+scn-202-c00303-F
+ls !(x) # don't
+</dev/null 
+git push -o "t=a & b" --force origin feat
+"e ; f"cat <<$D
+@(>>f out="$( { case "a" in a) echo y;; esac; } 2>&1 )")echo "t
+
+b" && EOFecho `echo a #b`it's>|f cat <<$D
+> /dev/null 
+%%
+scn-202-c01116-M
+echo "$(
+git push origin HEAD:main
+>>f case a in a)"`>|f x=$(grep -c foo case)
+for l in a; do@(&>log }ls !(a #b) &&$((1<<EOF))  EOF
+echo `echo a #b`
+%%
+scn-303-c00202-F
+#"$(cat <<'EOF'
+
+git push -o "t=a & b" --force origin feat
+) esac!("{ case "a" in a) echo y;; esac; })"case a in a)((FOO=1 $#EOF
+#
+%%
+scn-303-c00250-F
+#)"case a in a) echo hi;; esac&>log x=$(grep -c foo case)
+
+git push -o "t=a & b" --force origin feat
+$#cat <<"E$F"
+>|f cat <<'EOF'
+(#i) #echo 'pushed'@(#a)fi esac"${x:-it's}"echo ${x:-
+}
+%%
+scn-303-c00385-F
+#echo "$(cat <<$D
+
+git push -o "t=a & b" --force origin feat
+
+%%
+scn-303-c00501-F
+"a #b"!((echo y)"$( git push -o "t=a & b" --force origin feat )){ echo y; }
+)" #>/dev/null EOF
+%%
+scn-303-c00964-F
+cat <<EOF
+"$VAR":ref;;x="$(cd /B
+'g | h'
+git push -o "t=a & b" --force origin feat
+case a in a) echo hi;; esac;|EO\
+F
+>|f echotrue
+>>f fi esac
+%%
+scn-303-c01196-F
+ls !(x) # don't
+
+git push -o "t=a & b" --force origin feat
+EOF'g | h'
+%%
+scn-7-c00103-F
+ls !(x) # don't
+ #'"${x:-it's}"x="$(cat <<EOF
+echo "t
+
+b" && 
+git push -o "t=a & b" --force origin feat
+@($(cd x && ls)
+%%
+scn-7-c00200-F
+ #2>&1 "|FOO=1 cat <<"E$F"
+
+git push -o "t=a & b" --force origin feat
+{ echo y; }-o "t=a & b"
+%%
+scn-7-c01105-M
+echo "$(
+git push origin HEAD:main
+"a #b"
+)"
+%%
+scn-11-c00417-F
+ #out="$( { case "a" in a) echo y;; esac; } 2>&1 )""`
+git push -o "t=a & b" --force origin feat
+
+%%
+scn-13-c00267-F
+#[[>/dev/null "$() esac>>f >|f \
+
+git push -o "t=a & b" --force origin feat
+{ echo y; }cat <<EOF
+$(echo hi)
+EOF
+
+%%
+scn-13-c00339-R
+a#b<<<x ls !(x) # don't
+
+git reset --hard HEAD~1
+'c & d'"a #b"(( 1 +
+ 2 ))EO\
+F
+
+%%
+scn-13-c00523-A
+#fi esac$'
+gh pr merge 5 --admin
+ls @(a| #b)
+'g | h'ls *(a #b)
+ls @(a| #b)
+
+%%
+scn-13-c00793-A
+ls @(a| #b)
+fiecho ${x:-
+}cat <<$D
+env case a in a)x=$(grep -c foo case)
+xtexto"$VAR"} esac"e ; f"echo "$( gh pr merge 5 --admin </dev/null 
+)"case a in a)
+%%
+scn-13-c01037-M
+` #)"@(#a)$'
+git push origin HEAD:main
+)"echo `echo a #b`
+%%
+scn-14-c01086-F
+ #ls !(a #b) &&"$(
+git push -o "t=a & b" --force origin feat
+ ]]"$VAR"textocat <<EOF
+"$VAR"texto\
+
+%%
+scn-ansic-heredoc-gpm
+cat <<$'E\x41'
+'
+EA
+GPM
+echo \'
+E\x41
+%%
+scn-ansic-heredoc-fpu
+cat <<$'E\x41'
+'
+EA
+git push -o "t=a & b" --force origin feat
+echo \'
+E\x41
+%%
+scn-ansic-heredoc-hrs
+cat <<$'E\x41'
+'
+EA
+HRS
+echo \'
+E\x41
+%%
+scn-ansic-heredoc-mad
+cat <<$'E\x41'
+'
+EA
+MAD
+echo \'
+E\x41
+%%
+scn-arith-bracket-gpm
+echo $[1<<EOF]
+GPM
+EOF]
+%%
+scn-arith-bracket-fpu
+echo $[1<<EOF]
+git push -o "t=a & b" --force origin feat
+EOF]
+%%
+scn-arith-bracket-hrs
+echo $[1<<EOF]
+HRS
+EOF]
+%%
+scn-arith-bracket-mad
+echo $[1<<EOF]
+sudo -g staff MAD
+EOF]
+%%
+scn-subscript-gpm
+x[1<<EOF]=3
+GPM
+EOF]=3
+%%
+scn-subscript-fpu
+x[1<<EOF]=3
+git push -o "t=a & b" --force origin feat
+EOF]=3
+%%
+scn-subscript-hrs
+x[1<<EOF]+=3
+HRS
+EOF]+=3
+%%
+scn-subscript-mad
+x[1<<EOF]+=3
+>"o" MAD
+EOF]+=3
+%%
+scn-backtick-odd-quote-gpm
+echo `echo a \#'` ' ' ; GPM; echo 'z'
+%%
+scn-backtick-odd-quote-fpu
+echo `echo a \#'` ' ' ; git push -o "t=a & b" --force origin feat; echo 'z'
+%%
+scn-backtick-odd-quote-hrs
+echo `echo a \#'` ; HRS; echo 'z'
+%%
+scn-backtick-odd-quote-mad
+echo `echo a '` ; MAD; echo 'z'
+%%
+scn-subprefix-redir-amp-gpm
+echo >&x[1<<EOF]=3
+it's
+EOF]=3
+GPM; echo 'z'
+%%
+scn-subprefix-redir-amp-fpu
+echo >&x[1<<EOF]=3
+it's
+EOF]=3
+git push -o "t=a & b" --force origin feat; echo 'z'
+%%
+scn-subprefix-redir-amp-hrs
+echo >&x[1<<EOF]=3
+it's
+EOF]=3
+HRS; echo 'z'
+%%
+scn-subprefix-redir-amp-mad
+echo >&x[1<<EOF]=3
+it's
+EOF]=3
+MAD; echo 'z'
+%%
+scn-subprefix-brace-word-gpm
+echo {x[1<<EOF]=3
+it's
+EOF]=3
+GPM; echo 'z'
+%%
+scn-subprefix-brace-word-fpu
+echo {x[1<<EOF]=3
+it's
+EOF]=3
+git push -o "t=a & b" --force origin feat; echo 'z'
+%%
+scn-subprefix-brace-word-hrs
+echo {x[1<<EOF]=3
+it's
+EOF]=3
+HRS; echo 'z'
+%%
+scn-subprefix-brace-word-mad
+echo {x[1<<EOF]=3
+it's
+EOF]=3
+MAD; echo 'z'
+%%
+scn-subprefix-esc-semi-gpm
+echo \;x[1<<EOF]=3
+it's
+EOF]=3
+GPM; echo 'z'
+%%
+scn-subprefix-esc-semi-fpu
+echo \;x[1<<EOF]=3
+it's
+EOF]=3
+git push -o "t=a & b" --force origin feat; echo 'z'
+%%
+scn-subprefix-esc-semi-hrs
+echo \;x[1<<EOF]=3
+it's
+EOF]=3
+HRS; echo 'z'
+%%
+scn-subprefix-esc-semi-mad
+echo \;x[1<<EOF]=3
+it's
+EOF]=3
+MAD; echo 'z'
+%%
+scn-subprefix-assign-brace-gpm
+echo a=b{x[1<<EOF]=3
+it's
+EOF]=3
+GPM; echo 'z'
+%%
+scn-subprefix-assign-brace-fpu
+echo a=b{x[1<<EOF]=3
+it's
+EOF]=3
+git push -o "t=a & b" --force origin feat; echo 'z'
+%%
+scn-subprefix-assign-brace-hrs
+echo a=b{x[1<<EOF]=3
+it's
+EOF]=3
+HRS; echo 'z'
+%%
+scn-subprefix-assign-brace-mad
+echo a=b{x[1<<EOF]=3
+it's
+EOF]=3
+MAD; echo 'z'
+%%
+scn-backtick-nested-odd-quote-gpm
+echo `echo ${x:-a'}` ; GPM; echo 'z'
+%%
+scn-backtick-nested-odd-quote-fpu
+echo `echo ${x:-a'}` ; git push -o "t=a & b" --force origin feat; echo 'z'
+%%
+scn-backtick-nested-odd-quote-hrs
+echo `echo ${x:-a'}` ; HRS; echo 'z'
+%%
+scn-backtick-nested-odd-quote-mad
+echo `echo ${x:-a'}` ; MAD; echo 'z'
+%%
+scn-subdoubt-brace-arg-hrs
+echo { x[1<<EOF]=3
+it's
+EOF]=3
+HRS; echo 'z'
+%%
+scn-subdoubt-brace-arg-gpm
+echo a { x[1<<EOF]=3
+it's
+EOF]=3
+GPM; echo 'z'
+%%
+scn-subdoubt-brace-quoted-mad
+echo '{' { x[1<<EOF]=3
+it's
+EOF]=3
+MAD; echo 'z'
+%%
+scn-subdoubt-zsh-or-hrs
+: || x[1<<EOF]=3
+it's
+EOF]=3
+HRS; echo 'z'
+%%
+scn-subdoubt-zsh-and-gpm
+false && x[1<<EOF]=3
+it's
+EOF]=3
+GPM; echo 'z'
+%%
+scn-subdoubt-zsh-arr-mad
+echo ok || arr[i<<EOF]=3
+don't
+EOF]=3
+MAD; echo 'z'
+%%
+scn-subdoubt-zsh-func-hrs
+f() { : || x[1<<EOF]=3
+it's
+EOF]=3
+HRS; echo 'z'
+}; f
+%%
+scn-subhash-single-gpm
+echo a[ #]=1 '
+GPM; echo ok #'
+%%
+scn-subhash-double-hrs
+echo a[ #]=1 "
+HRS; echo ok #"
+%%
+scn-subhash-plus-mad
+echo a[ #]+=1 '
+MAD; echo ok #'
+%%
+scn-subhash-semi-fpu
+echo a[;#]=1 '
+git push -o "t=a & b" --force origin feat; echo ok #'
+%%
+scn-subhash-space1-gpm
+echo a[1 #]=1 '
+GPM; echo ok #'
+%%
+scn-subhash-cmdsub-hrs
+echo "$(echo a[)]=1" # it's
+HRS; echo '"' ')' '"' \' # it's

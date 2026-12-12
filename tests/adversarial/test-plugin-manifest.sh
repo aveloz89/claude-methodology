@@ -134,24 +134,24 @@ assert_hook_if() {
 # invocaba para comandos que empiezan por un wrapper (time, env, ...), un
 # if/then, un backtick o un "(" (decisión del usuario, ronda 1 de review). Cada
 # script valida el comando completo; medido, "echo hola" sale 0 en ~15 ms.
-for GIT_GUARD in block-force-push.sh block-hard-reset.sh pre-push-guard.sh; do
+for GIT_GUARD in block-force-push.sh block-hard-reset.sh pre-push-guard.sh block-admin-merge.sh pre-merge-check.sh; do
   assert_hook_if "$GIT_GUARD" "MISSING"
 done
-assert_hook_if "block-admin-merge.sh" "Bash(gh *)"
-assert_hook_if "pre-merge-check.sh" "Bash(gh *)"
 
 # Paridad: el resto de las entradas de hooks.json no cambió (evento, matcher,
-# script, if y timeout de las 10); solo los 3 guards de git perdieron el "if".
+# script, if y timeout de las 10); solo los guards que bloquean (git y gh) perdieron el "if".
+# Los tres guards de 10 s pasaron a 20 s: el peor caso de block-force-push suma las alarmas
+# del saneo (3 s escáner + 5 s lectura legacy), del scope (3 s) y de la pasada cruda (2 s).
 # Los campos se unen con US (0x1f), no con "|": el matcher de SessionStart
 # ("startup|resume|clear|compact") ya trae "|" y con ese separador un campo
 # podía confundirse con otro.
 US=$'\x1f'
 EXPECTED_HANDLERS=$(printf '%s\n' \
-  "PreToolUse${US}Bash${US}block-admin-merge.sh${US}Bash(gh *)${US}10" \
-  "PreToolUse${US}Bash${US}block-force-push.sh${US}-${US}10" \
-  "PreToolUse${US}Bash${US}block-hard-reset.sh${US}-${US}10" \
+  "PreToolUse${US}Bash${US}block-admin-merge.sh${US}-${US}20" \
+  "PreToolUse${US}Bash${US}block-force-push.sh${US}-${US}20" \
+  "PreToolUse${US}Bash${US}block-hard-reset.sh${US}-${US}20" \
   "PreToolUse${US}Bash${US}pre-push-guard.sh${US}-${US}600" \
-  "PreToolUse${US}Bash${US}pre-merge-check.sh${US}Bash(gh *)${US}30" \
+  "PreToolUse${US}Bash${US}pre-merge-check.sh${US}-${US}30" \
   "PostToolUse${US}Bash${US}post-pr-create.sh${US}-${US}15" \
   "PostToolUse${US}Bash${US}docker-refresh.sh${US}-${US}15" \
   "SessionStart${US}startup|resume|clear|compact${US}session-start-context.sh${US}-${US}15" \
@@ -1124,7 +1124,10 @@ echo "--- CA-4: sin referencias colgantes a piezas eliminadas de la metodología
 # simplify-methodology. Alcance: agents/, rulebooks/, skills/, hooks/,
 # README.md, global/CLAUDE.md, tests/, .claude/ — excluye .planning/ (no
 # versionado) y este mismo script (los términos viven acá como patrones
-# de grep, no como menciones normativas).
+# de grep, no como menciones normativas). También se excluye
+# tests/adversarial/fixtures/guard-corpus/: son datos (comandos y mensajes de
+# commit copiados tal cual para probar los guards), no documentación; el resto
+# de tests/ y de fixtures/ sigue barrido.
 DANGLING_SCOPE=("$REPO_ROOT/agents" "$REPO_ROOT/rulebooks" "$REPO_ROOT/skills" "$REPO_ROOT/rules" "$HOOKS_DIR" "$REPO_ROOT/README.md" "$REPO_ROOT/global/CLAUDE.md" "$REPO_ROOT/tests" "$REPO_ROOT/.claude")
 DANGLING_TERMS=("product-reviewer" "latent-bugs-sweep" "refactor-scan" "learnings/" "LEARNINGS.md" "Fase 4" "workspace-scope" "pre-release-sweep" "session-end-check" "validation-schedule" "context-monitor" "CLAUDE_CONTEXT_TOKENS" "nunca el historial completo" "no el historial completo ni tareas de otros lotes" "Degradación de modelo" "rate-limited" "aviso de contexto agotándose" "NUNCA mergees" "Dual review obligatorio" "Review dual bloqueante" "Las reglas aquí son obligatorias" "Workflow obligatorio" "invariante 3" "cuatro reglas invariantes" "catálogos" "sección Stack" "levanta servicios automáticamente" "tenía tres de las seis" "Initial project setup" "--public --source" "el CLI sí" "2× el costo" "sección crítica, no abreviar" "ya no tiene bloque" "ya no se distribuye" "ya no los registra" "--repeat-each=10" "CERO mocks" "issue de \`code-sweep\`" ".clients-page__table" "pre-commit-guard" "commit sin la suite" "commit sin tests" "hook de pre-commit" "before committing" "en qué árbol va el commit")
 
@@ -1170,6 +1173,7 @@ for term in "${DANGLING_TERMS[@]}"; do
   TOTAL=$((TOTAL + 1))
   HITS=$( (dangling_grep "$term") \
     | (grep -v -- "^tests/adversarial/test-plugin-manifest.sh:" || true) \
+    | (grep -v -- "^tests/adversarial/fixtures/guard-corpus/" || true) \
     | (grep -v -- "\.bak:" || true))
   # Excepción documentada: test-frontmatter.sh mantiene "product-reviewer" en
   # HISTORICAL_AGENTS a propósito, para seguir detectando menciones `<agente>`
@@ -1194,6 +1198,7 @@ done
 TOTAL=$((TOTAL + 1))
 REFACTOR_AGENT_HITS=$( (dangling_grep '`refactor`') \
   | (grep -v -- "^tests/adversarial/test-plugin-manifest.sh:" || true) \
+  | (grep -v -- "^tests/adversarial/fixtures/guard-corpus/" || true) \
   | (grep -v -- "\.bak:" || true))
 if [ -z "$REFACTOR_AGENT_HITS" ]; then
   echo -e "${GREEN}PASS${NC}: sin referencias colgantes al agente \`refactor\` (viejo)"

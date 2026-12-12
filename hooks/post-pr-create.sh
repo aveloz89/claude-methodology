@@ -137,6 +137,12 @@ if [ -n "$PR_URL" ]; then
     if ! SANITIZED=$(guard_sanitize "$COMMAND" 2>/dev/null); then
       SANITIZE_FAILED=true
     fi
+    # Una "cd" o un "-R" dentro de una sustitución entre comillas ("$(gh issue view
+    # 5 -R o/r)") pertenece a ese comando, no al "gh pr create": solo entra el
+    # código de sustitución que trae un "gh pr create" (guard_sanitize_scope).
+    if [ "$SANITIZE_FAILED" = false ] && type guard_sanitize_scope > /dev/null 2>&1; then
+      SANITIZED=$(guard_sanitize_scope "$COMMAND" "$SANITIZED" "$GH_PR_CREATE_RE" " ")
+    fi
     FLAT=$(printf '%s' "$SANITIZED" | tr '\n' ';')
     # Con el saneo degradado no se evalúa ningún patrón (texto crudo).
     if [ "$SANITIZE_FAILED" = false ]; then

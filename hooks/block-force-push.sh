@@ -10,7 +10,7 @@ LIB="${0%/*}/lib/guard-matching.sh"
 [ -r "$LIB" ] || { echo "BLOCKED: block-force-push no operativo: falta hooks/lib/guard-matching.sh" >&2; exit 2; }
 # shellcheck source=lib/guard-matching.sh
 source "$LIB"
-guard_init "block-force-push"
+guard_init "block-force-push" Q "git push"
 
 # Un refspec forzado (+<ref>, ej. "git push origin +main") equivale a
 # --force, igual que -f dentro de un cluster corto ("-fu", "-uf").
@@ -50,7 +50,11 @@ guard_raw_push_has_quote() {
   local joined piece clean
   # Barra+newline se une solo si las barras son impares (una cantidad par son
   # barras literales y el newline separa comandos), igual que guard_sanitize.
-  joined=$(printf '%s' "$COMMAND" | perl -0777 -pe 'BEGIN { alarm 5 } s/(?<!\\)((?:\\\\)*)\\\n/$1/g')
+  # Si perl falla o se agota, no se puede decidir: se trata como "lleva comilla" (bloquea). Sin
+  # esto la excepción de --force-with-lease dejaba pasar el push al quedar "joined" vacío.
+  joined=$(printf '%s' "$COMMAND" | perl -0777 -pe 'BEGIN { alarm 2 } s/(?<!\\)((?:\\\\)*)\\\n/$1/g; $_ .= "\x02"') || return 0
+  [[ "$joined" == *$'\002' ]] || return 0
+  joined="${joined%$'\002'}"
   joined="${joined//>|/>$'\001'}"
   joined="${joined//&&/;}"
   joined="${joined//||/;}"
@@ -81,7 +85,12 @@ guard_raw_push_has_quote() {
 # security MEDIUM).
 guard_force_with_lease_allowed() {
   local dir branch push_segment push_segments
-  if echo "$SANITIZED_COMMAND" | grep -qE "$CD_PUSHD_RE"; then
+  # Una "cd" de una sustitución entre comillas (subshell) no cuenta salvo que traiga un push.
+  CD_TEXT=$(guard_sanitize_scope "$COMMAND" "$SANITIZED_COMMAND" "${GUARD_ANCHOR}${GUARD_ENV_PREFIX}git\s+${GUARD_GIT_OPTS}push\b" Q)
+  # Las demás lecturas (las alternativas del modo duda y la legacy, tras el primer \001) también
+  # cuentan, como en pre-push-guard: una "cd" que solo una lectura intermedia ve no se ignora.
+  CD_OTHER="${SANITIZED_COMMAND#*$'\001'}"
+  if printf '%s\n%s\n' "$CD_TEXT" "${CD_OTHER//$'\001'/$'\n'}" | grep -qE "$CD_PUSHD_RE"; then
     LEASE_CD_BLOCK=1
     return 1
   fi

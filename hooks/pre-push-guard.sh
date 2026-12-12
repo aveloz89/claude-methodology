@@ -19,7 +19,7 @@ LIB="${0%/*}/lib/guard-matching.sh"
 [ -r "$LIB" ] || { echo "BLOCKED: pre-push-guard no operativo: falta hooks/lib/guard-matching.sh" >&2; exit 2; }
 # shellcheck source=lib/guard-matching.sh
 source "$LIB"
-guard_init "pre-push-guard"
+guard_init "pre-push-guard" Q "git push"
 
 # Solo interceptar git push (una mención quoted no cuenta, E2). Tolera
 # opciones de árbol ("git -C <ruta> push") y prefijo de entorno
@@ -61,36 +61,51 @@ _ppg_block_tree() {
   exit 2
 }
 
+# Una "cd", un "-C" o un "--git-dir" dentro de una sustitución entre comillas ("$(cd x && ls)",
+# "echo \"$(git -C d rev-parse HEAD)\" && git push …") corre en un subshell y no cambia el árbol
+# del push: solo cuenta si esa sustitución trae un push (guard_sanitize_scope).
+CD_TEXT=$(guard_sanitize_scope "$COMMAND" "$SANITIZED_COMMAND" "$PUSH_RE" Q)
+# Las demás lecturas (las alternativas del modo duda y la legacy, tras el primer \001) también
+# cuentan: una "cd", un "-C" o un "--git-dir" que solo una de ellas ve junto a un push no se
+# ignora. Para los conteos de "cd" se cuenta cada lectura por separado (la misma "cd" aparece en
+# varias) y vale el mayor de los conteos.
+CD_OTHER="${SANITIZED_COMMAND#*$'\001'}"
+PPG_TREE_TEXT=$(printf '%s\n%s\n' "$CD_TEXT" "${CD_OTHER//$'\001'/$'\n'}")
+
 # "-C"/"--git-dir"/"--work-tree"/"GIT_DIR="/"GIT_WORK_TREE=" nunca se
 # resuelven: no hay forma de saber si valen para TODO el comando sin parsear
 # de verdad el shell. Mismo criterio para el entorno DEL PROCESO del hook.
 if [ -n "${GIT_DIR:-}" ] || [ -n "${GIT_WORK_TREE:-}" ]; then
   _ppg_block_tree "GIT_DIR/GIT_WORK_TREE en el entorno del hook"
 fi
-if echo "$SANITIZED_COMMAND" | grep -qE -- '--git-dir|--work-tree'; then
+if echo "$PPG_TREE_TEXT" | grep -qE -- '--git-dir|--work-tree'; then
   _ppg_block_tree "--git-dir/--work-tree no se resuelven"
 fi
 if echo "$SANITIZED_COMMAND" | grep -qE '(^|[[:space:]]|;|&&|\|)(GIT_DIR|GIT_WORK_TREE)='; then
   _ppg_block_tree "GIT_DIR/GIT_WORK_TREE como prefijo de entorno en el comando no se resuelven"
 fi
 # Regex amplio (no solo "git -C"): cubre también "env -C" y "make -C".
-if echo "$SANITIZED_COMMAND" | grep -qE '(^|[[:space:]])-C([[:space:]=]|$)'; then
+if echo "$PPG_TREE_TEXT" | grep -qE '(^|[[:space:]])-C([[:space:]=]|$)'; then
   _ppg_block_tree "'-C' no se resuelve"
 fi
 
 CD_PUSHD_RE="${GUARD_ANCHOR}(cd|pushd)(\s|;|&&|\$)"
-if echo "$SANITIZED_COMMAND" | grep -qE "$CD_PUSHD_RE"; then
+if echo "$PPG_TREE_TEXT" | grep -qE "$CD_PUSHD_RE"; then
   # Se valida sobre el comando CRUDO ($COMMAND, no el saneado, que colapsa
   # comillas): exactamente UNA mención de "cd"/"pushd" y "cd" al INICIO con
   # una ruta absoluta literal seguida directo de "&&".
-  CD_COUNT=$(echo "$SANITIZED_COMMAND" | grep -oE "$CD_PUSHD_RE" | grep -c .)
+  CD_COUNT=$(echo "$CD_TEXT" | grep -oE "$CD_PUSHD_RE" | grep -c .)
+  while IFS= read -r -d $'\001' CD_READING || [ -n "$CD_READING" ]; do
+    CD_COUNT_READING=$(echo "$CD_READING" | grep -oE "$CD_PUSHD_RE" | grep -c .)
+    [ "$CD_COUNT_READING" -le "$CD_COUNT" ] || CD_COUNT="$CD_COUNT_READING"
+  done <<< "$CD_OTHER"
   [ "$CD_COUNT" -eq 1 ] || _ppg_block_tree "más de una mención de 'cd'/'pushd', o 'pushd' en vez de 'cd'"
   [[ "$COMMAND" =~ ^cd[[:blank:]]+(/[A-Za-z0-9_./-]*)[[:blank:]]*\&\& ]] || _ppg_block_tree "'cd' no está al inicio del comando, o la ruta no es absoluta y literal seguida de '&&'"
   CD_PATH="${BASH_REMATCH[1]}"
   BASE_DIR=$(cd "$CD_PATH" 2>/dev/null && pwd -P) || _ppg_block_tree "la ruta '$CD_PATH' no existe"
   TARGET_DIR=$(git -C "$BASE_DIR" rev-parse --show-toplevel 2>/dev/null) || _ppg_block_tree "'$CD_PATH' no es un repo git"
 else
-  BASE_DIR=$(guard_session_dir) || _ppg_block_tree "el cwd del input no es un directorio ($INPUT_CWD)"
+  BASE_DIR=$(guard_session_dir) || _ppg_block_tree "el cwd del input no es un directorio"
   TARGET_DIR=$(git -C "$BASE_DIR" rev-parse --show-toplevel 2>/dev/null) || TARGET_DIR="$BASE_DIR"
 fi
 SESSION_DIR="$BASE_DIR"
@@ -293,18 +308,31 @@ _ppg_tags_unpublished() {
 # estado previo al "git tag". Cualquier otro comando (antes o después, unido por
 # && ; || | & newline, subshell o sustitución) deja el resto no vacío → 1.
 _ppg_only_push_segments() {
-  local rest="$SANITIZED_COMMAND" seg
-  local sep='[[:space:]&|;(){}]' # en variable: bash 3.2 rompe el "}" dentro de ${//[...]/}
-  if [[ "$COMMAND" =~ ^cd[[:blank:]]+/[A-Za-z0-9_./-]*[[:blank:]]*\&\& ]]; then
-    [[ "$rest" =~ ^[[:space:]]*cd[[:space:]]+/[A-Za-z0-9_./-]*[[:space:]]*(\&\&.*)$ ]] || return 1
-    rest="${BASH_REMATCH[1]}"
-  fi
-  while IFS= read -r seg; do
-    [ -z "$seg" ] && continue
-    rest="${rest//"$seg"/}"
-  done <<< "$PUSH_SEGMENTS"
-  rest="${rest//$sep/}"
-  [ -z "$rest" ]
+  local reading rest seg stripped any=0
+  # Los borrados de espacios y separadores van con tr: "${rest//[...]/}" es cuadrático en bash 3.2
+  # (28 s con 14,5 KB de texto sin comillas antes del push) y tr es lineal.
+  # Cada lectura del saneo (separadas por \001) tiene que quedar vacía: la decisión de no
+  # correr la suite exige que TODAS digan "solo un push de borrado o de tags".
+  # tr corre con LC_ALL=C: en un locale UTF-8 un byte inválido lo hace fallar tras escribir solo el
+  # texto previo, y ese resultado truncado se leería como "nada más que un push". Si tr falla igual,
+  # la decisión es "no es solo push" (lado seguro: corre la suite).
+  while IFS= read -r -d $'\001' reading || [ -n "$reading" ]; do
+    rest="$reading"
+    stripped=$(printf '%s' "$rest" | LC_ALL=C tr -d '[:space:]') || return 1
+    [ -z "$stripped" ] && continue
+    any=1
+    if [[ "$COMMAND" =~ ^cd[[:blank:]]+/[A-Za-z0-9_./-]*[[:blank:]]*\&\& ]]; then
+      [[ "$rest" =~ ^[[:space:]]*cd[[:space:]]+/[A-Za-z0-9_./-]*[[:space:]]*(\&\&.*)$ ]] || return 1
+      rest="${BASH_REMATCH[1]}"
+    fi
+    while IFS= read -r seg; do
+      [ -z "$seg" ] && continue
+      rest="${rest//"$seg"/}"
+    done <<< "$PUSH_SEGMENTS"
+    rest=$(printf '%s' "$rest" | LC_ALL=C tr -d '[:space:]&|;(){}') || return 1
+    [ -z "$rest" ] || return 1
+  done <<< "$SANITIZED_COMMAND"
+  [ "$any" -eq 1 ]
 }
 
 if _ppg_only_push_segments && ! _ppg_push_needs_suite "$PUSH_SEGMENTS" && ! _ppg_tags_unpublished; then
