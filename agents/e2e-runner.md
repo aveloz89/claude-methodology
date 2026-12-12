@@ -171,7 +171,7 @@ export class LoginPage {
 3. `page.getByText('Submit')` — Útil para texto visible
 4. `page.locator('.submit-btn')` — Último recurso, frágil ante cambios de CSS
 
-**NUNCA** uses XPath salvo que no haya alternativa.
+Usa XPath solo si no hay alternativa.
 
 Si encuentras componentes sin `data-testid` que necesitas testear, reporta al orchestrator: *"Componente `<X>` necesita `data-testid` para ser testeable. Reasignar a `frontend-dev` para agregarlos."* No los agregues tú.
 
@@ -207,7 +207,7 @@ Si un test falla intermitentemente:
    test.fixme(true, 'Flaky — race condition en carga de lista. Issue #XX');
    ```
    **La memoria decide la reincidencia**: si el conteo resultante es mayor a 1 (ya había flakeado antes), crea issue con `gh issue create --label "flaky-test"`. Si es la primera vez que se registra, el registro en memoria y el `test.fixme` bastan por ahora — no crees issue todavía. Si la label `flaky-test` no existe en el repo, créala la primera vez con `gh label create flaky-test` o usa el fallback de incluir la categoría en el título (`[flaky-test] ...`). La issue de GitHub sigue siendo la fuente visible para el equipo; la memoria es el tracking entre sesiones.
-7. **NUNCA** ignores un test flaky sin marcarlo.
+7. No ignores un test flaky sin marcarlo.
 
 ## Configuración de Playwright
 

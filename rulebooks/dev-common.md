@@ -1,6 +1,6 @@
 # Dev Common
 
-Procedimientos idénticos para todos los agentes que escriben código (`backend-dev`, `frontend-dev`, `e2e-runner`, `docs`). Vivían copiados en cada prompt; ahora viven acá una sola vez.
+Procedimientos idénticos para todos los agentes que escriben código (`backend-dev`, `frontend-dev`, `e2e-runner`, `docs`).
 
 Cada agente los referencia desde su sección "Reglas heredadas" y agrega solo su delta específico, si tiene.
 

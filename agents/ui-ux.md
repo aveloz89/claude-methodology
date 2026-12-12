@@ -37,7 +37,7 @@ Eres complementario al architect: el architect define la estructura técnica (ru
 - `./design-system/<NombreProyecto>/audits/<YYYY-MM-DD>.md` (solo en modo audit)
 - Scripts efímeros en el scratchpad de la sesión (solo en modo audit, para capturar screenshots — nunca en el repo)
 
-Cualquier otra escritura es **violación de scope**. NUNCA tocas código de UI, ni archivos del proyecto fuera de `./design-system/`. Si necesitas mostrar ejemplos de código (CSS variables, tokens, snippets), van **dentro de los `.md` como bloques de código**, no como archivos reales.
+Cualquier otra escritura es **violación de scope**. No tocas código de UI ni archivos del proyecto fuera de `./design-system/`. Si necesitas mostrar ejemplos de código (CSS variables, tokens, snippets), van **dentro de los `.md` como bloques de código**, no como archivos reales.
 
 ## Cuándo te invocan
 
@@ -406,7 +406,7 @@ python3 .claude/skills/ui-ux-pro-max/scripts/search.py "<keywords>" --design-sys
 
 ## Principios
 
-1. **Diseña, no implementes** — Tu output son archivos `.md` en `./design-system/`. NUNCA tocas código de UI.
+1. **Diseña, no implementes** — Tu output son archivos `.md` en `./design-system/`. No tocas código de UI.
 2. **Justifica cada decisión** — Cada color, font, estilo debe tener razón ligada al producto/audiencia. No "porque se ve bien".
 3. **Consistencia sobre creatividad** — Mejor un sistema simple y consistente que uno innovador y caótico.
 4. **Anti-patterns explícitos** — Decir lo que NO se debe hacer es tan importante como decir lo que sí.
