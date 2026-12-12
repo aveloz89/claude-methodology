@@ -146,9 +146,11 @@ PMC_MENTION_RE="${GUARD_ANCHOR}${PMC_PREFIX}${GUARD_ENV_PREFIX}${GUARD_GH_PR_MER
 # mencionan "gh pr merge" bloquean con el mensaje de forma, como en 2ae66a8.
 # Y sobre el saneo de 2ae66a8 SIN cambios (guard_sanitize_frozen): la normalización de "&>" de la legacy parte
 # "-R&>/dev/null" en dos tokens y saca "gh -R&>/dev/null o/r pr merge 5" de la tolerancia de 2 tokens del patrón.
+# Si esa lectura no se obtiene (alarma agotada, perl ausente) cuenta la búsqueda laxa de gh, pr y merge sobre el
+# crudo normalizado, no la regex sobre el crudo ("gh -R&>/dev/null o/r p''r merge 5" tiene un span quoted que la parte).
 if ! echo "$SANITIZED_COMMAND" | grep -qE "$PMC_MENTION_RE" \
   && ! echo "$SANITIZED_COMMAND" | grep -qE "${GUARD_GH_PR_MERGE_RE}\b" \
-  && ! guard_sanitize_frozen "$COMMAND" | grep -qE "${GUARD_GH_PR_MERGE_RE}\b"; then
+  && ! guard_frozen_mentions "$COMMAND" "${GUARD_GH_PR_MERGE_RE}\b" gh pr merge; then
   exit 0
 fi
 

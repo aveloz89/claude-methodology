@@ -881,18 +881,35 @@ IFS= read -r -d '' GUARD_SANITIZE_FROZEN_PERL_SRC <<'PERL' || true
 PERL
 
 # guard_sanitize_frozen CMD [PLACEHOLDER]: imprime la lectura de 2ae66a8 sin cambios. Si perl no vuelve
-# (alarma, error) o no está, imprime el comando crudo y devuelve 1: el consumidor solo decide bloquear o
-# no, y el texto crudo da más menciones (falso positivo, la dirección segura).
+# (alarma, error) o no está, no imprime nada y devuelve 1: el crudo no es una lectura utilizable (un span
+# quoted que parte la palabra, "p''r merge", le gana a la regex) y NO da "más menciones". El consumidor
+# cae a la búsqueda laxa sobre el crudo normalizado (guard_frozen_mentions).
 guard_sanitize_frozen() {
   local out status
   [ -n "$1" ] || return 0
-  command -v perl > /dev/null 2>&1 || { printf '%s' "$1"; return 1; }
+  command -v perl > /dev/null 2>&1 || return 1
   out=$(printf '%s' "$1" | GUARD_SANITIZE_PH="${2:- }" perl -0777 -pe "$GUARD_SANITIZE_FROZEN_PERL_SRC") && status=0 || status=$?
-  if [ "$status" -ne 0 ]; then
-    printf '%s' "$1"
-    return 1
-  fi
+  [ "$status" -eq 0 ] || return 1
   printf '%s' "$out"
+}
+
+# guard_frozen_mentions CMD REGEX PALABRA...: 0 si la lectura de 2ae66a8 sin cambios muestra REGEX, o, si esa
+# lectura no se pudo obtener (perl ausente, alarma agotada), si el crudo normalizado (guard_lax_normalize)
+# contiene TODAS las PALABRAS sin distinguir mayúsculas; 1 si no. Antes de lanzar perl se exigen las palabras
+# sobre el crudo normalizado: el saneo de 2ae66a8 solo quita o reemplaza texto (comillas, heredocs, "\") y
+# nunca produce una palabra que el crudo normalizado no contenga, así que sin ellas no hay mención posible.
+guard_frozen_mentions() {
+  local cmd="$1" re="$2" norm w out
+  shift 2
+  norm=$(guard_lax_normalize "$cmd")
+  for w in "$@"; do
+    printf '%s' "$norm" | grep -qiF -- "$w" || return 1
+  done
+  if out=$(guard_sanitize_frozen "$cmd"); then
+    printf '%s' "$out" | grep -qE "$re"
+  else
+    return 0
+  fi
 }
 
 guard_sanitize() {

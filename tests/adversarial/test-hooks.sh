@@ -7971,6 +7971,30 @@ assert_allowed_cmd "pre-push-guard [lote13] control (pasa con y sin el arreglo):
   "pre-push-guard.sh" "x[1]=3 cat <<EOF${L13_NL}git push origin HEAD:main${L13_NL}EOF" "$PATH" "$SANDBOX_REPO"
 rm -rf "$L13_DIR"
 sandbox_cleanup_pushrepo
+# [lote13] Si la lectura de 2ae66a8 sin cambios (guard_sanitize_frozen) no se obtiene (alarma agotada, error), los guards de
+# gh caen a la búsqueda laxa de las palabras (gh/pr/merge; gh/merge en block-admin-merge) sobre el crudo normalizado, no a la
+# regex sobre el crudo: "gh -R&>/dev/null o/r p''r merge 5" lleva un span quoted que parte "pr" y "&>" que la legacy parte en
+# dos tokens, así que ninguna otra lectura lo ve y la regex sobre el crudo tampoco (rc 0 con la frozen abortada). Determinista,
+# sin reloj: una copia de hooks/ cuyo programa de la frozen sale con 3 (como cuando agota su alarma).
+L13_FSTUB=$(mktemp -d)
+cp -R "$HOOKS_DIR" "$L13_FSTUB/hooks"
+perl -0777 -i -pe 's/(GUARD_SANITIZE_FROZEN_PERL_SRC <<\x27PERL\x27 \|\| true\n).*?\nPERL\n/$1BEGIN { exit 3 }\nPERL\n/s' "$L13_FSTUB/hooks/lib/guard-matching.sh"
+L13_REAL_HOOKS="$HOOKS_DIR"
+L13_OBF_PMC="gh -R&>/dev/null o/r p''r merge 5"
+# Control (pasa con y sin el arreglo): con la frozen real el guard bloquea la forma ofuscada.
+assert_pre_merge_blocked "pre-merge-check [lote13] control (pasa con y sin el arreglo): con la frozen real '$L13_OBF_PMC' bloquea" "$L13_OBF_PMC" "Blocked:" "offline"
+assert_blocked_cmd "block-admin-merge [lote13] control (pasa con y sin el arreglo): con la frozen real '$L13_OBF_PMC --admin' bloquea" \
+  "block-admin-merge.sh" "$L13_OBF_PMC --admin" "$PATH" "$PWD"
+HOOKS_DIR="$L13_FSTUB/hooks"
+assert_pre_merge_blocked "pre-merge-check [lote13]: con la frozen abortada '$L13_OBF_PMC' bloquea por la búsqueda laxa" "$L13_OBF_PMC" "Blocked:" "offline"
+assert_blocked_cmd "block-admin-merge [lote13]: con la frozen abortada '$L13_OBF_PMC --admin' bloquea por la búsqueda laxa" \
+  "block-admin-merge.sh" "$L13_OBF_PMC --admin" "$PATH" "$PWD"
+assert_pre_merge_continue "pre-merge-check [lote13] control (pasa con y sin el arreglo): con la frozen abortada 'gh pr view 5' pasa" "gh pr view 5" "offline"
+assert_pre_merge_continue "pre-merge-check [lote13] control (pasa con y sin el arreglo): con la frozen abortada 'echo hola' pasa" "echo hola" "offline"
+assert_allowed_cmd "block-admin-merge [lote13] control (pasa con y sin el arreglo): con la frozen abortada 'gh pr list --admin' pasa" \
+  "block-admin-merge.sh" "gh pr list --admin" "$PATH" "$PWD"
+HOOKS_DIR="$L13_REAL_HOOKS"
+rm -rf "$L13_FSTUB"
 # [lote13] END
 
 # Diferencial contra la copia congelada de producción, corpus cotidiano, corpus del escáner y
