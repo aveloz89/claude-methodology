@@ -11384,6 +11384,26 @@ dr_tpush "$DR_RANGE/x" origin feature/x "$DR_X_DEP:refs/heads/team/b"
 dr_range_case "docker-refresh: línea reconocida sin resolver suma la caída al rango de las que sí sirvieron (pide --build)" "$DR_RANGE/x" build \
   "$(dr_payload 'git push origin feature/x '"$DR_X_DEP"':refs/heads/team/b' "$DR_PUSH_OUT")"
 
+# (x2) una línea del bloque con " -> " que el hook no sabe leer (una ref fuera de heads y
+# tags: " * [new reference]   feature/w -> refs/for/dev") tampoco borra la caída: feature/x
+# sube solo docs y el package.json vive en el branch en checkout, que solo la caída ve.
+dr_range_repo "$DR_RANGE/x2" 1; dr_fixture_bind "$DR_RANGE/x2"
+dr_tgit "$DR_RANGE/x2" push -q -u origin feature/x
+dr_commit_file "$DR_RANGE/x2" docs/x.md
+dr_tgit "$DR_RANGE/x2" checkout -q -b feature/w main
+dr_commit_file "$DR_RANGE/x2" package.json
+dr_commit_file "$DR_RANGE/x2" notes.txt
+dr_tpush "$DR_RANGE/x2" origin feature/x feature/w:refs/for/dev
+case "$DR_PUSH_OUT" in *"[new reference]"*) ;; *) DR_SETUP_ERR="${DR_SETUP_ERR:-la salida no trae [new reference]: $DR_PUSH_OUT}" ;; esac
+dr_range_case "docker-refresh: línea con -> que no se sabe leer ([new reference]) suma la caída (pide --build)" "$DR_RANGE/x2" build \
+  "$(dr_payload 'git push origin feature/x feature/w:refs/for/dev' "$DR_PUSH_OUT")"
+# Control (pasa con y sin el arreglo): rejected y tag nuevo junto a un fast-forward de docs
+# son líneas ignorables conocidas y no suman la caída. Parado en feature/w (package.json
+# sin pushear), la caída pediría --build.
+DR_X2_FF=$(printf '%s\n' "$DR_PUSH_OUT" | grep -E '^   [0-9a-f]+\.\.[0-9a-f]+ ')
+dr_range_case "docker-refresh: control (pasa con y sin el arreglo): rejected y tag nuevo junto a un fast-forward no suman la caída" "$DR_RANGE/x2" nobuild \
+  "$(dr_payload 'git push origin feature/x main v1' "$(printf 'To srv\n%s\n ! [rejected]        main -> main (fetch first)\n * [new tag]         v1 -> v1\n' "$DR_X2_FF")")"
+
 # (y) un nombre de ref local igual a la abreviatura del SHA no se cuela: el branch "1111111"
 # apunta a main, y sin el chequeo el rango main..HEAD traería el package.json que ya estaba
 # pusheado. La línea no resuelve y manda la caída (docs).

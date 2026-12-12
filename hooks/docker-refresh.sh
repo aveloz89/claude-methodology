@@ -93,22 +93,26 @@ fi
 #    termina en "From …" (un fetch/pull en la misma salida) o en cualquier línea sin sangría
 #    (remote:, error:, hint:, otro "To"). Con varias refs en un push los archivos son la
 #    unión. Al rango se le suma <new>~1..<new>: un merge de pull trae el package.json ajeno
-#    en el primer padre aunque ya estuviera en el remoto. Cualquier otra línea (rejected,
-#    up to date, deleted, tags nuevos) se ignora. Un tag movido con --force
+#    en el primer padre aunque ya estuviera en el remoto. Las líneas de rejected, up to
+#    date, deleted y tag nuevo se ignoran; cualquier otra con " -> " que no calce con los
+#    tres formatos (p. ej. "[new reference]" de una ref fuera de heads y tags, o un git
+#    con mensajes traducidos) cuenta como no usada y suma la caída. Un tag movido con --force
 #    (" + old...new v1 -> v1 (forced update)") sí calza con el formato y se toma como rango:
 #    sobreaviso aceptado, no se distingue de un branch. El rango no depende de qué branch
 #    está en checkout (git push up dev parado en feature/x) ni del nombre del remoto del
-#    push; las bases de un [new branch] salen de los remotos que git tiene configurados.
+#    push; las bases de un [new branch] salen de las refs bajo refs/remotes del repo.
 #    Una línea "reconocida" es la que calza con el formato. Si alguna no se pudo usar (SHA
 #    que no resuelve, src que no es un branch local —p. ej. "<sha>:refs/heads/x" imprime el
 #    SHA como src—, diff que falla), el resultado es la UNIÓN de lo que sí sirvió y la
 #    caída (B): un aviso perdido es peor que uno de más. Las líneas que repiten una punta
-#    o un rango ya procesados se saltan y no cuentan. Cada línea nueva cuesta entre 5 y
+#    o un rango ya procesados se saltan y no cuentan. Cada línea nueva cuesta entre 4 y
 #    unas 25 llamadas a git (resolver la punta, las bases, merge-base y rev-list por base,
 #    el diff) y el hook tiene 15 s, así que hay dos topes, ambos con el mismo resultado
 #    (unión con la caída): pasadas 20 líneas distintas (o que no resuelven) las siguientes
-#    no se miran, y si el procesamiento lleva más de 8 s (DR_MAX_SECONDS) se corta en la
-#    línea siguiente.
+#    no se miran, y si el procesamiento lleva más de 8 s (DR_MAX_SECONDS; $SECONDS
+#    cuenta segundos enteros, así que el corte real cae entre 8 y 10 s) se corta en la
+#    línea siguiente. El corte acota el bucle, no el hook entero: con git muy lento el
+#    total puede acercarse a los 15 s (medido: 14,9 s con 0,2 s extra por llamada).
 # B) Caída: se corre si la salida no trae ninguna línea utilizable (salida ausente, gh pr
 #    create, "Everything up-to-date", objetos que no están en el repo) o si alguna línea
 #    reconocida no se pudo usar (ver A). Se prueban rangos
@@ -250,6 +254,13 @@ while IFS= read -r LINE; do
     RECOGNIZED=new
     SRC="${BASH_REMATCH[1]}"
   else
+    # Línea de ref que no se sabe leer (p. ej. " * [new reference]   a -> refs/for/dev"):
+    # manda la caída. Las de rejected, up to date, deleted y tag nuevo no suben commits
+    # de un branch y se ignoran.
+    case "$LINE" in
+      " ! "* | " = "* | " - "* | " * [new tag]"*) ;;
+      *" -> "*) PUSH_UNUSED=true ;;
+    esac
     continue
   fi
   if [ $((SECONDS - DR_T0)) -gt "$DR_MAX_SECONDS" ]; then
