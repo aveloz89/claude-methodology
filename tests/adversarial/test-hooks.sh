@@ -11037,17 +11037,18 @@ dr_tgit() { # <dir> <args de git...>
   fi
   return 0
 }
-# dr_range_repo <dir> <con remoto 0/1>: repo con commit base (compose.yml) en main
-# y branch feature/x; con remoto, origin es un bare local y main ya está publicado.
+# dr_range_repo <dir> <con remoto 0/1> [nombre del remoto, por defecto origin]: repo con
+# commit base (compose.yml) en main y branch feature/x; con remoto, es un bare local y
+# main ya está publicado.
 dr_range_repo() {
-  local d="$1"
+  local d="$1" remote="${3:-origin}"
   dr_tgit "$(dirname "$d")" init -q -b main "$d"
   : > "$d/compose.yml"; dr_tgit "$d" add compose.yml
   dr_tgit "$d" commit -q -m base
   if [ "$2" = 1 ]; then
     dr_tgit "$d" init -q --bare -b main "$d.git"
-    dr_tgit "$d" remote add origin "$d.git"
-    dr_tgit "$d" push -q origin main
+    dr_tgit "$d" remote add "$remote" "$d.git"
+    dr_tgit "$d" push -q "$remote" main
   fi
   dr_tgit "$d" checkout -q -b feature/x
 }
@@ -11217,6 +11218,345 @@ dr_commit_file "$DR_RANGE/o" package.json; dr_commit_file "$DR_RANGE/o" notes.tx
 dr_tgit "$DR_RANGE/o" push -q -u origin feature/x
 dr_tgit "$DR_RANGE/o" checkout -q --detach
 dr_range_case "docker-refresh: HEAD detached usa el merge-base con la base (pide --build)" "$DR_RANGE/o" build
+
+# Rango desde la salida del push (#146): el payload trae la salida real de git push
+# (stdout o stderr según el harness) y el hook saca de ahí lo recién subido.
+# dr_tpush <repo> <args de push>: deja la salida (stdout+stderr) en DR_PUSH_OUT; sin
+# línea de ref actualizada el caso pasaría en vacío, así que cuenta como setup fallido.
+dr_tpush() {
+  local d="$1"; shift
+  if ! DR_PUSH_OUT=$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$d" -c user.email=t@t -c user.name=t -c commit.gpgsign=false push "$@" 2>&1); then
+    DR_SETUP_ERR="${DR_SETUP_ERR:-git push $* falló: $DR_PUSH_OUT}"
+  fi
+  case "$DR_PUSH_OUT" in *" -> "*) ;; *) DR_SETUP_ERR="${DR_SETUP_ERR:-la salida del push no trae líneas de ref: $DR_PUSH_OUT}" ;; esac
+}
+# dr_payload <comando> <stdout> [stderr]: payload PostToolUse de Bash.
+dr_payload() {
+  jq -cn --arg c "$1" --arg o "$2" --arg e "${3:-}" '{tool_input:{command:$c},tool_response:{stdout:$o,stderr:$e}}'
+}
+
+# (p) remoto que no se llama origin: el reflog de origin/<branch> no existe, el rango sale
+# de la salida. El primer push lleva package.json fuera del último commit (pide --build);
+# el siguiente, solo docs (no lo repite).
+dr_range_repo "$DR_RANGE/p" 1 up; dr_fixture_bind "$DR_RANGE/p"
+dr_tgit "$DR_RANGE/p" push -q up feature/x
+dr_commit_file "$DR_RANGE/p" package.json; dr_commit_file "$DR_RANGE/p" notes.txt
+dr_tpush "$DR_RANGE/p" up feature/x
+dr_range_case "docker-refresh: remoto distinto de origin, push con package.json pide --build" "$DR_RANGE/p" build \
+  "$(dr_payload 'git push up feature/x' "$DR_PUSH_OUT")"
+dr_commit_file "$DR_RANGE/p" docs/guide.md
+dr_tpush "$DR_RANGE/p" up feature/x
+dr_range_case "docker-refresh: control (pasa con y sin el arreglo): remoto distinto de origin, el push siguiente solo con docs no pide --build" "$DR_RANGE/p" nobuild \
+  "$(dr_payload 'git push up feature/x' "$DR_PUSH_OUT")"
+
+# (q) git push origin dev parado en feature/y: se usa el rango de dev, no el del branch en
+# checkout. A: dev sube package.json y feature/y solo tiene docs (pide --build). B: dev
+# sube solo docs y feature/y ya subió package-lock.json (no lo pide).
+dr_range_repo "$DR_RANGE/q" 1; dr_fixture_bind "$DR_RANGE/q"
+dr_tgit "$DR_RANGE/q" checkout -q -b dev
+dr_commit_file "$DR_RANGE/q" docs/d0.md
+dr_tgit "$DR_RANGE/q" push -q origin dev
+dr_commit_file "$DR_RANGE/q" package.json; dr_commit_file "$DR_RANGE/q" notes.txt
+dr_tpush "$DR_RANGE/q" origin dev
+DR_PAY_QA=$(dr_payload 'git push origin dev' "$DR_PUSH_OUT")
+dr_commit_file "$DR_RANGE/q" docs/guide.md
+dr_tpush "$DR_RANGE/q" origin dev
+DR_PAY_QB=$(dr_payload 'git push origin dev' "$DR_PUSH_OUT")
+dr_tgit "$DR_RANGE/q" checkout -q -b feature/y
+dr_commit_file "$DR_RANGE/q" docs/y.md
+dr_tgit "$DR_RANGE/q" push -q -u origin feature/y
+dr_range_case "docker-refresh: git push origin dev parado en otro branch usa el rango de dev (pide --build)" "$DR_RANGE/q" build "$DR_PAY_QA"
+dr_commit_file "$DR_RANGE/q" package-lock.json
+dr_tgit "$DR_RANGE/q" push -q origin feature/y
+dr_range_case "docker-refresh: git push origin dev parado en otro branch no hereda el rango del branch en checkout" "$DR_RANGE/q" nobuild "$DR_PAY_QB"
+
+# (r) [new branch] con package.json fuera del último commit, empujado desde otro branch
+# (feature/x en checkout, sin commits propios): el rango sale de la punta pusheada.
+dr_range_repo "$DR_RANGE/r" 1; dr_fixture_bind "$DR_RANGE/r"
+dr_tgit "$DR_RANGE/r" checkout -q -b feature/z
+dr_commit_file "$DR_RANGE/r" package.json; dr_commit_file "$DR_RANGE/r" notes.txt
+dr_tgit "$DR_RANGE/r" checkout -q feature/x
+dr_tpush "$DR_RANGE/r" origin feature/z
+dr_range_case "docker-refresh: [new branch] con package.json fuera del último commit pide --build" "$DR_RANGE/r" build \
+  "$(dr_payload 'git push origin feature/z' "$DR_PUSH_OUT")"
+
+# (s) push forzado (+ old...new): el rango es old..new. Remoto "up" para que ni el reflog
+# ni la base de origin lo rescaten. Lo reescrito (package.json + docs) cae fuera del
+# último commit; la salida llega por stderr, no por stdout.
+dr_range_repo "$DR_RANGE/s" 1 up; dr_fixture_bind "$DR_RANGE/s"
+dr_commit_file "$DR_RANGE/s" docs/old.md
+dr_tgit "$DR_RANGE/s" push -q up feature/x
+dr_tgit "$DR_RANGE/s" checkout -q -B feature/x main
+dr_commit_file "$DR_RANGE/s" package.json; dr_commit_file "$DR_RANGE/s" docs/new.md
+dr_tpush "$DR_RANGE/s" --force up feature/x
+case "$DR_PUSH_OUT" in *"+ "*"..."*"(forced update)"*) ;; *) DR_SETUP_ERR="${DR_SETUP_ERR:-el push forzado no produjo línea forced update: $DR_PUSH_OUT}" ;; esac
+dr_range_case "docker-refresh: push forzado usa old..new (pide --build; salida por stderr)" "$DR_RANGE/s" build \
+  "$(dr_payload 'git push --force up feature/x' '' "$DR_PUSH_OUT")"
+
+# (t) dos refs en un push: basta que una toque dependencias; feature/a (en checkout) solo docs.
+dr_range_repo "$DR_RANGE/t" 1; dr_fixture_bind "$DR_RANGE/t"
+dr_tgit "$DR_RANGE/t" checkout -q -b feature/a
+dr_tgit "$DR_RANGE/t" push -q origin feature/a
+dr_tgit "$DR_RANGE/t" checkout -q -b feature/b main
+dr_tgit "$DR_RANGE/t" push -q origin feature/b
+dr_commit_file "$DR_RANGE/t" package.json; dr_commit_file "$DR_RANGE/t" notes.txt
+dr_tgit "$DR_RANGE/t" checkout -q feature/a
+dr_commit_file "$DR_RANGE/t" docs/a.md
+dr_tpush "$DR_RANGE/t" origin feature/a feature/b
+dr_range_case "docker-refresh: dos refs en un push, una con package.json, pide --build" "$DR_RANGE/t" build \
+  "$(dr_payload 'git push origin feature/a feature/b' "$DR_PUSH_OUT")"
+
+# (u) salida hostil: líneas de servidor (remote:), SHA no hex, SHA inexistentes y un src
+# que parece opción no se usan; se cae a la lógica actual (feature/x solo con docs en su
+# último push: no pide --build) y no se ejecuta nada. El control con las mismas SHA en una
+# línea de ref válida sí pide --build, o sea que lo hostil es lo único que lo evita.
+dr_range_repo "$DR_RANGE/u" 1; dr_fixture_bind "$DR_RANGE/u"
+dr_commit_file "$DR_RANGE/u" package.json
+dr_tgit "$DR_RANGE/u" push -q -u origin feature/x
+dr_commit_file "$DR_RANGE/u" docs/guide.md
+dr_tgit "$DR_RANGE/u" push -q origin feature/x
+DR_U_OLD=$(git -C "$DR_RANGE/u" rev-parse --short=7 main)
+DR_U_NEW=$(git -C "$DR_RANGE/u" rev-parse --short=7 HEAD)
+DR_U_MARK="$DR_RANGE/u-marca"
+DR_U_REAL="   $DR_U_OLD..$DR_U_NEW  feature/x -> feature/x"
+DR_U_HOSTIL="remote:    $DR_U_OLD..$DR_U_NEW  x -> y
+remote: $DR_U_REAL
+To srv
+   zzzzzzz..$DR_U_NEW  x -> y
+   $DR_U_OLD..\$(touch $DR_U_MARK)  x -> y
+   \`touch $DR_U_MARK\`..$DR_U_NEW  x -> y
+   1111111..2222222  x -> y
+   $DR_U_OLD..$DR_U_NEW--output=$DR_U_MARK  x -> y
+ * [new branch]      --output=$DR_U_MARK -> y
+ * [new branch]      -x -> y
+ * [new branch]      ghost/inexistente -> y
+ + 1111111...2222222 x -> y (forced update)"
+dr_range_case "docker-refresh: control (pasa con y sin el arreglo): salida hostil (remote:, SHA no hex o inexistentes, src con guion) se ignora" "$DR_RANGE/u" nobuild \
+  "$(dr_payload 'git push origin feature/x' "$DR_U_HOSTIL")"
+dr_ok=1; [ ! -e "$DR_U_MARK" ] && dr_ok=0
+dr_report "docker-refresh: control (pasa con y sin el arreglo): salida hostil no ejecuta ni crea nada" "$dr_ok" "existe $DR_U_MARK"
+dr_range_case "docker-refresh: control, las mismas SHA en una línea de ref válida piden --build" "$DR_RANGE/u" build \
+  "$(dr_payload 'git push origin feature/x' "To srv
+$DR_U_REAL")"
+# Sin salida utilizable el resultado es el de siempre: salida vacía, up-to-date, y un gh pr create
+# con una línea válida en su salida (solo vale la de un push).
+dr_range_case "docker-refresh: control (pasa con y sin el arreglo): payload sin salida mantiene la lógica de reflog" "$DR_RANGE/u" nobuild "$(dr_payload 'git push origin feature/x' '')"
+dr_range_case "docker-refresh: control (pasa con y sin el arreglo): Everything up-to-date mantiene la lógica de reflog" "$DR_RANGE/u" nobuild \
+  "$(dr_payload 'git push origin feature/x' 'Everything up-to-date')"
+dr_range_case "docker-refresh: control (pasa con y sin el arreglo): gh pr create ignora las líneas de ref de su salida" "$DR_RANGE/u" nobuild \
+  "$(dr_payload 'gh pr create --base dev --title t' "$DR_U_REAL")"
+
+# Solo cuentan las líneas del bloque del push (las que siguen a "To <url>"); las de un
+# git fetch/pull ("From <url>") en la misma salida no. (v) El package.json solo llegó por
+# el fetch: ni con el fetch antes ni después del push se pide --build.
+dr_range_repo "$DR_RANGE/v" 1; dr_fixture_bind "$DR_RANGE/v"
+dr_tgit "$DR_RANGE/v" push -q -u origin feature/x
+dr_tgit "$DR_RANGE" clone -q "$DR_RANGE/v.git" "$DR_RANGE/v-otro"
+dr_commit_file "$DR_RANGE/v-otro" package.json
+dr_tgit "$DR_RANGE/v-otro" push -q origin main
+DR_FETCH_OUT=$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$DR_RANGE/v" fetch origin 2>&1)
+case "$DR_FETCH_OUT" in *"From "*" -> "*) ;; *) DR_SETUP_ERR="${DR_SETUP_ERR:-el fetch no trajo líneas de ref: $DR_FETCH_OUT}" ;; esac
+dr_commit_file "$DR_RANGE/v" docs/guide.md
+dr_tpush "$DR_RANGE/v" origin feature/x
+dr_range_case "docker-refresh: las líneas de un fetch antes del push no cuentan (dependencia solo en el fetch, no pide --build)" "$DR_RANGE/v" nobuild \
+  "$(dr_payload 'git push origin feature/x' "$DR_FETCH_OUT"$'\n'"$DR_PUSH_OUT")"
+dr_range_case "docker-refresh: las líneas de un fetch después del push no cuentan (dependencia solo en el fetch, no pide --build)" "$DR_RANGE/v" nobuild \
+  "$(dr_payload 'git push origin feature/x && git fetch origin' "$DR_PUSH_OUT"$'\n'"$DR_FETCH_OUT")"
+
+# (w) primer push (new branch) a un remoto sin origin: las bases salen de cualquier remoto
+# configurado. package.json en el primer commit, docs en el último.
+dr_range_repo "$DR_RANGE/w" 1 up; dr_fixture_bind "$DR_RANGE/w"
+dr_commit_file "$DR_RANGE/w" package.json; dr_commit_file "$DR_RANGE/w" notes.txt
+dr_tpush "$DR_RANGE/w" up feature/x
+dr_range_case "docker-refresh: primer push a un remoto sin origin usa la base de ese remoto (pide --build)" "$DR_RANGE/w" build \
+  "$(dr_payload 'git push up feature/x' "$DR_PUSH_OUT")"
+
+# (x) una línea reconocida que no se resuelve (src = SHA, no un branch local) no borra la
+# caída: feature/x sube solo docs y <sha>:team/b no se resuelve; el package.json vive en
+# el branch en checkout (feature/w, nunca pusheado), que solo la caída ve.
+dr_range_repo "$DR_RANGE/x" 1; dr_fixture_bind "$DR_RANGE/x"
+dr_tgit "$DR_RANGE/x" push -q -u origin feature/x
+dr_commit_file "$DR_RANGE/x" docs/x.md
+dr_tgit "$DR_RANGE/x" checkout -q -b feature/w main
+dr_commit_file "$DR_RANGE/x" package.json; DR_X_DEP=$(git -C "$DR_RANGE/x" rev-parse HEAD)
+dr_commit_file "$DR_RANGE/x" notes.txt
+dr_tpush "$DR_RANGE/x" origin feature/x "$DR_X_DEP:refs/heads/team/b"
+dr_range_case "docker-refresh: línea reconocida sin resolver suma la caída al rango de las que sí sirvieron (pide --build)" "$DR_RANGE/x" build \
+  "$(dr_payload 'git push origin feature/x '"$DR_X_DEP"':refs/heads/team/b' "$DR_PUSH_OUT")"
+
+# (x2) una línea del bloque con " -> " que el hook no sabe leer (una ref fuera de heads y
+# tags: " * [new reference]   feature/w -> refs/for/dev") tampoco borra la caída: feature/x
+# sube solo docs y el package.json vive en el branch en checkout, que solo la caída ve.
+dr_range_repo "$DR_RANGE/x2" 1; dr_fixture_bind "$DR_RANGE/x2"
+dr_tgit "$DR_RANGE/x2" push -q -u origin feature/x
+dr_commit_file "$DR_RANGE/x2" docs/x.md
+dr_tgit "$DR_RANGE/x2" checkout -q -b feature/w main
+dr_commit_file "$DR_RANGE/x2" package.json
+dr_commit_file "$DR_RANGE/x2" notes.txt
+dr_tpush "$DR_RANGE/x2" origin feature/x feature/w:refs/for/dev
+case "$DR_PUSH_OUT" in *"[new reference]"*) ;; *) DR_SETUP_ERR="${DR_SETUP_ERR:-la salida no trae [new reference]: $DR_PUSH_OUT}" ;; esac
+dr_range_case "docker-refresh: línea con -> que no se sabe leer ([new reference]) suma la caída (pide --build)" "$DR_RANGE/x2" build \
+  "$(dr_payload 'git push origin feature/x feature/w:refs/for/dev' "$DR_PUSH_OUT")"
+# Control (pasa con y sin el arreglo): rejected y tag nuevo junto a un fast-forward de docs
+# son líneas ignorables conocidas y no suman la caída. Parado en feature/w (package.json
+# sin pushear), la caída pediría --build.
+DR_X2_FF=$(printf '%s\n' "$DR_PUSH_OUT" | grep -E '^   [0-9a-f]+\.\.[0-9a-f]+ ')
+dr_range_case "docker-refresh: control (pasa con y sin el arreglo): rejected y tag nuevo junto a un fast-forward no suman la caída" "$DR_RANGE/x2" nobuild \
+  "$(dr_payload 'git push origin feature/x main v1' "$(printf 'To srv\n%s\n ! [rejected]        main -> main (fetch first)\n * [new tag]         v1 -> v1\n' "$DR_X2_FF")")"
+
+# (y) un nombre de ref local igual a la abreviatura del SHA no se cuela: el branch "1111111"
+# apunta a main, y sin el chequeo el rango main..HEAD traería el package.json que ya estaba
+# pusheado. La línea no resuelve y manda la caída (docs).
+dr_range_repo "$DR_RANGE/y" 1; dr_fixture_bind "$DR_RANGE/y"
+dr_commit_file "$DR_RANGE/y" package.json; dr_commit_file "$DR_RANGE/y" notes.txt
+dr_tgit "$DR_RANGE/y" push -q -u origin feature/x
+dr_commit_file "$DR_RANGE/y" docs/guide.md
+dr_tgit "$DR_RANGE/y" push -q origin feature/x
+dr_tgit "$DR_RANGE/y" branch 1111111 main
+DR_Y_NEW=$(git -C "$DR_RANGE/y" rev-parse --short=7 HEAD)
+dr_range_case "docker-refresh: una ref local con el nombre de la abreviatura no reemplaza al SHA (no pide --build)" "$DR_RANGE/y" nobuild \
+  "$(dr_payload 'git push origin feature/x' "To srv
+   1111111..$DR_Y_NEW  feature/x -> feature/x")"
+
+# (z) tope de coste: git cuesta varias llamadas por línea y el hook tiene 15 s. Se mide con
+# un git espía en el PATH: 60 branches de puntas distintas y 20 de la misma punta. Con el
+# tope y la deduplicación las llamadas quedan acotadas; el reloj es solo un seguro holgado.
+DR_REAL_GIT=$(command -v git); export DR_REAL_GIT
+DR_GITSPY=$(mktemp -d)
+# El espía anota los argumentos de cada llamada (una línea por llamada) y, con
+# DR_SPY_SLEEP, duerme ese tiempo en cada merge-base: así el corte por tiempo se prueba
+# sin depender de la velocidad de la máquina.
+cat > "$DR_GITSPY/git" <<'DRSPY'
+#!/bin/bash
+echo "$*" >> "$DR_GIT_LOG"
+case " $* " in *" merge-base "*) [ -z "$DR_SPY_SLEEP" ] || sleep "$DR_SPY_SLEEP" ;; esac
+exec "$DR_REAL_GIT" "$@"
+DRSPY
+chmod +x "$DR_GITSPY/git"
+DR_GIT_LOG=$(mktemp); export DR_GIT_LOG
+dr_range_repo "$DR_RANGE/z" 1; dr_fixture_bind "$DR_RANGE/z"
+DR_Z_REFS=""
+for DR_I in $(seq -w 1 60); do
+  dr_tgit "$DR_RANGE/z" checkout -q -b "b$DR_I" main; dr_commit_file "$DR_RANGE/z" "docs/$DR_I.md"
+  DR_Z_REFS="$DR_Z_REFS b$DR_I"
+done
+dr_tgit "$DR_RANGE/z" checkout -q feature/x
+# shellcheck disable=SC2086
+dr_tpush "$DR_RANGE/z" origin $DR_Z_REFS
+DR_Z_PAYLOAD=$(dr_payload 'git push origin ...' "$DR_PUSH_OUT")
+# dr_spy_case <nombre> <repo> <payload> <tope de llamadas a git> <build|nobuild>
+dr_spy_case() {
+  local t0 t1 calls
+  if [ -n "$DR_SETUP_ERR" ]; then dr_report "$1" 1 "setup falló: $DR_SETUP_ERR"; DR_SETUP_ERR=""; return 0; fi
+  : > "$DR_GIT_LOG"; t0=$(date +%s)
+  DR_OUT=$(PATH="$DR_GITSPY:$PATH" dr_run "$2" "$3")
+  t1=$(date +%s); calls=$(wc -l < "$DR_GIT_LOG" | tr -d ' ')
+  dr_ok=1
+  if [ "$5" = build ]; then echo "$DR_OUT" | grep -qF "docker compose up -d --build web" && dr_ok=0
+  else echo "$DR_OUT" | grep -qF "Todos los servicios tienen hot reload" && dr_ok=0; fi
+  [ "$calls" -le "$4" ] && [ $((t1 - t0)) -le 12 ] || dr_ok=1
+  dr_report "$1" "$dr_ok" "llamadas a git: $calls (tope $4), $((t1 - t0)) s, salida: $DR_OUT"
+}
+dr_spy_case "docker-refresh: 60 líneas de ref de puntas distintas se cortan al tope y terminan con aviso" "$DR_RANGE/z" "$DR_Z_PAYLOAD" 250 nobuild
+dr_range_repo "$DR_RANGE/z2" 1; dr_fixture_bind "$DR_RANGE/z2"
+dr_commit_file "$DR_RANGE/z2" package.json; dr_commit_file "$DR_RANGE/z2" notes.txt
+DR_Z2_REFS=""
+for DR_I in $(seq -w 1 20); do dr_tgit "$DR_RANGE/z2" branch "c$DR_I"; DR_Z2_REFS="$DR_Z2_REFS c$DR_I"; done
+dr_tgit "$DR_RANGE/z2" checkout -q main
+# shellcheck disable=SC2086
+dr_tpush "$DR_RANGE/z2" origin $DR_Z2_REFS
+dr_spy_case "docker-refresh: 20 líneas de la misma punta se procesan una vez" "$DR_RANGE/z2" "$(dr_payload 'git push origin ...' "$DR_PUSH_OUT")" 80 build
+
+# dr_spy_count <patrón>: llamadas del último caso cuyo argv contiene la subcadena.
+dr_spy_count() { grep -cF -e "$1" "$DR_GIT_LOG" || true; }
+
+# (z3) tope de refs de otros remotos: sin origin, 21 remotos con main (todos en el mismo
+# commit) y 20 branches de puntas distintas. La lista de bases se calcula una sola vez y se
+# corta a 8 refs: 20 líneas x 8 bases = 160 merge-base como máximo (con 20 refs serían 400).
+dr_range_repo "$DR_RANGE/z3" 1 up; dr_fixture_bind "$DR_RANGE/z3"
+DR_Z3_REFS=""
+for DR_I in $(seq -w 1 20); do
+  dr_tgit "$DR_RANGE/z3" update-ref "refs/remotes/r$DR_I/main" main
+  dr_tgit "$DR_RANGE/z3" checkout -q -b "d$DR_I" main; dr_commit_file "$DR_RANGE/z3" "docs/$DR_I.md"
+  DR_Z3_REFS="$DR_Z3_REFS d$DR_I"
+done
+dr_tgit "$DR_RANGE/z3" checkout -q feature/x
+# shellcheck disable=SC2086
+dr_tpush "$DR_RANGE/z3" up $DR_Z3_REFS
+if [ -n "$DR_SETUP_ERR" ]; then
+  dr_report "docker-refresh: lista de bases de otros remotos calculada una vez y con tope de 8 refs" 1 "setup falló: $DR_SETUP_ERR"; DR_SETUP_ERR=""
+else
+  : > "$DR_GIT_LOG"
+  DR_OUT=$(PATH="$DR_GITSPY:$PATH" dr_run "$DR_RANGE/z3" "$(dr_payload 'git push up ...' "$DR_PUSH_OUT")")
+  DR_LISTS=$(dr_spy_count "for-each-ref"); DR_MB=$(dr_spy_count "merge-base")
+  dr_ok=1
+  echo "$DR_OUT" | grep -qF "Todos los servicios tienen hot reload" && [ "$DR_LISTS" -le 2 ] && [ "$DR_MB" -le 160 ] && [ "$DR_MB" -ge 20 ] && dr_ok=0
+  dr_report "docker-refresh: lista de bases de otros remotos calculada una vez y con tope de 8 refs" "$dr_ok" "for-each-ref: $DR_LISTS (tope 2), merge-base: $DR_MB (entre 20 y 160), salida: $DR_OUT"
+fi
+
+# (z4) corte por tiempo: con 3 s por merge-base, al pasar de 8 s el hook deja de procesar
+# líneas y suma la caída. Las 20 ramas solo tienen docs; el package.json está en un commit
+# local del branch en checkout (feature/x), que solo ve la caída: pide --build solo si el
+# corte la sumó. Sin corte se procesarían las 20 líneas (60 s y nada de caída).
+dr_range_repo "$DR_RANGE/z4" 1; dr_fixture_bind "$DR_RANGE/z4"
+dr_commit_file "$DR_RANGE/z4" package.json
+DR_Z4_PAYLOAD="To srv"
+for DR_I in $(seq -w 1 20); do
+  dr_tgit "$DR_RANGE/z4" checkout -q -b "e$DR_I" main; dr_commit_file "$DR_RANGE/z4" "docs/$DR_I.md"
+  DR_Z4_PAYLOAD="$DR_Z4_PAYLOAD"$'\n'" * [new branch]      e$DR_I -> e$DR_I"
+done
+dr_tgit "$DR_RANGE/z4" checkout -q feature/x
+if [ -n "$DR_SETUP_ERR" ]; then
+  dr_report "docker-refresh: pasados 8 s deja de procesar líneas y suma la caída (pide --build)" 1 "setup falló: $DR_SETUP_ERR"; DR_SETUP_ERR=""
+else
+  : > "$DR_GIT_LOG"
+  DR_OUT=$(DR_SPY_SLEEP=3 PATH="$DR_GITSPY:$PATH" dr_run "$DR_RANGE/z4" "$(dr_payload 'git push origin ...' "$DR_Z4_PAYLOAD")")
+  DR_MB=$(dr_spy_count "merge-base")
+  dr_ok=1
+  echo "$DR_OUT" | grep -qF "docker compose up -d --build web" && [ "$DR_MB" -le 6 ] && dr_ok=0
+  dr_report "docker-refresh: pasados 8 s deja de procesar líneas y suma la caída (pide --build)" "$dr_ok" "merge-base: $DR_MB (tope 6), salida: $DR_OUT"
+fi
+
+# (z5) el tope de 20 cuenta líneas distintas: 25 líneas que repiten una punta y la
+# dependencia en la 26 (otra punta) no se pierden.
+dr_range_repo "$DR_RANGE/z5" 1; dr_fixture_bind "$DR_RANGE/z5"
+dr_tgit "$DR_RANGE/z5" checkout -q -b docsb main; dr_commit_file "$DR_RANGE/z5" docs/a.md
+dr_tgit "$DR_RANGE/z5" checkout -q -b dep main
+dr_commit_file "$DR_RANGE/z5" package.json; dr_commit_file "$DR_RANGE/z5" notes.txt
+dr_tgit "$DR_RANGE/z5" checkout -q feature/x
+DR_Z5_PAYLOAD="To srv"
+for DR_I in $(seq 1 25); do DR_Z5_PAYLOAD="$DR_Z5_PAYLOAD"$'\n'" * [new branch]      docsb -> docsb"; done
+DR_Z5_PAYLOAD="$DR_Z5_PAYLOAD"$'\n'" * [new branch]      dep -> dep"
+dr_range_case "docker-refresh: 25 líneas con la misma punta y la dependencia en la 26 piden --build" "$DR_RANGE/z5" build \
+  "$(dr_payload 'git push origin docsb dep' "$DR_Z5_PAYLOAD")"
+rm -rf "$DR_GITSPY"; rm -f "$DR_GIT_LOG"; unset DR_GIT_LOG DR_REAL_GIT
+
+# (fk) fork: origin con main y dev, y refs/remotes/upstream/main adelantado con un
+# package.json. El branch nuevo se corta de origin/dev, mergea upstream y suma un commit propio.
+# Las bases de origin mandan sobre las de otros remotos: el rango es origin/dev..HEAD y trae
+# el package.json del merge, con la salida del primer push y con gh pr create.
+dr_range_repo "$DR_RANGE/fk" 1; dr_fixture_bind "$DR_RANGE/fk"
+dr_tgit "$DR_RANGE/fk" checkout -q -b dev; dr_commit_file "$DR_RANGE/fk" base.txt
+dr_tgit "$DR_RANGE/fk" push -q origin dev
+dr_tgit "$DR_RANGE/fk" checkout -q -b up-main dev; dr_commit_file "$DR_RANGE/fk" package.json
+dr_tgit "$DR_RANGE/fk" update-ref refs/remotes/upstream/main up-main
+dr_tgit "$DR_RANGE/fk" checkout -q -B feature/x dev; dr_commit_file "$DR_RANGE/fk" j0.txt
+dr_tgit "$DR_RANGE/fk" merge -q --no-ff -m merge up-main; dr_commit_file "$DR_RANGE/fk" j1.txt
+dr_tpush "$DR_RANGE/fk" origin feature/x
+dr_range_case "docker-refresh: fork, primer push a origin: las bases de origin mandan sobre upstream (pide --build)" "$DR_RANGE/fk" build \
+  "$(dr_payload 'git push origin feature/x' "$DR_PUSH_OUT")"
+dr_range_case "docker-refresh: fork, gh pr create: las bases de origin mandan sobre upstream (pide --build)" "$DR_RANGE/fk" build \
+  "$(dr_payload 'gh pr create --fill' '')"
+
+# La salida llega en .stdout de la raíz del payload (no en tool_response), y con \r al final
+# de cada línea (salida de un shell de Windows).
+dr_range_repo "$DR_RANGE/r2" 1; dr_fixture_bind "$DR_RANGE/r2"
+dr_commit_file "$DR_RANGE/r2" package.json; dr_commit_file "$DR_RANGE/r2" notes.txt
+dr_tpush "$DR_RANGE/r2" origin feature/x
+dr_range_case "docker-refresh: control (pasa con y sin el arreglo): salida en .stdout de la raíz del payload" "$DR_RANGE/r2" build \
+  "$(jq -cn --arg o "$DR_PUSH_OUT" '{tool_input:{command:"git push origin feature/x"},stdout:$o}')"
+dr_range_case "docker-refresh: control (pasa con y sin el arreglo): líneas de la salida terminadas en CR" "$DR_RANGE/r2" build \
+  "$(dr_payload 'git push origin feature/x' "$(printf '%s\n' "$DR_PUSH_OUT" | sed 's/$/\r/')")"
 rm -rf "$DR_RANGE"
 
 # Una sola invocación de jq para la regla de hot reload con 3 servicios, y cada

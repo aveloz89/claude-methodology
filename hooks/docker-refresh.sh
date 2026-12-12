@@ -80,31 +80,74 @@ if [ -z "$SERVICE_FLAGS" ]; then
 fi
 
 # Archivos cambiados por lo recién pusheado, en el repo de la sesión (ROOT) y sin
-# GIT_DIR/GIT_WORK_TREE heredados, que apuntarían a otro repo. Se prueban rangos
-# candidatos en orden y se usa el primero cuyo "git diff --name-only --no-renames"
-# termina con éxito (uno que falla, p. ej. por un objeto ausente en el reflog, pasa
-# al siguiente en vez de dejar la lista vacía; un diff vacío pero exitoso sí vale):
-#   1. refs/remotes/origin/<branch actual>@{1}..HEAD: tras el push esa ref ya es
-#      HEAD y @{1} es su valor previo, o sea lo recién pusheado. Es la ref remota
-#      del branch, no @{u}: sin "push -u" @{u} no existe, y si el branch se creó con
-#      "checkout -b f origin/dev" @{u} es la base. HEAD detached salta esta
-#      estrategia. Un push a otro remoto no mueve esa ref.
-#   2. sin entrada previa (primer push del branch, o gh pr create sin push): merge-base
-#      con la base MÁS CERCANA entre origin/HEAD, origin/dev, origin/main y
-#      origin/master (la que deja menos commits en <mb>..HEAD), sin contar la ref
-#      remota del propio branch ni un merge-base igual a HEAD (rango vacío).
-#   3. último recurso: HEAD~1..HEAD (cubre el primer push de un branch que es su
-#      propia base). Sin padre (commit raíz) el diff falla y la lista queda vacía.
-# Al resultado se le suma HEAD~1..HEAD (si ese diff también termina bien y no fue ya el
-# rango elegido): un merge de pull trae el package.json ajeno en HEAD~1..HEAD aunque el
-# reflog ya lo dé por pusheado. Así no avisa menos que HEAD~1..HEAD.
-# Puede sobreavisar: tras un fetch/pull, un gh pr create sin push nuevo, o con un remoto
-# que no se llama origin (cae siempre a merge-base y repite el aviso en cada push).
-# Límites conocidos, no cerrados aquí: «pull de cambios ajenos + commit propio + push» no
-# avisa del package.json ajeno (tampoco avisaba antes de #134); el rango sale del branch
-# en checkout, no de la ref pusheada (git push origin dev parado en feature/x), y un commit raíz sin padre deja la
-# lista vacía. El nombre del branch sale de git, nunca del payload, y va entre comillas
-# como un solo argumento; nada del payload llega a git. CHANGED_FILES nunca se imprime.
+# GIT_DIR/GIT_WORK_TREE heredados, que apuntarían a otro repo.
+#
+# A) Salida del push (solo si el comando es "git push" y el payload la trae en
+#    .tool_response.stdout/.stderr o en .stdout/.stderr de la raíz): git lista cada ref
+#    actualizada tras la línea "To <url>", con SHA abreviados y sangría:
+#      "   <old>..<new>  <src> -> <dst>"             fast-forward: rango old..new
+#      " + <old>...<new> <src> -> <dst> (forced update)"   forzado: rango old..new
+#      " * [new branch]      <src> -> <dst>"         sin old: merge-base de la punta <src>
+#                                                    con la base MÁS CERCANA (ver B.2)
+#    Solo cuentan las líneas con sangría del bloque que sigue a "To <algo>": el bloque
+#    termina en "From …" (un fetch/pull en la misma salida) o en cualquier línea sin sangría
+#    (remote:, error:, hint:, otro "To"). Con varias refs en un push los archivos son la
+#    unión. Al rango se le suma <new>~1..<new>: un merge de pull trae el package.json ajeno
+#    en el primer padre aunque ya estuviera en el remoto. Las líneas de rejected, up to
+#    date, deleted y tag nuevo se ignoran; cualquier otra con " -> " que no calce con los
+#    tres formatos (p. ej. "[new reference]" de una ref fuera de heads y tags, o un git
+#    con mensajes traducidos) cuenta como no usada y suma la caída. Un tag movido con --force
+#    (" + old...new v1 -> v1 (forced update)") sí calza con el formato y se toma como rango:
+#    sobreaviso aceptado, no se distingue de un branch. El rango no depende de qué branch
+#    está en checkout (git push up dev parado en feature/x) ni del nombre del remoto del
+#    push; las bases de un [new branch] salen de las refs bajo refs/remotes del repo.
+#    Una línea "reconocida" es la que calza con el formato. Si alguna no se pudo usar (SHA
+#    que no resuelve, src que no es un branch local —p. ej. "<sha>:refs/heads/x" imprime el
+#    SHA como src—, diff que falla), el resultado es la UNIÓN de lo que sí sirvió y la
+#    caída (B): un aviso perdido es peor que uno de más. Las líneas que repiten una punta
+#    o un rango ya procesados se saltan y no cuentan. Cada línea nueva cuesta entre 4 y
+#    unas 25 llamadas a git (resolver la punta, las bases, merge-base y rev-list por base,
+#    el diff) y el hook tiene 15 s, así que hay dos topes, ambos con el mismo resultado
+#    (unión con la caída): pasadas 20 líneas distintas (o que no resuelven) las siguientes
+#    no se miran, y si el procesamiento lleva más de 8 s (DR_MAX_SECONDS; $SECONDS
+#    cuenta segundos enteros, así que el corte real cae entre 8 y 10 s) se corta en la
+#    línea siguiente. El corte acota el bucle, no el hook entero: con git muy lento el
+#    total puede acercarse a los 15 s (medido: 14,9 s con 0,2 s extra por llamada).
+# B) Caída: se corre si la salida no trae ninguna línea utilizable (salida ausente, gh pr
+#    create, "Everything up-to-date", objetos que no están en el repo) o si alguna línea
+#    reconocida no se pudo usar (ver A). Se prueban rangos
+#    candidatos en orden y se usa el primero cuyo "git diff --name-only --no-renames"
+#    termina con éxito (uno que falla, p. ej. por un objeto ausente en el reflog, pasa al
+#    siguiente en vez de dejar la lista vacía; un diff vacío pero exitoso sí vale):
+#    1. refs/remotes/origin/<branch actual>@{1}..HEAD: tras el push esa ref ya es HEAD y
+#       @{1} es su valor previo, o sea lo recién pusheado. Es la ref remota del branch, no
+#       @{u}: sin "push -u" @{u} no existe, y si el branch se creó con "checkout -b f
+#       origin/dev" @{u} es la base. HEAD detached salta esta estrategia. Un push a otro
+#       remoto no mueve esa ref.
+#    2. sin entrada previa (primer push del branch, o gh pr create sin push): merge-base
+#       con la base MÁS CERCANA (la que deja menos commits en <mb>..<punta>), sin contar
+#       la ref remota origin/<branch> del propio branch ni un merge-base igual a la punta
+#       (rango vacío). Se prueban primero las bases de origin (origin/HEAD, origin/dev,
+#       origin/main, origin/master); solo si ninguna sirve se prueban las HEAD, dev, main
+#       y master de los demás remotos (hasta 8 refs en orden alfabético, nombres sacados
+#       de git; un remoto con "/" en el nombre no se ve). La lista de bases se calcula una
+#       sola vez por ejecución. Con origin, esto es lo que hace la caída sin el push.
+#    3. último recurso: HEAD~1..HEAD (cubre el primer push de un branch que es su propia
+#       base). Sin padre (commit raíz) el diff falla y la lista queda vacía.
+#    Al resultado se le suma HEAD~1..HEAD (si ese diff también termina bien y no fue ya el
+#    rango elegido), por el mismo caso del pull con merge.
+# Puede sobreavisar: tras un fetch/pull, o un gh pr create sin push nuevo (la caída no sabe
+# qué se subió).
+# Límites conocidos, no cerrados: «pull de cambios ajenos + commit propio + push» no avisa
+# del package.json ajeno (el rango sale de lo que el remoto tenía antes, no de lo que el
+# branch local trajo del pull); y un commit raíz sin padre deja la lista vacía.
+# La salida del push es texto que en parte controla el servidor remoto: solo se usan líneas
+# con el formato exacto de arriba (sin el prefijo "remote: "); los SHA deben ser hex (7 a 40),
+# resolver a un commit del repo y el SHA completo debe empezar por la abreviatura (un nombre
+# de ref local igual a ella no se cuela); el nombre de <src> debe pasar "git check-ref-format"
+# y va como refs/heads/<src> en un único argumento entre comillas, nunca como opción. El nombre
+# del branch y de los remotos de la caída sale de git, no del payload. Nada se evalúa y
+# CHANGED_FILES nunca se imprime.
 # GIT_NO_LAZY_FETCH=1 (git >= 2.45; antes se ignora) evita que un clon parcial vaya a la
 # red dentro de los 15 s del hook; no verificado contra un clon parcial real.
 dr_git() { env -u GIT_DIR -u GIT_WORK_TREE GIT_NO_LAZY_FETCH=1 git -C "$ROOT" "$@"; }
@@ -113,33 +156,181 @@ RANGE_OK=false
 dr_try_range() { # <rango>
   CHANGED_FILES=$(dr_git -c core.quotePath=false diff --name-only --no-renames "$1" -- 2>/dev/null) && RANGE_OK=true
 }
-BRANCH=$(dr_git symbolic-ref --short -q HEAD 2>/dev/null)
-OWN_REF=""
-if [ -n "$BRANCH" ]; then
-  OWN_REF="refs/remotes/origin/$BRANCH"
-  dr_try_range "$OWN_REF@{1}..HEAD"
-fi
-if ! $RANGE_OK; then
-  HEAD_SHA=$(dr_git rev-parse -q --verify HEAD 2>/dev/null)
+dr_add_range() { # <rango>: suma sus archivos a CHANGED_FILES; falla si el diff falla
+  local out
+  out=$(dr_git -c core.quotePath=false diff --name-only --no-renames "$1" -- 2>/dev/null) || return 1
+  CHANGED_FILES="$CHANGED_FILES"$'\n'"$out"
+}
+dr_commit_of() { # <sha hex ya validado | ref completa>: SHA completo del commit, o vacío
+  dr_git rev-parse -q --verify "$1^{commit}" 2>/dev/null
+}
+dr_sha_of() { # <abreviatura hex ya validada>: SHA completo, solo si empieza por ella
+  local full
+  full=$(dr_commit_of "$1")
+  case "$full" in "$1"*) echo "$full" ;; esac
+}
+# Bases candidatas (ver B.2), calculadas una sola vez y como líneas "<ref> <nombre>": las de
+# origin (HEAD, dev, main, master) y las de los demás remotos (hasta DR_MAX_OTHER_REFS, en
+# orden alfabético de ref). Un remoto con "/" en el nombre no se ve: el patrón de
+# for-each-ref lo toma como parte del branch.
+DR_MAX_OTHER_REFS=8
+DR_BASES_READY=false
+DR_BASES_ORIGIN=""
+DR_BASES_OTHER=""
+dr_load_bases() {
+  local ref name
+  DR_BASES_READY=true
+  while IFS= read -r ref; do
+    [ -n "$ref" ] || continue
+    name="${ref#refs/remotes/}"
+    case "$ref" in */HEAD) name=$(dr_git rev-parse --abbrev-ref "$ref" 2>/dev/null) ;; esac
+    case "$ref" in
+      refs/remotes/origin/HEAD | refs/remotes/origin/dev | refs/remotes/origin/main | refs/remotes/origin/master)
+        DR_BASES_ORIGIN="$DR_BASES_ORIGIN$ref $name"$'\n' ;;
+      refs/remotes/origin/*) ;;
+      *) DR_BASES_OTHER="$DR_BASES_OTHER$ref $name"$'\n' ;;
+    esac
+  done <<< "$(dr_git for-each-ref --format='%(refname)' 'refs/remotes/*/HEAD' 'refs/remotes/*/dev' 'refs/remotes/*/main' 'refs/remotes/*/master' 2>/dev/null)"
+  DR_BASES_OTHER=$(printf '%s' "$DR_BASES_OTHER" | head -n "$DR_MAX_OTHER_REFS")
+}
+# Mejor base de una lista de bases → BEST_RANGE ("" si ninguna sirve).
+dr_best_base() { # <lista "<ref> <nombre>"> <punta> <sha de la punta> <ref propia>
+  local base_ref base_name mb n best_n=""
   BEST_RANGE=""
-  BEST_N=""
-  for BASE_REF in origin/HEAD origin/dev origin/main origin/master; do
-    BASE_NAME="$BASE_REF"
-    [ "$BASE_REF" = origin/HEAD ] && BASE_NAME=$(dr_git rev-parse --abbrev-ref "$BASE_REF" 2>/dev/null)
-    [ "refs/remotes/$BASE_NAME" != "$OWN_REF" ] || continue
-    MB=$(dr_git merge-base HEAD "$BASE_REF" 2>/dev/null) && [ -n "$MB" ] && [ "$MB" != "$HEAD_SHA" ] || continue
-    N=$(dr_git rev-list --count "$MB..HEAD" 2>/dev/null) && [ -n "$N" ] || continue
-    if [ -z "$BEST_N" ] || [ "$N" -lt "$BEST_N" ]; then
-      BEST_N="$N"
-      BEST_RANGE="$MB..HEAD"
+  while read -r base_ref base_name; do
+    [ -n "$base_ref" ] || continue
+    [ "refs/remotes/$base_name" != "$4" ] || continue
+    mb=$(dr_git merge-base "$2" "$base_ref" 2>/dev/null) && [ -n "$mb" ] && [ "$mb" != "$3" ] || continue
+    n=$(dr_git rev-list --count "$mb..$2" 2>/dev/null) && [ -n "$n" ] || continue
+    if [ -z "$best_n" ] || [ "$n" -lt "$best_n" ]; then
+      best_n="$n"
+      BEST_RANGE="$mb..$2"
     fi
-  done
-  [ -z "$BEST_RANGE" ] || dr_try_range "$BEST_RANGE"
+  done <<< "$1"
+}
+# Merge-base de <punta> con la base más cercana (ver B.2) → BEST_RANGE ("" si no hay).
+# <ref remota propia a excluir>: p. ej. refs/remotes/origin/feature/x, o "" si no aplica.
+dr_base_range() { # <punta: HEAD o SHA> <ref propia>
+  local tip_sha
+  $DR_BASES_READY || dr_load_bases
+  tip_sha=$(dr_git rev-parse -q --verify "$1" 2>/dev/null)
+  dr_best_base "$DR_BASES_ORIGIN" "$1" "$tip_sha" "$2"
+  [ -n "$BEST_RANGE" ] || dr_best_base "$DR_BASES_OTHER" "$1" "$tip_sha" "$2"
+}
+
+# A) Rango desde la salida del push. PUSH_USED = alguna línea dio un diff válido;
+# PUSH_UNUSED = alguna línea reconocida no se pudo usar o se pasó el tope.
+PUSH_USED=false
+PUSH_UNUSED=false
+PUSH_OUT=""
+if echo "$COMMAND" | grep -qE '^\s*git\s+push'; then
+  PUSH_OUT=$(echo "$INPUT" | jq -r '[.tool_response.stdout?, .tool_response.stderr?, .stdout?, .stderr?] | map(strings) | join("\n")' 2>/dev/null)
 fi
-if ! $RANGE_OK; then
-  dr_try_range "HEAD~1..HEAD" || CHANGED_FILES=""
-elif PREV_FILES=$(dr_git -c core.quotePath=false diff --name-only --no-renames "HEAD~1..HEAD" -- 2>/dev/null); then
-  CHANGED_FILES="$CHANGED_FILES"$'\n'"$PREV_FILES"
+DR_HEX='([0-9a-f]{7,40})'
+DR_REFS='[[:space:]]+[^[:space:]]+[[:space:]]+->[[:space:]]+[^[:space:]]+'
+DR_RE_FF="^   $DR_HEX\.\.$DR_HEX$DR_REFS\$"
+DR_RE_FORCED="^ [+] $DR_HEX\.\.\.$DR_HEX$DR_REFS \(forced update\)\$"
+DR_RE_NEW='^ [*] \[new branch\][[:space:]]+([^[:space:]]+)[[:space:]]+->[[:space:]]+[^[:space:]]+$'
+DR_RE_TO='^To[[:space:]]'
+DR_MAX_LINES=20
+DR_MAX_SECONDS=8
+DR_T0=$SECONDS
+IN_PUSH_BLOCK=false
+SEEN_LINES=0
+SEEN_TIPS=" "
+while IFS= read -r LINE; do
+  LINE="${LINE%$'\r'}"
+  if [[ $LINE =~ $DR_RE_TO ]]; then
+    IN_PUSH_BLOCK=true
+    continue
+  fi
+  case "$LINE" in " "*) ;; *) IN_PUSH_BLOCK=false; continue ;; esac
+  $IN_PUSH_BLOCK || continue
+  if [[ $LINE =~ $DR_RE_FF ]] || [[ $LINE =~ $DR_RE_FORCED ]]; then
+    RECOGNIZED=ref
+    OLD_ABBR="${BASH_REMATCH[1]}"
+    NEW_ABBR="${BASH_REMATCH[2]}"
+  elif [[ $LINE =~ $DR_RE_NEW ]]; then
+    RECOGNIZED=new
+    SRC="${BASH_REMATCH[1]}"
+  else
+    # Línea de ref que no se sabe leer (p. ej. " * [new reference]   a -> refs/for/dev"):
+    # manda la caída. Las de rejected, up to date, deleted y tag nuevo no suben commits
+    # de un branch y se ignoran.
+    case "$LINE" in
+      " ! "* | " = "* | " - "* | " * [new tag]"*) ;;
+      *" -> "*) PUSH_UNUSED=true ;;
+    esac
+    continue
+  fi
+  if [ $((SECONDS - DR_T0)) -gt "$DR_MAX_SECONDS" ]; then
+    PUSH_UNUSED=true
+    break
+  fi
+  # Se resuelve la línea a una clave (rango o punta); la repetida se salta sin contar, la
+  # que no resuelve cuenta (y manda la caída) para que el tope también la acote.
+  KEY=""
+  if [ "$RECOGNIZED" = ref ]; then
+    OLD_SHA=$(dr_sha_of "$OLD_ABBR")
+    NEW_SHA=$(dr_sha_of "$NEW_ABBR")
+    if [ -n "$OLD_SHA" ] && [ -n "$NEW_SHA" ]; then KEY="$OLD_SHA..$NEW_SHA"; fi
+  else
+    TIP_SHA=""
+    if [ "$SRC" = HEAD ]; then
+      TIP_SHA=$(dr_commit_of HEAD)
+    elif dr_git check-ref-format "refs/heads/$SRC" 2>/dev/null; then
+      TIP_SHA=$(dr_commit_of "refs/heads/$SRC")
+    fi
+    KEY="$TIP_SHA"
+  fi
+  if [ -n "$KEY" ]; then
+    case "$SEEN_TIPS" in *" $KEY "*) continue ;; esac
+  fi
+  SEEN_LINES=$((SEEN_LINES + 1))
+  if [ "$SEEN_LINES" -gt "$DR_MAX_LINES" ]; then
+    PUSH_UNUSED=true
+    break
+  fi
+  if [ -z "$KEY" ]; then PUSH_UNUSED=true; continue; fi
+  SEEN_TIPS="$SEEN_TIPS$KEY "
+  if [ "$RECOGNIZED" = ref ]; then
+    if ! dr_add_range "$KEY"; then PUSH_UNUSED=true; continue; fi
+    PUSH_USED=true
+    dr_add_range "$NEW_SHA~1..$NEW_SHA"
+  else
+    dr_base_range "$TIP_SHA" ""
+    if [ -n "$BEST_RANGE" ] && dr_add_range "$BEST_RANGE"; then
+      PUSH_USED=true
+      dr_add_range "$TIP_SHA~1..$TIP_SHA"
+    elif dr_add_range "$TIP_SHA~1..$TIP_SHA"; then
+      PUSH_USED=true
+    else
+      PUSH_UNUSED=true
+    fi
+  fi
+done <<< "$PUSH_OUT"
+
+# B) Caída; si algo de la salida sirvió, su resultado se suma al de la caída.
+if ! $PUSH_USED || $PUSH_UNUSED; then
+  PUSH_FILES=""
+  $PUSH_USED && PUSH_FILES="$CHANGED_FILES"
+  CHANGED_FILES=""
+  BRANCH=$(dr_git symbolic-ref --short -q HEAD 2>/dev/null)
+  OWN_REF=""
+  if [ -n "$BRANCH" ]; then
+    OWN_REF="refs/remotes/origin/$BRANCH"
+    dr_try_range "$OWN_REF@{1}..HEAD"
+  fi
+  if ! $RANGE_OK; then
+    dr_base_range HEAD "$OWN_REF"
+    [ -z "$BEST_RANGE" ] || dr_try_range "$BEST_RANGE"
+  fi
+  if ! $RANGE_OK; then
+    dr_try_range "HEAD~1..HEAD" || CHANGED_FILES=""
+  elif PREV_FILES=$(dr_git -c core.quotePath=false diff --name-only --no-renames "HEAD~1..HEAD" -- 2>/dev/null); then
+    CHANGED_FILES="$CHANGED_FILES"$'\n'"$PREV_FILES"
+  fi
+  CHANGED_FILES="$PUSH_FILES"$'\n'"$CHANGED_FILES"
 fi
 
 # Detect if dependency/infra files changed (needs full rebuild)
