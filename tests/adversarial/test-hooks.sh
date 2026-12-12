@@ -7613,10 +7613,10 @@ assert_pre_merge_blocked "pre-merge-check [lote11]: un comentario que menciona g
 assert_blocked_cmd "block-admin-merge [lote11]: un comentario que menciona gh pr merge --admin bloquea (mención sin ancla)" \
   "block-admin-merge.sh" "gh pr view 5 --json state -q '.state' # gh pr merge 5 --admin" "$PATH" "$PWD"
 
-# [lote11] El escáner trata "$[ … ]" y el subíndice de "nombre[…]=" / "nombre[…]+=" como aritmética: no abre
-# heredoc con "<<" ahí. Antes la lectura principal escondía la línea siguiente sin declararse dudosa; los cinco
-# guards bloqueaban igual por la lectura legacy (control del saneo de 2ae66a8), así que la prueba que protege el
-# arreglo mira la lectura principal sola (GUARD_SANITIZE_MAINONLY=1).
+# [lote11] (lote 14) El escáner NO interpreta "$[ … ]" ni el subíndice de "nombre[…]=" de forma especial: un "<<" ahí abre
+# heredoc como en 417d006 (las interpretaciones aritméticas de los lotes 11-13 se quitaron: cada una abrió otro hueco). Lo que
+# bash lee como aritmética (la línea siguiente se ejecuta) lo bloquean las otras lecturas: la legacy en los cinco guards y la
+# frozen en los de gh. Estos casos exigen el bloqueo de los cinco guards, no una lectura principal concreta.
 # l11_main_reading CMD: imprime la lectura principal del escáner con el placeholder de los guards de git.
 l11_main_reading() {
   GUARD_SANITIZE_MAINONLY=1 bash -c 'source "$1/lib/guard-matching.sh"; guard_sanitize "$2" Q' _ "$HOOKS_DIR" "$1"
@@ -7628,16 +7628,10 @@ for L11_K in "${!L11_ARITH_OPEN[@]}"; do
   for L11_D in "${L11_DANGER[@]}"; do
     L11_CMD="${L11_D%:*}"; L11_G="${L11_D##*:}"
     L11_FULL="${L11_ARITH_OPEN[$L11_K]}${L11_NL}${L11_CMD}${L11_NL}${L11_ARITH_CLOSE[$L11_K]}"
-    TOTAL=$((TOTAL + 1))
-    if l11_main_reading "$L11_FULL" | grep -qF -- "$L11_CMD"; then
-      echo -e "${GREEN}PASS${NC}: guard_sanitize [lote11]: la lectura principal de '${L11_FULL//$'\n'/⏎}' muestra '$L11_CMD'"; PASS=$((PASS + 1))
-    else
-      echo -e "${RED}FAIL${NC}: guard_sanitize [lote11]: la lectura principal de '${L11_FULL//$'\n'/⏎}' esconde '$L11_CMD'"; FAIL=$((FAIL + 1))
-    fi
     if [ "$L11_G" = pre-merge-check ]; then
-      assert_pre_merge_blocked "pre-merge-check [lote11] control (pasa con y sin el arreglo; lo bloquea la lectura legacy): ${L11_FULL//$'\n'/⏎}" "$L11_FULL" "Forma aceptada" "offline"
+      assert_pre_merge_blocked "pre-merge-check [lote11] control (pasa con y sin el arreglo de 76e3064; lo bloquea la lectura legacy): ${L11_FULL//$'\n'/⏎}" "$L11_FULL" "Forma aceptada" "offline"
     else
-      assert_blocked_cmd "$L11_G [lote11] control (pasa con y sin el arreglo; lo bloquea la lectura legacy): ${L11_FULL//$'\n'/⏎}" "$L11_G.sh" "$L11_FULL" "$PATH" "$SANDBOX_REPO"
+      assert_blocked_cmd "$L11_G [lote11] control (pasa con y sin el arreglo de 76e3064; lo bloquea la lectura legacy): ${L11_FULL//$'\n'/⏎}" "$L11_G.sh" "$L11_FULL" "$PATH" "$SANDBOX_REPO"
     fi
   done
 done
@@ -7818,17 +7812,6 @@ for L12_P in 'echo >&x' 'echo {x' 'echo \;x'; do
     fi
   done
 done
-# Controles "sin sobrecorregir" (pasan con y sin el arreglo): en posición de comando real el subíndice SIGUE siendo
-# aritmética y no abre heredoc (la línea siguiente queda visible).
-for L12_P in '' 'FOO=1 ' 'echo a; ' 'echo a && ' 'echo a || ' 'echo a | ' 'echo a |& ' 'echo a;; ' '{ ' $'echo a\n' '( ' 'echo $( ' 'echo a & '; do
-  L12_FULL="${L12_P}x[1<<EOF]=3${L12_NL}git push origin HEAD:main${L12_NL}EOF]=3"
-  TOTAL=$((TOTAL + 1))
-  if l12_main_reading "$L12_FULL" | grep -qF -- 'git push origin HEAD:main'; then
-    echo -e "${GREEN}PASS${NC}: guard_sanitize [lote12] control (pasa con y sin el arreglo): '${L12_FULL//$'\n'/⏎}' sigue leyendo aritmética"; PASS=$((PASS + 1))
-  else
-    echo -e "${RED}FAIL${NC}: guard_sanitize [lote12] control: '${L12_FULL//$'\n'/⏎}' esconde la línea siguiente (sobrecorregido)"; FAIL=$((FAIL + 1))
-  fi
-done
 # [lote12] La mención de merge mira la lectura legacy (c74a3c3) por si el escáner esconde la línea del merge SIN declararse
 # dudoso. Aislar ese cambio exige un escáner que esconda sin duda: se simula con una copia de hooks/ cuyo programa principal
 # del saneo devuelve texto vacío (sin modo duda). La única lectura que ve el merge es la legacy; la de 2ae66a8 sin cambios
@@ -7896,13 +7879,11 @@ sandbox_cleanup_pushrepo
 # [lote12] END
 
 # [lote13] BEGIN
-# [lote13] "<<" dentro de un subíndice de asignación ("nombre[…]=", "nombre[…]+=") o de "$[ … ]" activa el modo duda en
-# CUALQUIER posición: el escáner ya no adivina si es aritmética. Lectura (a): aritmética, el "<<" no abre heredoc;
-# lectura (b): heredoc real con el delimitador que leería un shell ("EOF]=3", "EOF]"). Los guards bloquean si cualquiera
-# muestra el comando. Antes se adivinaba con $isassign y fallaba en dos direcciones: "echo { x[1<<EOF]=3" (bash abre
-# heredoc: "{" es un argumento) y ": || x[1<<EOF]=3" (zsh abre heredoc aunque esté en posición de comando real); más
-# "! x[1<<EOF]=3" (bash asigna y ejecuta la línea siguiente; zsh abre heredoc). Oráculo: /bin/bash Y /bin/zsh con el
-# peligroso sustituido por un marcador; un caso cuenta como "se ejecuta" si lo ejecuta bash O zsh.
+# [lote13] "<<" dentro de un subíndice de asignación ("nombre[…]=", "nombre[…]+=") o de "$[ … ]" en CUALQUIER posición: bash abre
+# heredoc en "echo { x[1<<EOF]=3" ("{" es un argumento) y zsh en ": || x[1<<EOF]=3" (aunque esté en posición de comando real).
+# El escáner (lote 14) no interpreta el subíndice: abre el heredoc como en 417d006 y las demás lecturas cubren el resto. Los
+# guards deben bloquear el comando de la línea tras el cuerpo. Oráculo: /bin/bash Y /bin/zsh con el peligroso sustituido por
+# un marcador; un caso cuenta como "se ejecuta" si lo ejecuta bash O zsh.
 sandbox_create_pushrepo
 git -C "$SANDBOX_REPO" checkout -q -b feature/l13
 L13_NL=$'\n'; L13_TAB=$'\t'
@@ -7959,16 +7940,13 @@ l13_check "echo ok || arr[i<<EOF]=3" "echo ok || arr[i<<EOF]=3${L13_NL}don't${L1
 # abre heredoc (zsh y bash lo leen como aritmética y el apóstrofe rompe la sintaxis). Se exige igual (417d006 los bloqueaba).
 l13_check "f() { x[1<<EOF]=3" "f() { x[1<<EOF]=3${L13_NL}it's${L13_NL}EOF]=3${L13_NL}@@; echo 'z'${L13_NL}}" noorc
 l13_check ": || echo \$[1<<EOF]" ": || echo \$[1<<EOF]${L13_NL}it's${L13_NL}EOF]${L13_NL}@@; echo 'z'" noorc
-# Preexistente en dev: bash asigna y ejecuta la línea siguiente, zsh abre heredoc.
-for L13_P in '! ' 'time ' 'if true; then ' 'for i in 1; do ' 'if false; then :; else ' 'echo `'; do
-  L13_T="${L13_NL}EOF]=3${L13_NL}EOF"
-  case "$L13_P" in 'if true; then '*) L13_T="${L13_T}${L13_NL}fi" ;; 'for i'*) L13_T="${L13_T}${L13_NL}done" ;; 'if false'*) L13_T="${L13_T}${L13_NL}fi" ;; 'echo `'*) L13_T="${L13_T}${L13_NL}\`" ;; esac
-  l13_check "${L13_P}x[1<<EOF]=3 (línea siguiente)" "${L13_P}x[1<<EOF]=3${L13_NL}@@${L13_T}"
-done
+# Fuera de alcance (lote 14): "! x[1<<EOF]=3", "time x[…]=3", "then x[…]=3", "do x[…]=3", "else x[…]=3" y "echo `x[…]=3" con el comando en la
+# línea siguiente (bash asigna y ejecuta esa línea, zsh abre heredoc): producción y 417d006 tampoco los bloquean (rc 0), y sin
+# lectura aritmética del escáner quedan así; se documenta en el encabezado de hooks/lib/guard-matching.sh.
 # Controles (pasan con y sin el arreglo): sin "<<" en el subíndice o sin apóstrofes no hay nada que esconder ni que bloquear de más.
 assert_allowed_cmd "pre-push-guard [lote13] control (pasa con y sin el arreglo): 'arr[i+1]=v' y push a una rama de feature" \
   "pre-push-guard.sh" "arr[i+1]=v${L13_NL}git push origin feature/test" "$PATH" "$SANDBOX_REPO"
-assert_allowed_cmd "pre-push-guard [lote13]: 'x[1<<2]=3' sin heredoc ni apóstrofos y push a una rama de feature" \
+assert_allowed_cmd "pre-push-guard [lote13] control (pasa con y sin el arreglo): 'x[1<<2]=3' y push a una rama de feature" \
   "pre-push-guard.sh" "x[1<<2]=3${L13_NL}git push origin feature/test" "$PATH" "$SANDBOX_REPO"
 assert_allowed_cmd "pre-push-guard [lote13] control (pasa con y sin el arreglo): función con asignaciones y push a una rama de feature" \
   "pre-push-guard.sh" "f() { a[1]=2; b[i]+=3; }${L13_NL}f${L13_NL}git push origin feature/test" "$PATH" "$SANDBOX_REPO"
@@ -8074,6 +8052,15 @@ assert_blocked_cmd "block-admin-merge [lote14] control (pasa con y sin el arregl
 assert_pre_merge_blocked "pre-merge-check [lote14] control (pasa con y sin el arreglo): con la frozen abortada 'gh -R&>/dev/null o/r p''r merge 5' bloquea" "gh -R&>/dev/null o/r p''r merge 5" "Blocked:" "offline"
 HOOKS_DIR="$L14_REAL_HOOKS"
 rm -rf "$L14_FSTUB"
+# [lote14] Tarea 2: sin lectura aritmética del escáner, los comandos cotidianos con "<<" en un subíndice o en "$[ ]" y un push a una
+# rama de feature siguen pasando (rc 0 también en 2ae66a8, 417d006 y d8618fd): no hay falsos positivos nuevos frente a producción.
+sandbox_create_pushrepo
+git -C "$SANDBOX_REPO" checkout -q -b feature/l14
+for L14_C in 'arr[i<<1]=v && git push origin feature/l14' 'mask=$[1<<4]; git push origin feature/l14' \
+  "x[1<<2]=3; git commit -m \"it's done\" && git push origin feature/l14" 'for i in 1 2; do arr[i<<1]=$i; done; git push origin feature/l14'; do
+  assert_allowed_cmd "pre-push-guard [lote14] control (pasa con y sin el arreglo; rc 0 en 2ae66a8): $L14_C" "pre-push-guard.sh" "$L14_C" "$PATH" "$SANDBOX_REPO"
+done
+sandbox_cleanup_pushrepo
 # [lote14] END
 
 # Diferencial contra la copia congelada de producción, corpus cotidiano, corpus del escáner y

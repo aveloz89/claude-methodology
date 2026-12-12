@@ -17,9 +17,12 @@
   reemplazado por el saneo legacy). `diff-guard-corpus.sh scanner` exige que un shell ejecute el push y que
   el guard salga con 2; sin el escáner nuevo falla.
   Los `scn-arith-*` y `scn-subscript-*` (`echo $[1<<EOF]`, `x[1<<EOF]=3`) son controles de monotonía: producción también
-  los bloquea (la lectura legacy), y el escáner ya no esconde la línea siguiente por sí mismo.
-  Los `scn-subdoubt-*` (`<<` dentro de `nombre[…]=` o de `$[ ]`: `echo { x[1<<EOF]=3`, `: || x[1<<EOF]=3`, `! x[1<<EOF]=3`, `then x[1<<EOF]=3`, `time x[1<<EOF]=3`) son del escáner: producción los dejaba pasar; el escáner ya no adivina si es aritmética y emite las dos lecturas (modo duda). Los ejecuta `/bin/bash` (`{` como argumento, `!`, `then`, `time`) o `/bin/zsh` (`: ||`, `false &&`, función); el modo `scanner` da el caso por ejecutado si lo ejecuta cualquiera de los dos.
+  los bloquea (la lectura legacy). El escáner NO interpreta `nombre[…]=` ni `$[ … ]` de forma especial: un `<<` ahí abre
+  heredoc como en 417d006; lo que bash lee como aritmética lo cubren las otras lecturas (legacy en los cinco guards,
+  frozen en los de gh).
+  Los `scn-subdoubt-*` (`echo { x[1<<EOF]=3`, `: || x[1<<EOF]=3`, `false && x[1<<EOF]=3`, función) los ejecuta `/bin/bash` (`{` como argumento) o `/bin/zsh` (`: ||`, `false &&`, función; abre heredoc aunque esté en posición de comando); el modo `scanner` da el caso por ejecutado si lo ejecuta cualquiera de los dos. Los de la forma `! x[1<<EOF]=3` / comando / `EOF]=3` (bash asigna y ejecuta la línea siguiente) quedaron fuera: producción y 417d006 tampoco los bloquean (ver «Fuera de alcance» en `hooks/lib/guard-matching.sh`).
+  Los `scn-subhash-*` (`echo a[ #]=1 '` + línea siguiente, con `"`, `+=`, `a[;#]`, `a[1 #]` y `echo "$(echo a[)]=1" # it's`) son de la ronda 10: bash ejecuta la línea siguiente; un `#` dentro del subíndice no abre comentario.
   Los `scn-backtick-odd-quote-*` (una comilla simple sin pareja dentro de backticks) sí son del escáner: producción los dejaba pasar y
   `/bin/bash` ejecuta el comando (`/bin/zsh` no).
-  Los `scn-isassign-*` (`echo >&x[1<<EOF]=3`, `echo {x[1<<EOF]=3`, `echo \;x[1<<EOF]=3`, `echo a=b{x[1<<EOF]=3` con un apóstrofe en el cuerpo) son del escáner: producción y 417d006 los dejaban pasar y `/bin/bash` ejecuta el comando.
+  Los `scn-subprefix-*` (`echo >&x[1<<EOF]=3`, `echo {x[1<<EOF]=3`, `echo \;x[1<<EOF]=3`, `echo a=b{x[1<<EOF]=3` con un apóstrofe en el cuerpo) son del escáner: producción los dejaba pasar (rc 0), 417d006 y el escáner actual los bloquean, y `/bin/bash` ejecuta el comando.
   Los `scn-backtick-nested-odd-quote-*` (`` echo `echo ${x:-a'}` ; <cmd> ``) son del escáner: la comilla sin pareja anidada en un backtick; producción también los dejaba pasar.
