@@ -140,8 +140,8 @@ PMC_MENTION_RE="${GUARD_ANCHOR}${PMC_PREFIX}${GUARD_ENV_PREFIX}${GUARD_GH_PR_MER
 # "gh pr merge" que el shell sí ejecuta cuando algo se interpone entre el separador y "gh" ("gtimeout
 # 120 gh …", "/opt/homebrew/bin/gh …", "sudo -g staff gh …", ">\"o\" gh …" donde el saneo deja ">  gh" y
 # la redirección toma "gh" como destino, "GH_REPO=a\ b gh …", "eval gh …"). El escáner puede
-# equivocarse sin declararse dudoso ("echo $[1<<EOF]" abría un heredoc donde bash lee aritmética y
-# escondía la línea siguiente), así que la lectura legacy cuenta siempre: la detección por mención es
+# equivocarse sin declararse dudoso ("echo $[1<<EOF]" abre un heredoc donde bash lee aritmética y
+# esconde la línea siguiente), así que la lectura legacy cuenta siempre: la detección por mención es
 # monótona frente a 2ae66a8 por construcción. Costo aceptado: un comentario o un string que solo
 # mencionan "gh pr merge" bloquean con el mensaje de forma, como en 2ae66a8.
 # Y sobre el saneo de 2ae66a8 SIN cambios (guard_sanitize_frozen): la normalización de "&>" de la legacy parte

@@ -38,6 +38,14 @@
 #     PASAN. Los guards de gh sí: miran la mención también sobre el saneo de 2ae66a8
 #     sin cambios (guard_sanitize_frozen), porque ahí producción bloqueaba
 #     "gh -R&>/dev/null o/r pr merge 5 --admin".
+#   - un "<<" que bash toma por aritmética: el escáner NO interpreta "nombre[…]=" ni "$[ … ]", así que ahí un "<<" abre
+#     heredoc (como en 417d006) y esconde hasta su terminador. Lo cubren las otras lecturas (la legacy en los cinco
+#     guards, la frozen en los de gh) salvo cuando bash asigna y ejecuta la línea siguiente y el terminador del
+#     "heredoc" que ve el saneo de 2ae66a8 cae después: "! x[1<<EOF]=3" (también "time", "then", "do", "else" o un
+#     backtick delante, "echo a;x[1<<EOF]=3", "echo $[1<<EOF]") + el comando + "EOF]=3" + una línea "EOF": ejecutado
+#     con bash; producción (2ae66a8) y 417d006 tampoco los bloquean (rc 0), PASAN;
+#   - "$(gh<<'E' pr merge 5 --admin" + cuerpo + "E)": bash ejecuta el merge (gh falso, verificado) y producción
+#     (rc 0) tampoco lo ve ("<<" en medio de la palabra del comando): PASA;
 #   - un heredoc dentro de "$( )" cuyo cuerpo trae un ")" seguido de comilla: bash
 #     3.2 cierra el "$(" en ese ")" y ejecuta lo que sigue; zsh lo parsea como
 #     heredoc y NO ejecuta ese push. Forma VÁLIDA (también con <<'EOF', y sin
