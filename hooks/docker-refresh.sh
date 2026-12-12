@@ -83,19 +83,31 @@ fi
 # GIT_DIR/GIT_WORK_TREE heredados, que apuntarían a otro repo.
 #
 # A) Salida del push (solo si el comando es "git push" y el payload la trae en
-#    .tool_response.stdout o .stderr): git lista cada ref actualizada tras la línea
-#    "To <url>", con SHA abreviados:
+#    .tool_response.stdout/.stderr o en .stdout/.stderr de la raíz): git lista cada ref
+#    actualizada tras la línea "To <url>", con SHA abreviados y sangría:
 #      "   <old>..<new>  <src> -> <dst>"             fast-forward: rango old..new
 #      " + <old>...<new> <src> -> <dst> (forced update)"   forzado: rango old..new
 #      " * [new branch]      <src> -> <dst>"         sin old: merge-base de la punta <src>
 #                                                    con la base MÁS CERCANA (ver B.2)
-#    Con varias refs en un push los archivos son la unión. Al rango se le suma
-#    <new>~1..<new>: un merge de pull trae el package.json ajeno en el primer padre aunque
-#    ya estuviera en el remoto. Cualquier otra línea (remote:, rejected, up to date,
-#    deleted, tags) se ignora. Así el rango no depende del nombre del remoto ni de qué
-#    branch está en checkout (git push up dev parado en feature/x).
-# B) Caída, si la salida no trae ninguna línea utilizable (salida ausente, gh pr create,
-#    "Everything up-to-date", objetos que no están en el repo). Se prueban rangos
+#    Solo cuentan las líneas con sangría del bloque que sigue a "To <algo>": el bloque
+#    termina en "From …" (un fetch/pull en la misma salida) o en cualquier línea sin sangría
+#    (remote:, error:, hint:, otro "To"). Con varias refs en un push los archivos son la
+#    unión. Al rango se le suma <new>~1..<new>: un merge de pull trae el package.json ajeno
+#    en el primer padre aunque ya estuviera en el remoto. Cualquier otra línea (rejected,
+#    up to date, deleted, tags nuevos) se ignora. Un tag movido con --force
+#    (" + old...new v1 -> v1 (forced update)") sí calza con el formato y se toma como rango:
+#    sobreaviso aceptado, no se distingue de un branch. El rango no depende de qué branch
+#    está en checkout (git push up dev parado en feature/x) ni del nombre del remoto del
+#    push; las bases de un [new branch] salen de los remotos que git tiene configurados.
+#    Una línea "reconocida" es la que calza con el formato. Si alguna no se pudo usar (SHA
+#    que no resuelve, src que no es un branch local —p. ej. "<sha>:refs/heads/x" imprime el
+#    SHA como src—, diff que falla) o se pasó el tope de 20 líneas reconocidas (se deja de
+#    procesar; cada línea cuesta varias llamadas a git y el hook tiene 15 s), el resultado
+#    es la UNIÓN de lo que sí sirvió y la caída (B): un aviso perdido es peor que uno de más.
+#    Las líneas que repiten una punta ya procesada no se vuelven a procesar.
+# B) Caída: se corre si la salida no trae ninguna línea utilizable (salida ausente, gh pr
+#    create, "Everything up-to-date", objetos que no están en el repo) o si alguna línea
+#    reconocida no se pudo usar (ver A). Se prueban rangos
 #    candidatos en orden y se usa el primero cuyo "git diff --name-only --no-renames"
 #    termina con éxito (uno que falla, p. ej. por un objeto ausente en el reflog, pasa al
 #    siguiente en vez de dejar la lista vacía; un diff vacío pero exitoso sí vale):
@@ -105,9 +117,10 @@ fi
 #       origin/dev" @{u} es la base. HEAD detached salta esta estrategia. Un push a otro
 #       remoto no mueve esa ref.
 #    2. sin entrada previa (primer push del branch, o gh pr create sin push): merge-base
-#       con la base MÁS CERCANA entre origin/HEAD, origin/dev, origin/main y origin/master
-#       (la que deja menos commits en <mb>..<punta>), sin contar la ref remota del propio
-#       branch ni un merge-base igual a la punta (rango vacío).
+#       con la base MÁS CERCANA entre <remoto>/HEAD, /dev, /main y /master de cada remoto
+#       configurado (hasta 40 refs, nombres sacados de git; la que deja menos commits en
+#       <mb>..<punta>), sin contar la ref remota origin/<branch> del propio branch ni un
+#       merge-base igual a la punta (rango vacío).
 #    3. último recurso: HEAD~1..HEAD (cubre el primer push de un branch que es su propia
 #       base). Sin padre (commit raíz) el diff falla y la lista queda vacía.
 #    Al resultado se le suma HEAD~1..HEAD (si ese diff también termina bien y no fue ya el
@@ -118,11 +131,12 @@ fi
 # del package.json ajeno (el rango sale de lo que el remoto tenía antes, no de lo que el
 # branch local trajo del pull); y un commit raíz sin padre deja la lista vacía.
 # La salida del push es texto que en parte controla el servidor remoto: solo se usan líneas
-# con el formato exacto de arriba (sin el prefijo "remote: "); los SHA deben ser hex (7 a 40)
-# y resolver a un commit del repo; el nombre de <src> debe pasar "git check-ref-format" y va
-# como refs/heads/<src> en un único argumento entre comillas, nunca como opción. El nombre
-# del branch de la caída sale de git, no del payload. Nada se evalúa y CHANGED_FILES nunca
-# se imprime.
+# con el formato exacto de arriba (sin el prefijo "remote: "); los SHA deben ser hex (7 a 40),
+# resolver a un commit del repo y el SHA completo debe empezar por la abreviatura (un nombre
+# de ref local igual a ella no se cuela); el nombre de <src> debe pasar "git check-ref-format"
+# y va como refs/heads/<src> en un único argumento entre comillas, nunca como opción. El nombre
+# del branch y de los remotos de la caída sale de git, no del payload. Nada se evalúa y
+# CHANGED_FILES nunca se imprime.
 # GIT_NO_LAZY_FETCH=1 (git >= 2.45; antes se ignora) evita que un clon parcial vaya a la
 # red dentro de los 15 s del hook; no verificado contra un clon parcial real.
 dr_git() { env -u GIT_DIR -u GIT_WORK_TREE GIT_NO_LAZY_FETCH=1 git -C "$ROOT" "$@"; }
@@ -139,15 +153,22 @@ dr_add_range() { # <rango>: suma sus archivos a CHANGED_FILES; falla si el diff 
 dr_commit_of() { # <sha hex ya validado | ref completa>: SHA completo del commit, o vacío
   dr_git rev-parse -q --verify "$1^{commit}" 2>/dev/null
 }
+dr_sha_of() { # <abreviatura hex ya validada>: SHA completo, solo si empieza por ella
+  local full
+  full=$(dr_commit_of "$1")
+  case "$full" in "$1"*) echo "$full" ;; esac
+}
 # Merge-base de <punta> con la base más cercana (ver B.2) → BEST_RANGE ("" si no hay).
 # <ref remota propia a excluir>: p. ej. refs/remotes/origin/feature/x, o "" si no aplica.
 dr_base_range() { # <punta: HEAD o SHA> <ref propia>
-  local tip_sha base_ref base_name mb n best_n=""
+  local tip_sha base_ref base_name mb n best_n="" bases
   BEST_RANGE=""
   tip_sha=$(dr_git rev-parse -q --verify "$1" 2>/dev/null)
-  for base_ref in origin/HEAD origin/dev origin/main origin/master; do
-    base_name="$base_ref"
-    [ "$base_ref" = origin/HEAD ] && base_name=$(dr_git rev-parse --abbrev-ref "$base_ref" 2>/dev/null)
+  bases=$(dr_git for-each-ref --format='%(refname)' 'refs/remotes/*/HEAD' 'refs/remotes/*/dev' 'refs/remotes/*/main' 'refs/remotes/*/master' 2>/dev/null | head -n 40)
+  while IFS= read -r base_ref; do
+    [ -n "$base_ref" ] || continue
+    base_name="${base_ref#refs/remotes/}"
+    case "$base_ref" in */HEAD) base_name=$(dr_git rev-parse --abbrev-ref "$base_ref" 2>/dev/null) ;; esac
     [ "refs/remotes/$base_name" != "$2" ] || continue
     mb=$(dr_git merge-base "$1" "$base_ref" 2>/dev/null) && [ -n "$mb" ] && [ "$mb" != "$tip_sha" ] || continue
     n=$(dr_git rev-list --count "$mb..$1" 2>/dev/null) && [ -n "$n" ] || continue
@@ -155,11 +176,13 @@ dr_base_range() { # <punta: HEAD o SHA> <ref propia>
       best_n="$n"
       BEST_RANGE="$mb..$1"
     fi
-  done
+  done <<< "$bases"
 }
 
-# A) Rango desde la salida del push. PUSH_USED = alguna línea dio un diff válido.
+# A) Rango desde la salida del push. PUSH_USED = alguna línea dio un diff válido;
+# PUSH_UNUSED = alguna línea reconocida no se pudo usar o se pasó el tope.
 PUSH_USED=false
+PUSH_UNUSED=false
 PUSH_OUT=""
 if echo "$COMMAND" | grep -qE '^\s*git\s+push'; then
   PUSH_OUT=$(echo "$INPUT" | jq -r '[.tool_response.stdout?, .tool_response.stderr?, .stdout?, .stderr?] | map(strings) | join("\n")' 2>/dev/null)
@@ -169,37 +192,70 @@ DR_REFS='[[:space:]]+[^[:space:]]+[[:space:]]+->[[:space:]]+[^[:space:]]+'
 DR_RE_FF="^   $DR_HEX\.\.$DR_HEX$DR_REFS\$"
 DR_RE_FORCED="^ [+] $DR_HEX\.\.\.$DR_HEX$DR_REFS \(forced update\)\$"
 DR_RE_NEW='^ [*] \[new branch\][[:space:]]+([^[:space:]]+)[[:space:]]+->[[:space:]]+[^[:space:]]+$'
+DR_RE_TO='^To[[:space:]]'
+DR_MAX_LINES=20
+IN_PUSH_BLOCK=false
+SEEN_LINES=0
+SEEN_TIPS=" "
 while IFS= read -r LINE; do
   LINE="${LINE%$'\r'}"
+  if [[ $LINE =~ $DR_RE_TO ]]; then
+    IN_PUSH_BLOCK=true
+    continue
+  fi
+  case "$LINE" in " "*) ;; *) IN_PUSH_BLOCK=false; continue ;; esac
+  $IN_PUSH_BLOCK || continue
   if [[ $LINE =~ $DR_RE_FF ]] || [[ $LINE =~ $DR_RE_FORCED ]]; then
-    OLD_SHA=$(dr_commit_of "${BASH_REMATCH[1]}")
-    NEW_SHA=$(dr_commit_of "${BASH_REMATCH[2]}")
-    [ -n "$OLD_SHA" ] && [ -n "$NEW_SHA" ] || continue
-    dr_add_range "$OLD_SHA..$NEW_SHA" || continue
+    RECOGNIZED=ref
+    OLD_ABBR="${BASH_REMATCH[1]}"
+    NEW_ABBR="${BASH_REMATCH[2]}"
+  elif [[ $LINE =~ $DR_RE_NEW ]]; then
+    RECOGNIZED=new
+    SRC="${BASH_REMATCH[1]}"
+  else
+    continue
+  fi
+  SEEN_LINES=$((SEEN_LINES + 1))
+  if [ "$SEEN_LINES" -gt "$DR_MAX_LINES" ]; then
+    PUSH_UNUSED=true
+    break
+  fi
+  if [ "$RECOGNIZED" = ref ]; then
+    OLD_SHA=$(dr_sha_of "$OLD_ABBR")
+    NEW_SHA=$(dr_sha_of "$NEW_ABBR")
+    if [ -z "$OLD_SHA" ] || [ -z "$NEW_SHA" ]; then PUSH_UNUSED=true; continue; fi
+    case "$SEEN_TIPS" in *" $OLD_SHA..$NEW_SHA "*) continue ;; esac
+    SEEN_TIPS="$SEEN_TIPS$OLD_SHA..$NEW_SHA "
+    if ! dr_add_range "$OLD_SHA..$NEW_SHA"; then PUSH_UNUSED=true; continue; fi
     PUSH_USED=true
     dr_add_range "$NEW_SHA~1..$NEW_SHA"
-  elif [[ $LINE =~ $DR_RE_NEW ]]; then
-    SRC="${BASH_REMATCH[1]}"
+  else
     if [ "$SRC" = HEAD ]; then
       TIP_SHA=$(dr_commit_of HEAD)
     elif dr_git check-ref-format "refs/heads/$SRC" 2>/dev/null; then
       TIP_SHA=$(dr_commit_of "refs/heads/$SRC")
     else
-      continue
+      TIP_SHA=""
     fi
-    [ -n "$TIP_SHA" ] || continue
+    if [ -z "$TIP_SHA" ]; then PUSH_UNUSED=true; continue; fi
+    case "$SEEN_TIPS" in *" $TIP_SHA "*) continue ;; esac
+    SEEN_TIPS="$SEEN_TIPS$TIP_SHA "
     dr_base_range "$TIP_SHA" ""
     if [ -n "$BEST_RANGE" ] && dr_add_range "$BEST_RANGE"; then
       PUSH_USED=true
+      dr_add_range "$TIP_SHA~1..$TIP_SHA"
     elif dr_add_range "$TIP_SHA~1..$TIP_SHA"; then
       PUSH_USED=true
+    else
+      PUSH_UNUSED=true
     fi
-    dr_add_range "$TIP_SHA~1..$TIP_SHA"
   fi
 done <<< "$PUSH_OUT"
 
-# B) Caída.
-if ! $PUSH_USED; then
+# B) Caída; si algo de la salida sirvió, su resultado se suma al de la caída.
+if ! $PUSH_USED || $PUSH_UNUSED; then
+  PUSH_FILES=""
+  $PUSH_USED && PUSH_FILES="$CHANGED_FILES"
   CHANGED_FILES=""
   BRANCH=$(dr_git symbolic-ref --short -q HEAD 2>/dev/null)
   OWN_REF=""
@@ -216,6 +272,7 @@ if ! $PUSH_USED; then
   elif PREV_FILES=$(dr_git -c core.quotePath=false diff --name-only --no-renames "HEAD~1..HEAD" -- 2>/dev/null); then
     CHANGED_FILES="$CHANGED_FILES"$'\n'"$PREV_FILES"
   fi
+  CHANGED_FILES="$PUSH_FILES"$'\n'"$CHANGED_FILES"
 fi
 
 # Detect if dependency/infra files changed (needs full rebuild)
