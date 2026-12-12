@@ -41,9 +41,12 @@
 #   - un "<<" que bash toma por aritmética: el escáner NO interpreta "nombre[…]=" ni "$[ … ]", así que ahí un "<<" abre
 #     heredoc (como en 417d006) y esconde hasta su terminador. Lo cubren las otras lecturas (la legacy en los cinco
 #     guards, la frozen en los de gh) salvo cuando bash asigna y ejecuta la línea siguiente y el terminador del
-#     "heredoc" que ve el saneo de 2ae66a8 cae después: "! x[1<<EOF]=3" (también "time", "then", "do", "else" o un
-#     backtick delante, "echo a;x[1<<EOF]=3", "echo $[1<<EOF]") + el comando + "EOF]=3" + una línea "EOF": ejecutado
-#     con bash; producción (2ae66a8) y 417d006 tampoco los bloquean (rc 0), PASAN;
+#     "heredoc" que ve el saneo de 2ae66a8 cae después: "x[1<<EOF]=3" (solo, o con "!", "time", "then", "do", "else",
+#     un backtick, "a=b ", ": || " o "echo a && " delante, "echo a;x[1<<EOF]=3", "echo $[1<<EOF]") + el comando +
+#     "EOF]=3" + una línea "EOF": ejecutado con bash; producción (2ae66a8) y 417d006 tampoco los bloquean (rc 0), PASAN;
+#   - sin perl en el PATH, una palabra partida con una expansión ("gh pr mer${x}ge 5"): pre-merge-check ya no bloquea
+#     todo Bash sin perl (producción sí lo hacía, también "ls -la"), y la búsqueda laxa no ve "merge": PASA. Con perl
+#     tampoco la ven ni producción ni estos guards (variables, ver arriba);
 #   - "$(gh<<'E' pr merge 5 --admin" + cuerpo + "E)": bash ejecuta el merge (gh falso, verificado) y producción
 #     (rc 0) tampoco lo ve ("<<" en medio de la palabra del comando): PASA;
 #   - un heredoc dentro de "$( )" cuyo cuerpo trae un ")" seguido de comilla: bash
@@ -1137,7 +1140,7 @@ guard_init() {
 # guard_lax_normalize <texto>: imprime el texto sin comillas simples ni dobles, "\", "\"+newline ni
 # "$": las formas con que el shell parte una palabra sin cambiarla ("pu''sh", "pu\sh", "pu\<nl>sh",
 # "pu$''sh"). Es el crudo de la búsqueda laxa del modo degradado (sin saneo no hay otra lectura).
-# Bash puro: sirve también cuando falta perl.
+# No usa perl (awk + tr, con caída a la expansión de bash): sirve también cuando falta perl.
 guard_lax_normalize() {
   local out
   # Lineal (bash 3.2: "${t//[...]/}" es cuadrático en el número de coincidencias). awk quita cada "\" que cierra una

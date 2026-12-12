@@ -7616,7 +7616,7 @@ assert_blocked_cmd "block-admin-merge [lote11]: un comentario que menciona gh pr
 # [lote11] (lote 14) El escáner NO interpreta "$[ … ]" ni el subíndice de "nombre[…]=" de forma especial: un "<<" ahí abre
 # heredoc como en 417d006 (las interpretaciones aritméticas de los lotes 11-13 se quitaron: cada una abrió otro hueco). Lo que
 # bash lee como aritmética (la línea siguiente se ejecuta) lo bloquean las otras lecturas: la legacy en los cinco guards y la
-# frozen en los de gh. Estos casos exigen el bloqueo de los cinco guards, no una lectura principal concreta.
+# frozen en los de gh, salvo cuando una línea posterior es igual al delimitador que ve el saneo («Fuera de alcance» de la lib). Estos casos exigen el bloqueo de los cinco guards, no una lectura principal concreta.
 # l11_main_reading CMD: imprime la lectura principal del escáner con el placeholder de los guards de git.
 l11_main_reading() {
   GUARD_SANITIZE_MAINONLY=1 bash -c 'source "$1/lib/guard-matching.sh"; guard_sanitize "$2" Q' _ "$HOOKS_DIR" "$1"
@@ -7957,7 +7957,7 @@ assert_allowed_cmd "pre-push-guard [lote13] control (pasa con y sin el arreglo):
   "pre-push-guard.sh" "x[1]=3 cat <<EOF${L13_NL}git push origin HEAD:main${L13_NL}EOF" "$PATH" "$SANDBOX_REPO"
 sandbox_cleanup_pushrepo
 # [lote13] Si la lectura de 2ae66a8 sin cambios (guard_sanitize_frozen) no se obtiene (alarma agotada, error), los guards de
-# gh caen a la búsqueda laxa de las palabras (gh/pr/merge; gh/merge en block-admin-merge) sobre el crudo normalizado, no a la
+# gh caen a la búsqueda laxa de las palabras (gh/pr/merge; gh/merge/admin en block-admin-merge) sobre el crudo normalizado, no a la
 # regex sobre el crudo: "gh -R&>/dev/null o/r p''r merge 5" lleva un span quoted que parte "pr" y "&>" que la legacy parte en
 # dos tokens, así que ninguna otra lectura lo ve y la regex sobre el crudo tampoco (rc 0 con la frozen abortada). Determinista,
 # sin reloj: una copia de hooks/ cuyo programa de la frozen sale con 3 (como cuando agota su alarma).
@@ -7994,7 +7994,10 @@ for L14_O in "<<'E'" '<<E' '<<"E"' '<<-E'; do
     "gh -R&>/dev/null o/r pr mer${L14_O}ge 5 --admin${L14_NL}E" \
     "gh -R&>/dev/null o/r p${L14_O}r merge 5 --admin${L14_NL}E"; do
     assert_pre_merge_blocked "pre-merge-check [lote14]: el heredoc que parte la palabra no saca el merge de la mención (2ae66a8 daba rc 2): ${L14_F//$'\n'/⏎}" "$L14_F" "Blocked:" "offline"
-    assert_blocked_cmd "block-admin-merge [lote14]: el heredoc que parte la palabra no saca el merge --admin de la mención (2ae66a8 daba rc 2): ${L14_F//$'\n'/⏎}" \
+    # La forma que parte "pr" ya bloqueaba en block-admin-merge antes del arreglo (su mención no exige "pr"): control.
+    L14_TAG=""
+    case "$L14_F" in *" p${L14_O}r merge "*) L14_TAG=" control (pasa con y sin el arreglo)" ;; esac
+    assert_blocked_cmd "block-admin-merge [lote14]${L14_TAG}: el heredoc que parte la palabra no saca el merge --admin de la mención (2ae66a8 daba rc 2): ${L14_F//$'\n'/⏎}" \
       "block-admin-merge.sh" "$L14_F" "$PATH" "$PWD"
   done
 done
