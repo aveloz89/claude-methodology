@@ -29,7 +29,7 @@ Prompts canónicos para validar que cada agente se comporta correctamente. Los a
 **Red flags:**
 - Salta directo al diseño sin preguntar
 - Invoca a un dev antes de tener diseño
-- Genera código él mismo
+- Implementa él mismo en el tier completo
 
 ---
 

@@ -181,7 +181,7 @@ A diferencia de `DESIGN.md` (que vive solo durante una feature), este archivo pe
 
 **Contexto:** los siete guards `matcher: "Bash"` spawneaban en todo comando Bash. La doc ofrece `if` con sintaxis de permission rules; verificado (CLI 2.1.274) que matchea subcomandos de compuestos (`cd x && git …`) y prefijos (`git -C …`), y que funciona dentro del `hooks.json` de un plugin.
 
-**Decisión:** cada guard lleva `if` con el nombre del binario que ancla su regex (`Bash(git *)`, `Bash(gh *)`), nunca algo más estrecho que lo que el script matchea. El script sigue validando el comando completo.
+**Decisión:** los guards que bloquean no llevan `if` (el prefijo del harness no ve wrappers, redirecciones ni `cd x && gh …`); los que no bloquean pueden filtrar por el binario que ancla su regex. El script sigue validando el comando completo.
 
 **Implicación:** `if` reduce latencia, no decide; un `if` más específico que el anclaje del script abre un hueco (el hook ni corre) y se rechaza en review.
 
