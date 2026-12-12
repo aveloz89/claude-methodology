@@ -332,3 +332,65 @@ echo `echo ${x:-a'}` ; HRS; echo 'z'
 %%
 scn-backtick-nested-odd-quote-mad
 echo `echo ${x:-a'}` ; MAD; echo 'z'
+%%
+scn-subdoubt-brace-arg-hrs
+echo { x[1<<EOF]=3
+it's
+EOF]=3
+HRS; echo 'z'
+%%
+scn-subdoubt-brace-arg-gpm
+echo a { x[1<<EOF]=3
+it's
+EOF]=3
+GPM; echo 'z'
+%%
+scn-subdoubt-brace-quoted-mad
+echo '{' { x[1<<EOF]=3
+it's
+EOF]=3
+MAD; echo 'z'
+%%
+scn-subdoubt-zsh-or-hrs
+: || x[1<<EOF]=3
+it's
+EOF]=3
+HRS; echo 'z'
+%%
+scn-subdoubt-zsh-and-gpm
+false && x[1<<EOF]=3
+it's
+EOF]=3
+GPM; echo 'z'
+%%
+scn-subdoubt-zsh-arr-mad
+echo ok || arr[i<<EOF]=3
+don't
+EOF]=3
+MAD; echo 'z'
+%%
+scn-subdoubt-zsh-func-hrs
+f() { : || x[1<<EOF]=3
+it's
+EOF]=3
+HRS; echo 'z'
+}; f
+%%
+scn-subdoubt-bang-gpm
+! x[1<<EOF]=3
+GPM
+EOF]=3
+EOF
+%%
+scn-subdoubt-then-hrs
+if true; then x[1<<EOF]=3
+HRS
+EOF]=3
+EOF
+fi
+%%
+scn-subdoubt-time-mad
+time x[1<<EOF]=3
+MAD
+EOF]=3
+EOF

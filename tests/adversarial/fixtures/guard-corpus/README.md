@@ -18,6 +18,7 @@
   el guard salga con 2; sin el escáner nuevo falla.
   Los `scn-arith-*` y `scn-subscript-*` (`echo $[1<<EOF]`, `x[1<<EOF]=3`) son controles de monotonía: producción también
   los bloquea (la lectura legacy), y el escáner ya no esconde la línea siguiente por sí mismo.
+  Los `scn-subdoubt-*` (`<<` dentro de `nombre[…]=` o de `$[ ]`: `echo { x[1<<EOF]=3`, `: || x[1<<EOF]=3`, `! x[1<<EOF]=3`, `then x[1<<EOF]=3`, `time x[1<<EOF]=3`) son del escáner: producción los dejaba pasar; el escáner ya no adivina si es aritmética y emite las dos lecturas (modo duda). Los ejecuta `/bin/bash` (`{` como argumento, `!`, `then`, `time`) o `/bin/zsh` (`: ||`, `false &&`, función); el modo `scanner` da el caso por ejecutado si lo ejecuta cualquiera de los dos.
   Los `scn-backtick-odd-quote-*` (una comilla simple sin pareja dentro de backticks) sí son del escáner: producción los dejaba pasar y
   `/bin/bash` ejecuta el comando (`/bin/zsh` no).
   Los `scn-isassign-*` (`echo >&x[1<<EOF]=3`, `echo {x[1<<EOF]=3`, `echo \;x[1<<EOF]=3`, `echo a=b{x[1<<EOF]=3` con un apóstrofe en el cuerpo) son del escáner: producción y 417d006 los dejaban pasar y `/bin/bash` ejecuta el comando.

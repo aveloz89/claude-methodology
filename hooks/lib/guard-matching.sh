@@ -471,35 +471,6 @@ my $isarith = sub {
   return 0 unless $s =~ /$arith/gc;
   return $1 !~ /[A-Za-z_]\w*\s+[A-Za-z_]/ ? 1 : 0;
 };
-# ¿Está "[" en posición de nombre de asignación (inicio de comando, tras otras asignaciones)?
-# Lo único que mira es el texto ya emitido; si no llega al inicio del comando, no lo afirma.
-my $isassign = sub {
-  my $tail = '';
-  my $k = $#out;
-  for (; $k >= 0 && length($tail) < 96 && !ref $out[$k]; $k--) { $tail = $out[$k] . $tail; }
-  pos($s) = $pos;
-  my $rest = qr/[ \t]*(?:[A-Za-z_]\w*\+?=\S*[ \t]+)*[A-Za-z_]\w*\z/;
-  # Inicio del comando: solo si el texto emitido llega hasta el principio del comando completo.
-  return 1 if $k < 0 && $tail =~ /\A$rest/;
-  # Separador de comando REAL justo antes del resto. Ante la duda NO es asignación (el "<<" abre un heredoc
-  # fantasma, el lado seguro: la lectura legacy lo cubre; tomarlo por aritmética esconde la línea siguiente).
-  while ($tail =~ /([\n;&|({])/g) {
-    my ($c, $i) = ($1, $-[1]);
-    next unless substr($tail, $i + 1) =~ /\A$rest/;
-    my $bs = 0; $bs++ while $i - $bs > 0 && substr($tail, $i - $bs - 1, 1) eq '\\';
-    next if $bs % 2;                                   # \; \& \| \( \{ \<nl>: escapado
-    my $p = $i > 0 ? substr($tail, $i - 1, 1) : '';
-    next if $c eq '&' && $p =~ /\A[<>]\z/;              # >&x y <&x: redirección
-    next if $c eq '|' && $p eq '>';                    # >|x: redirección clobber
-    next if $c eq '(' && $p eq '(';                    # ((x...: aritmética, no hay comando
-    if ($c eq '{') {                                   # "{" es palabra reservada solo suelta: "{ x…", no "{x" ni "a{x"
-      next unless substr($tail, $i + 1, 1) =~ /\A[ \t]\z/;
-      next unless ($i == 0 && $k < 0) || ($i > 0 && $p =~ /\A[ \t\n;&|(]\z/);
-    }
-    return 1;
-  }
-  return 0;
-};
 # Comilla simple dentro de backticks sin pareja antes del cierre del backtick: bash cierra el backtick en el
 # primer "`" sin escapar aunque el texto interior deje una comilla abierta, y ejecuta lo que sigue; emparejarla con
 # una comilla posterior escondería el comando que hay entre las dos. ($pos ya está tras la comilla.)
@@ -700,6 +671,7 @@ while ($pos < $n) {
     if (substr($s, $pos, 3) eq '<<<') { push @out, '<<<'; $pos += 3; $prev = 'x'; next; }
     if (substr($s, $pos, 2) ne '<<') { push @out, $ch; $pos++; $prev = '<'; next; }
     my ($wp, $delim, $ok, $quoted, $dash) = ($pos + 2, '', 0, 0, 0);
+    $doubt = 1 if $t eq 'K';   # "$[1<<EOF]": aritmética; la duda deja visible la línea siguiente y la lectura alternativa la sana sin adivinar
     if ($t eq 'A' || $t eq 'K' || $t eq 'B' || $doubt || $dl || ($pos > 0 && substr($s, $pos - 1, 1) eq '<')) {
       push @out, '<<'; $pos += 2; $prev = 'x'; next;
     }
@@ -731,9 +703,13 @@ while ($pos < $n) {
       push @out, '[['; $pos += 2;
     }
     elsif ($t eq 'K') { $st[-1][1]++; push @out, $ch; $pos++; }
-    elsif (!$db && ($t eq 'N' || $t eq 'P' || $t eq 'T') && $isassign->() && $s =~ /\G(\[(?:[^\]\n\x27"\x60\\\$]|\$(?![({\x27"]))*+\]\+?)(?==)/gc) {
-      # Subíndice de una asignación ("x[1<<EOF]=3", "x[i]+=3"): aritmética, un "<<" no abre heredoc.
-      push @out, $1; $pos = pos($s);
+    elsif (!$nd && !$db && ($t eq 'N' || $t eq 'P' || $t eq 'T') && $s =~ /\G(\[(?:[^\]\n\x27"\x60\\\$]|\$(?![({\x27"]))*+\]\+?)(?==)/gc) {
+      # "nombre[…]=" / "nombre[…]+=": subíndice. No se adivina si es aritmética (asignación en posición de comando real) o
+      # una palabra con heredoc (bash: "{" como argumento; zsh: también en posición real; "! x[…]=3"): con un "<<" dentro,
+      # esta lectura es la aritmética (no abre heredoc) y la duda añade la otra, la del heredoc real (el escáner de la
+      # lectura alternativa no toma subíndices: "<<EOF]=3" abre el heredoc con ese delimitador).
+      my $sub = $1; push @out, $sub; $pos = pos($s);
+      $doubt = 1 if index($sub, '<<') >= 0;
     }
     else { push @out, $ch; $pos++; }
     $prev = 'x';

@@ -7889,6 +7889,90 @@ done
 sandbox_cleanup_pushrepo
 # [lote12] END
 
+# [lote13] BEGIN
+# [lote13] "<<" dentro de un subíndice de asignación ("nombre[…]=", "nombre[…]+=") o de "$[ … ]" activa el modo duda en
+# CUALQUIER posición: el escáner ya no adivina si es aritmética. Lectura (a): aritmética, el "<<" no abre heredoc;
+# lectura (b): heredoc real con el delimitador que leería un shell ("EOF]=3", "EOF]"). Los guards bloquean si cualquiera
+# muestra el comando. Antes se adivinaba con $isassign y fallaba en dos direcciones: "echo { x[1<<EOF]=3" (bash abre
+# heredoc: "{" es un argumento) y ": || x[1<<EOF]=3" (zsh abre heredoc aunque esté en posición de comando real); más
+# "! x[1<<EOF]=3" (bash asigna y ejecuta la línea siguiente; zsh abre heredoc). Oráculo: /bin/bash Y /bin/zsh con el
+# peligroso sustituido por un marcador; un caso cuenta como "se ejecuta" si lo ejecuta bash O zsh.
+sandbox_create_pushrepo
+git -C "$SANDBOX_REPO" checkout -q -b feature/l13
+L13_NL=$'\n'; L13_TAB=$'\t'
+L13_DIR=$(mktemp -d)
+# l13_runs CMD: imprime los shells ("bash zsh") que ejecutan el marcador RAN_42 de CMD (cuerpo ya sustituido).
+l13_runs() {
+  local sh ran=""
+  for sh in /bin/bash /bin/zsh; do
+    [ -x "$sh" ] || continue
+    rm -f "$L13_DIR/mark"
+    (cd "$L13_DIR" && MARKF="$L13_DIR/mark" perl -e 'alarm 20; exec @ARGV' "$sh" -c "$1" < /dev/null > /dev/null 2>&1) || true
+    grep -qx RAN_42 "$L13_DIR/mark" 2> /dev/null && ran="$ran ${sh##*/}"
+  done
+  echo "${ran# }"
+}
+# l13_check NOMBRE CUERPO_CON_@@: @@ es la posición del comando peligroso; se prueba con cada una de las cinco cargas en
+# su guard y, una vez por caso, el oráculo de ejecución con el marcador.
+l13_check() {
+  local name="$1" body="$2" noorc="${3:-}" d cmd g full marked ran
+  if [ -z "$noorc" ]; then
+    marked="${body//@@/echo RAN_42 >>\"\$MARKF\"}"
+    ran=$(l13_runs "$marked")
+    TOTAL=$((TOTAL + 1))
+    if [ -n "$ran" ]; then
+      echo -e "${GREEN}PASS${NC}: oráculo [lote13]: ${name//$'\n'/⏎} lo ejecuta: $ran"; PASS=$((PASS + 1))
+    else
+      echo -e "${RED}FAIL${NC}: oráculo [lote13]: ni bash ni zsh ejecutan el marcador de ${name//$'\n'/⏎} (el caso no prueba nada)"; FAIL=$((FAIL + 1))
+    fi
+  fi
+  for d in "${L12_DANGER[@]}"; do
+    cmd="${d%:*}"; g="${d##*:}"; full="${body//@@/$cmd}"
+    if [ "$g" = pre-merge-check ]; then
+      assert_pre_merge_blocked "pre-merge-check [lote13]: ${name//$'\n'/⏎} no esconde el merge" "$full" "Forma aceptada" "offline"
+    else
+      assert_blocked_cmd "$g [lote13]: ${name//$'\n'/⏎} no esconde el comando" "$g.sh" "$full" "$PATH" "$SANDBOX_REPO"
+    fi
+  done
+}
+# B1: bash abre heredoc ("{" como argumento no es palabra reservada) y no asigna.
+L13_B1=('echo {' 'echo a {' 'echo -- {' 'echo } {' 'echo {} {' 'echo \{ {' "echo '{' {" 'echo "$a" {' 'echo $a {' "echo a${L13_TAB}{")
+for L13_P in "${L13_B1[@]}"; do
+  l13_check "${L13_P} x[1<<EOF]=3" "${L13_P} x[1<<EOF]=3${L13_NL}it's${L13_NL}EOF]=3${L13_NL}@@; echo 'z'"
+done
+# B2: zsh abre heredoc aunque esté en posición de comando real.
+L13_B2=(': || x[1<<EOF]=3' 'true || x[1<<EOF]=3' 'false && x[1<<EOF]=3' 'f() { : || x[1<<EOF]=3')
+for L13_P in "${L13_B2[@]}"; do
+  L13_T=''; [[ "$L13_P" == 'f()'* ]] && L13_T="${L13_NL}}; f"
+  l13_check "${L13_P}" "${L13_P}${L13_NL}it's${L13_NL}EOF]=3${L13_NL}@@; echo 'z'${L13_T}"
+done
+l13_check "echo ok || arr[i<<EOF]=3" "echo ok || arr[i<<EOF]=3${L13_NL}don't${L13_NL}EOF]=3${L13_NL}@@; echo 'z'"
+# Sin oráculo de ejecución: zsh aborta ("bad pattern: x[1") si la función llega a llamarse, y con "$[ ]" ningún shell
+# abre heredoc (zsh y bash lo leen como aritmética y el apóstrofe rompe la sintaxis). Se exige igual (417d006 los bloqueaba).
+l13_check "f() { x[1<<EOF]=3" "f() { x[1<<EOF]=3${L13_NL}it's${L13_NL}EOF]=3${L13_NL}@@; echo 'z'${L13_NL}}" noorc
+l13_check ": || echo \$[1<<EOF]" ": || echo \$[1<<EOF]${L13_NL}it's${L13_NL}EOF]${L13_NL}@@; echo 'z'" noorc
+# Preexistente en dev: bash asigna y ejecuta la línea siguiente, zsh abre heredoc.
+for L13_P in '! ' 'time ' 'if true; then ' 'for i in 1; do ' 'if false; then :; else ' 'echo `'; do
+  L13_T="${L13_NL}EOF]=3${L13_NL}EOF"
+  case "$L13_P" in 'if true; then '*) L13_T="${L13_T}${L13_NL}fi" ;; 'for i'*) L13_T="${L13_T}${L13_NL}done" ;; 'if false'*) L13_T="${L13_T}${L13_NL}fi" ;; 'echo `'*) L13_T="${L13_T}${L13_NL}\`" ;; esac
+  l13_check "${L13_P}x[1<<EOF]=3 (línea siguiente)" "${L13_P}x[1<<EOF]=3${L13_NL}@@${L13_T}"
+done
+# Controles (pasan con y sin el arreglo): sin "<<" en el subíndice o sin apóstrofes no hay nada que esconder ni que bloquear de más.
+assert_allowed_cmd "pre-push-guard [lote13] control (pasa con y sin el arreglo): 'arr[i+1]=v' y push a una rama de feature" \
+  "pre-push-guard.sh" "arr[i+1]=v${L13_NL}git push origin feature/test" "$PATH" "$SANDBOX_REPO"
+assert_allowed_cmd "pre-push-guard [lote13]: 'x[1<<2]=3' sin heredoc ni apóstrofos y push a una rama de feature" \
+  "pre-push-guard.sh" "x[1<<2]=3${L13_NL}git push origin feature/test" "$PATH" "$SANDBOX_REPO"
+assert_allowed_cmd "pre-push-guard [lote13] control (pasa con y sin el arreglo): función con asignaciones y push a una rama de feature" \
+  "pre-push-guard.sh" "f() { a[1]=2; b[i]+=3; }${L13_NL}f${L13_NL}git push origin feature/test" "$PATH" "$SANDBOX_REPO"
+assert_allowed_cmd "pre-push-guard [lote13] control (pasa con y sin el arreglo): 'x[1]=3 cat <<EOF' con el push a feature después del heredoc" \
+  "pre-push-guard.sh" "x[1]=3 cat <<EOF${L13_NL}texto${L13_NL}EOF${L13_NL}git push origin feature/test" "$PATH" "$SANDBOX_REPO"
+# El heredoc de x[1]=3 cat <<EOF no se confunde con duda: un push a main DENTRO del cuerpo no se bloquea (no es código).
+assert_allowed_cmd "pre-push-guard [lote13] control (pasa con y sin el arreglo): 'x[1]=3 cat <<EOF' con el push solo en el cuerpo del heredoc" \
+  "pre-push-guard.sh" "x[1]=3 cat <<EOF${L13_NL}git push origin HEAD:main${L13_NL}EOF" "$PATH" "$SANDBOX_REPO"
+rm -rf "$L13_DIR"
+sandbox_cleanup_pushrepo
+# [lote13] END
+
 # Diferencial contra la copia congelada de producción, corpus cotidiano, corpus del escáner y
 # fuzz con oráculo y diferencial de merge ([lote10]: disparadores del modo duda x envoltorios): las cinco corridas son independientes y se lanzan en paralelo (el tope del push
 # para toda la suite es 540 s); los resultados se leen en orden.
