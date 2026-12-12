@@ -10,7 +10,7 @@ LIB="${0%/*}/lib/guard-matching.sh"
 [ -r "$LIB" ] || { echo "BLOCKED: block-hard-reset no operativo: falta hooks/lib/guard-matching.sh" >&2; exit 2; }
 # shellcheck source=lib/guard-matching.sh
 source "$LIB"
-guard_init "block-hard-reset"
+guard_init "block-hard-reset" Q "git reset"
 
 # GUARD_GIT_OPTS (lib) tolera, en cualquier orden, "-C <ruta>",
 # "-c <k=v>"/"--no-pager"/"-P" antes de "reset" — así "git -c

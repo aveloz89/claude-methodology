@@ -60,7 +60,7 @@ El resto (presupuesto de CI, E2E pre-release, branch protection, verificación p
 
 Los hooks son enforcement del harness, no instrucciones tuyas — corren solos.
 
-**Bloquean el comando:** push directo a `main`, `gh pr merge --admin`, `git push --force`, `git reset --hard`, push sin la suite de tests en verde, y (cuando reconoce la invocación) `gh pr merge` fuera de la forma exacta esperada — `gh pr merge --help`/`-h` exactos y solos pasan, no mergean nada. Los guards de git corren en cada Bash; los de gh filtran con `if: Bash(gh *)`, matching por prefijo (no un parser de shell), best-effort. Si uno te bloquea, corrige la causa; no lo esquives.
+**Bloquean el comando:** push directo a `main`, `gh pr merge --admin`, `git push --force`, `git reset --hard`, push sin la suite de tests en verde, y (cuando reconoce la invocación) `gh pr merge` fuera de la forma exacta esperada — `gh pr merge --help`/`-h` exactos y solos pasan, no mergean nada. Los guards (git y gh) corren en cada Bash, sin `if` (el prefijo no ve `env gh …`). Si uno te bloquea, corrige la causa; no lo esquives.
 
 **Piden confirmación:** `gh pr merge` con las verificaciones en verde (`pre-merge-check` devuelve `ask`).
 

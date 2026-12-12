@@ -1,0 +1,527 @@
+%%
+fp-p01
+git commit -m "$(cat <<'EOF2'
+fix: it's done
+
+body & more; git push origin main
+EOF2
+)"
+%%
+fp-p02
+gh pr create --title "x" --body "$(cat <<'EOF2'
+## Resumen
+- don't push --force to main
+EOF2
+)"
+%%
+fp-p03
+cd /abs && git push origin feature/x
+%%
+fp-p04
+git log > out.txt
+%%
+fp-p05
+make test 2>&1 | tee log
+%%
+fp-p06
+echo x > file && git push origin feature/x
+%%
+fp-p07
+git push origin feature/x 2>&1 | tee push.log
+%%
+fp-p08
+git push -u origin feature/x > /dev/null 2>&1
+%%
+fp-p09
+echo main > git push.txt
+%%
+fp-p10
+git log --oneline > main && git push origin feature/x
+%%
+fp-p11
+echo "git push origin main" > notes.txt
+%%
+fp-p12
+cat file | grep -c "x" > gh pr merge
+%%
+fp-p13
+git status 2>&1 && git push origin feature/x 2>&1
+%%
+fp-p14
+git diff main...HEAD > /tmp/d.patch; git push origin feature/x
+%%
+fp-p15
+echo done >> log.txt; gh pr merge 5 --merge
+%%
+fp-p16
+gh pr view 5 --json state > s.json && gh pr merge 5 --merge --delete-branch
+%%
+fp-p17
+git push origin feature/x > main
+%%
+fp-p18
+git reset --soft HEAD~1 > /dev/null
+%%
+fp-p19
+echo x 2> git reset --hard
+%%
+fp-p20
+grep -rn "push --force" . > out.txt
+%%
+daily-d01
+echo "git push origin main is forbidden; gh pr merge --admin too"
+%%
+daily-d02
+git commit -m "$(cat <<'EOF'
+hooks: bloquear git push --force y gh pr merge --admin
+
+Detalle: git reset --hard tampoco pasa.
+
+Co-Authored-By: Claude <noreply@anthropic.com>
+EOF
+)"
+%%
+daily-d03
+gh pr create --base dev --title "hooks: saneo" --body "$(cat <<'EOF'
+## Resumen
+- no hace git push a main; gh pr merge 5 queda igual (ver `git reset --hard`)
+- it's fine; don't worry
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+EOF
+)"
+%%
+daily-d04
+gh pr view 12 --json state,mergeable
+%%
+daily-d05
+gh pr merge 12 --repo o/r --merge --delete-branch
+%%
+daily-d06
+git push origin feature/x
+%%
+daily-d07
+cd /abs && git push -u origin feature/x
+%%
+daily-d08
+git log --oneline | grep -i "merge" > out.txt 2>&1
+%%
+daily-d09
+grep -rn "gh pr merge" hooks/ | head -5
+%%
+daily-d10
+echo "it's" # don't
+%%
+daily-d11
+ls | wc -l # gh pr merge later
+%%
+daily-d12
+git commit -m "docs: it's a merge (gh)"
+%%
+daily-d13
+git commit -m "$(cat <<'EOF'
+docs: don't push (see #5)'s note
+
+it's about gh pr merge and "git push"
+EOF
+)"
+%%
+daily-d14
+for f in hooks/*.sh; do bash -n "$f" || echo "fail: $f"; done
+%%
+daily-d15
+gh pr list --state merged --limit 5
+%%
+daily-d16
+gh pr checks 12 && gh pr view 12
+%%
+daily-d17
+cat <<EOF > notes.txt
+git push --force no
+gh pr merge 5 --admin no
+EOF
+%%
+daily-d18
+python3 - <<'PY'
+print("git reset --hard")
+print('gh pr merge')
+PY
+%%
+daily-d19
+jq '.[] | select(.name=="merge")' f.json # gh
+%%
+daily-d20
+git status && git diff --stat | tail -3; git log -1 --format=%s
+%%
+daily-d21
+sed -n '1,5p' file | grep -c "push"
+%%
+daily-d22
+git commit -m "fix: don't push"
+%%
+daily-d23
+awk '{print $1}' f # it's
+%%
+daily-d24
+echo "a" # it's a git push --force note
+%%
+daily-d25
+(cd sub && ls) # gh pr merge
+%%
+daily-d26
+git push origin "$(git branch --show-current)"
+%%
+daily-d27
+git push -u origin HEAD
+%%
+daily-d28
+git push origin feature/x 2>&1 | tail -5
+%%
+daily-d29
+gh pr merge 12 --squash --delete-branch
+%%
+daily-d30
+gh pr merge --help
+%%
+daily-d31
+git merge --no-ff feature/x -m "merge: gh"
+%%
+daily-d32
+gh api repos/o/r/pulls/5 --jq .merged
+%%
+daily-d33
+gh issue create --title "push falla" --body "al hacer git push y gh pr merge 5 --admin"
+%%
+daily-d34
+rg -n 'git (push|reset)' hooks | wc -l
+%%
+daily-d35
+git fetch origin && git merge --ff-only origin/dev
+%%
+daily-d36
+if [[ -f a &&
+      -f b ]]; then echo ok; fi
+%%
+daily-d37
+x=$(( 1 +
+ 2 )); echo $x
+%%
+daily-d38
+cat <<EOF | grep -c "x"
+it's "one
+EOF
+%%
+daily-d39
+git stash && git checkout dev && git pull --ff-only && git stash pop
+%%
+daily-d40
+echo 'pushed' > /dev/null; git push origin feature/x
+%%
+daily-d41
+git commit -m "tests: cubrir \"gh pr merge\" con comillas"
+%%
+daily-d42
+gh pr comment 12 --body "listo para merge; correr gh pr merge 12 --merge"
+%%
+daily-d43
+gh pr create --title "x" --body "$(cat <<EOF
+- cierra #5 (ver "notas")
+- despues: gh pr merge 5 --merge
+EOF
+)"
+%%
+daily-d44
+git commit -m "$(cat <<EOF
+docs: cerrar (el "caso") de git push --force
+EOF
+)"
+%%
+daily-d45
+git tag v1.2.3 && git push origin v1.2.3
+%%
+daily-d46
+git push origin --delete feature/x
+%%
+daily-d47
+cd /abs/repo && gh pr merge 12 --merge
+%%
+daily-d48
+echo "x" | tee log.txt; ls -la # done (merge gh pr)
+%%
+daily-d49
+find . -name '*.sh' | xargs grep -l "git push" # it's ok
+%%
+daily-d50
+printf '%s\n' "a b" |
+  while read -r l; do echo "$l"; done # gh pr merge
+%%
+x01
+n=$(( 1 +
+ 2 )); echo "luego gh pr merge 5 a mano"
+%%
+x02
+ls |# x
+echo "gh pr merge 5 --admin"
+%%
+x03
+x=$(( 1 +
+ 2 )); git commit -m "nota: -C no se usa" && git push origin feature/x
+%%
+x04
+# recordar: git push luego
+%%
+x05
+# git reset --hard
+%%
+x06
+# gh pr merge 5 --admin
+%%
+x07
+git push origin "$BRANCH":feature/x
+%%
+x08
+git push origin "$BRANCH":"$BRANCH"
+%%
+x09
+git push -u origin "$(git branch --show-current)":"$(git branch --show-current)"
+%%
+x10
+git push origin "$A"main
+%%
+x11
+echo x &> log git reset --hard
+%%
+x12
+echo x &>log git push origin HEAD:main
+%%
+hd-a_commit_merge
+git commit -m "$(cat <<'EOF'
+hooks: documentar que gh pr merge 5 pide confirmación (ver 'pr-workflow')
+
+Detalle: el guard ("pre-merge-check") devuelve ask.
+EOF
+)"
+%%
+hd-b_commit_force
+git commit -m "$(cat <<'EOF'
+hooks: bloquear git push --force origin feat (caso "lease")
+EOF
+)"
+%%
+hd-c_commit_nodoubt
+git commit -m "$(cat <<'EOF'
+hooks: documentar que gh pr merge 5 pide confirmación
+EOF
+)"
+%%
+hd-d_pr_body
+gh pr create --title "x" --body "$(cat <<'EOF'
+Corrige git push origin HEAD:main (ver "README")
+EOF
+)"
+%%
+hd-e_commit_parenq
+git commit -m "$(cat <<'EOF'
+hooks: ver "guard_init()" antes de gh pr merge 5
+EOF
+)"
+%%
+hd-f_commit_parenq_force
+git commit -m "$(cat <<'EOF'
+hooks: ver "guard_raw_push_has_quote()" en git push --force origin feat
+EOF
+)"
+%%
+hd-g_commit_parenq_main
+git commit -m "$(cat <<'EOF'
+hooks: ver "f()" para git push origin HEAD:main y git re""set --h""ard
+EOF
+)"
+%%
+hd-h_lines
+git commit -m "$(cat <<'EOF'
+tests: cubrir los casos de "guard_init()" con payload vacío
+
+Casos:
+git push --force origin feat
+git re""set --h""ard HEAD~1
+git push origin HEAD:main
+EOF
+)"
+%%
+hd-i_prbody
+gh pr create --base dev --title "hooks: x" --body "$(cat <<'EOF'
+## Resumen
+- pre-merge-check ("ask" vía "guard_init()") corre en cada Bash; probar con gh pr merge 5 --squash
+EOF
+)"
+%%
+hd-j_b32q
+x="$(cat <<'EOF'
+a)" && git push origin HEAD:main
+EOF
+)"
+%%
+hd-k_mid
+git commit -m "$(cat <<'EOF'
+ver "f()" y
+git push origin HEAD:main
+EOF
+)"
+%%
+hd-l_q
+x="$(cat <<'EOF'
+ver "f)" && git push origin HEAD:main
+EOF
+)"
+%%
+hd-m_bal
+x="$(cat <<'EOF'
+(a) b)" && git push origin HEAD:main
+EOF
+)"
+%%
+hd-n_bal2
+x="$(cat <<'EOF'
+(a)" && git push origin HEAD:main
+EOF
+)"
+%%
+hd-9c3ebaf
+git commit -m "$(cat <<'EOF'
+hooks: cortar la ventana de merge de forma consciente de balance
+
+Security (ronda 3) encontró un HIGH nuevo introducido por el fix de la
+ronda anterior: la ventana anclada cortaba en el primer ';', '|', '&',
+')', '}' o backtick que aparecía, sin distinguir un separador de comando
+real de un delimitador de expansión que ABRE adentro de la propia
+ventana. 'gh pr merge 45 --match-head-commit $(git rev-parse HEAD)
+--repo real/repo' cortaba en el ')' que cierra el $(...), perdía el
+--repo real que viene después, y el guard caía al repo del cwd sin
+verificar nada — mismo patrón de fail-open que el HIGH de la ronda
+anterior, esta vez introducido por el propio fix. Pasaba igual con
+'${VAR}' y con backticks que abren a mitad de la ventana.
+
+Fix: se tokeniza la ventana llevando la cuenta de paréntesis/llaves
+abiertos DENTRO de ella (sin contar lo que pudo haber abierto el propio
+GUARD_ANCHOR) y de si hay un backtick pendiente. Un cierre con el
+contador correspondiente en cero es lo único que corta la ventana —
+cierra algo externo (el anchor mismo, o un grupo/subshell que ya
+envolvía todo), nunca algo que se abrió adentro. Mismo criterio para los
+separadores reales: solo cortan si nada sigue abierto.
+
+Implementado en perl (\G/pos en modo scalar), no en un loop de bash
+carácter por carácter: ese loop resultó cuadrático en este intérprete
+(100 KB no terminaba en 2 minutos). perl mide lineal — 1 MB en 0.05s,
+20 MB en 0.95s. alarm(5) como red de seguridad, igual que guard_sanitize;
+si perl no vuelve a tiempo, bloquea en vez de adivinar con una ventana
+parcial.
+
+Segundo punto (convergieron los dos reviewers): PR_NUMBER ahora se
+extrae de la MISMA ventana que --repo, con head -1 por determinismo —
+antes salía del comando completo sin anclar, así que con dos
+invocaciones encadenadas el número y el repo podían venir de
+invocaciones distintas.
+
+LOW: documentado que 'gana la última' dentro de la ventana confía en
+toda la cola por igual, incluido texto que guard_sanitize no reconoce
+como inerte (ej. un comentario '#' en la misma línea) — no se pidió
+cambiar el comportamiento (last-wins es fidelidad correcta a gh), solo
+dejar escrito el supuesto.
+
+Verificado end-to-end contra GitHub real (no solo mocks): $(...), un
+subshell completo envolviendo el merge, y dos invocaciones encadenadas
+con la primera real — los tres se comportan como se documenta.
+
+Verificación rojo-verde por fix:
+- Balance-aware windowing (HIGH): revertido a la clase de caracteres
+  plana de la ronda 2 -> 3 tests en rojo (los tres repros exactos del
+  reporte: $(...), ${VAR}, backtick a mitad de ventana); las dos
+  regresiones de subshell/backtick que envuelven TODO el merge siguieron
+  en verde (la versión ingenua ya las resolvía bien); restaurado, 206/206
+  en verde.
+- PR_NUMBER anclado a la misma ventana: revertido a extracción sin
+  anclar sobre el comando completo -> 1 test en rojo (dos invocaciones
+  encadenadas, el número quedaba multilínea); restaurado, 206/206 en
+  verde.
+- Documentación del punto LOW: no aplica el corolario — comportamiento
+  sin cambios (last-wins ya existía desde la ronda 2), es un comentario
+  explicando un supuesto preexistente.
+
+Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+
+EOF
+)"
+%%
+hd-a2be826
+git commit -m "$(cat <<'EOF'
+hooks: reconocer heredoc con espacio tras << en guard_sanitize (#77)
+
+guard_sanitize exigía "<<-?['\"]?(\w+)" sin espacio entre "<<" y el
+delimitador quoted/unquoted (ej. "<< 'EOF'"). Un heredoc así no se
+reconocía, su cuerpo no se borraba, y una mención con backtick de
+markdown (posición de comando para GUARD_ANCHOR) dentro de ese cuerpo
+podía bloquear como si fuera una invocación real de "gh pr merge" o
+"git commit" (pre-merge-check, pre-commit-guard, block-admin-merge).
+
+Tests: A1 (pre-merge-check), A2 (pre-commit-guard, ya pasaba por
+casualidad del anchor — el test fija el contrato), A3/A3b
+(block-admin-merge). Suite completa 415 -> 420, 0 fallos.
+
+Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+
+EOF
+)"
+%%
+hd-b60309f
+git commit -m "$(cat <<'EOF'
+hooks: interceptar git commit con terminador pegado (#73)
+
+GIT_COMMIT_RE solo cerraba el match con \s o fin de string; "git commit;",
+"git commit&&git push" y "(git commit)" se colaban sin correr tests
+(regresión fail-open contra dev, hallazgo MEDIUM de la ronda 1 de review
+de #73). Se agrega ";", "&", "|" y ")" al charset de cierre; el charset no
+incluye "-" ni letras, así que "commit-tree"/"commit-graph" siguen sin
+matchear.
+
+Tests: rojo→verde con 3 casos bloqueados y 2 negativos (commit-tree,
+commit-graph) usando el mismo fixture de pytest fake que #47.
+
+Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+
+EOF
+)"
+%%
+hd-e88c891
+git commit -m "$(cat <<'EOF'
+test(hooks): restaurar 4 escenarios legacy de dev sin cobertura y arreglar B5 duplicado
+
+Ronda 3 de review (qa-backend, bloqueante): D-04 endurecio cuatro
+escenarios preexistentes de dev de pasa a bloquea, pero la seccion vieja
+(ventana anclada) se borro entera al reemplazarla y estos cuatro casos
+se perdieron en el borrado en vez de convertirse en fila de bloqueo.
+Verificado contra el hook real de dev (git show dev:hooks/pre-merge-
+check.sh en un dir scratch, sourceando el guard-matching.sh de dev):
+los cuatro daban {"continue":true} en dev y bloquean en HEAD.
+Restaurados como filas assert_pre_merge_blocked_no_calls:
+- -R pegado sin espacio (-Ro/r)
+- -R con signo igual (-R=)
+- decoy gh pr list --repo ANTES del merge real
+- decoy gh pr list --repo DESPUES del merge real
+- doble invocacion en la MISMA linea con ||
+
+Tambien B5: dos tests con nombres distintos ("-R intercalado con
+comilla a mitad del valor" y "-Ro/re'd' pegado (sin espacio)")
+ejecutaban el MISMO comando exacto (-Ro/re'd', pegado). La variante que
+el primer nombre describe (forma corta CON espacio antes del valor
+comillado) no tenia test propio. Corregido el comando del primer test a
+'gh pr merge 45 -R o/re"d"' (espacio real entre -R y el valor) —
+verificado que bloquea por 'flag no reconocida' con 0 llamadas a gh,
+distinto de la fila pegada de abajo.
+
+Suite: 310/310 (305 base + 5 filas nuevas, B5 no cambia el conteo).
+
+Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+
+EOF
+)"
