@@ -2553,7 +2553,7 @@ assert_contains "$RUNBOOK" '^1\. Antes de clasificar.*en `liviano` no hay report
 # Q4: cualquier asignación a un dev recae en el orchestrator en liviano.
 TIER_LIVIANO=$(grep -F 'En `liviano`, todo lo que el flujo asigna a un dev' "$RUNBOOK" || true)
 for who in 'el dev correspondiente' 'dev del PR' 'dev del servicio' 'dev original' 'dev del lote afectado' 'dev de la capa' 'lote de fix'; do
-  assert_section_contains "$TIER_LIVIANO" "«$who».*lo hace el orchestrator" "runbook Tier del flujo: en liviano, «$who» es el orchestrator"
+  assert_section_contains "$TIER_LIVIANO" "«${who}».*lo hace el orchestrator" "runbook Tier del flujo: en liviano, «${who}» es el orchestrator"
 done
 
 # S3: una vulnerabilidad diferida o descartada deja rastro.
@@ -2574,6 +2574,18 @@ assert_contains "$REPO_ROOT/rules/bash.md" 'deje pasar el comando vale para hook
 # Q2 (cierre): la regla de oro admite lo que pide un review.
 assert_contains "$IMPL_PRINCIPLES" '^\*\*Regla de oro:\*\*.*También es trazable una línea que responde a un hallazgo de review o a una pendiente listada en su handoff (`skills/pr-workflow/SKILL.md` §1)' \
   "implementation-principles §2: un hallazgo de review también es trazable"
+
+# R1: bash 3.2 con locale UTF-8 toma el primer byte de un carácter no ASCII
+# pegado a una variable sin llaves como parte de su nombre. En locale C no se
+# nota, así que se revisa el texto de los scripts.
+TOTAL=$((TOTAL + 1))
+if GLUED=$(cd "$REPO_ROOT" && find tests/adversarial hooks install.sh -type f -name '*.sh' -exec perl -ne 'print "$ARGV:$.\n" if /\$[A-Za-z_][A-Za-z0-9_]*[\x80-\xff]/; close ARGV if eof' {} +) && [ -z "$GLUED" ]; then
+  echo -e "${GREEN}PASS${NC}: ningún script tiene una variable sin llaves pegada a un carácter no ASCII"
+  PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: variable sin llaves pegada a un carácter no ASCII (usar \${var}): $(echo "$GLUED" | tr '\n' ' ')"
+  FAIL=$((FAIL + 1))
+fi
 
 # --- /code-sweep tests ---
 
