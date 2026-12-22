@@ -2291,6 +2291,15 @@ assert_contains "$GOVERNANCE" 'Medium/Low → NO BLOQUEANTE' "governance §2: co
 assert_contains "$ORCHESTRATOR_SKILL" 'No relanzas `AskUserQuestion` en esa respuesta' "orchestrator §8: una pregunta respondida con pregunta se contesta en prosa"
 assert_stated_once "skills/orchestrator/SKILL.md" 'No relanzas' "la regla de no relanzar la pregunta está solo en orchestrator"
 
+# --- Hallazgos legacy: se reportan y decide el orchestrator, no crean issue ---
+echo "--- Hallazgos legacy: se reportan y decide el orchestrator ---"
+
+assert_not_contains "$SECURITY_REVIEWER" '[Cc]rea[r]* \(un \)*issue' "security-reviewer no manda crear issues"
+assert_not_contains "$SECURITY_REVIEWER" '+ issue' "security-reviewer: legacy ya no es sugerencia más issue"
+assert_contains "$SECURITY_REVIEWER" 'legacy-vulnerability\*\*: no bloquean este PR.*decide el orchestrator (skill `pr-workflow`, §2)' "security-reviewer: legacy se reporta con etiqueta, no bloquea y decide el orchestrator"
+assert_contains "$SECURITY_REVIEWER" 'Prioridad alta si es CRITICAL, media si es HIGH' "security-reviewer: conserva la prioridad del hallazgo legacy"
+assert_contains "$SECURITY_REVIEWER" '^6\. \*\*Legacy con etiqueta\*\*.*las reportas.*decide el orchestrator' "security-reviewer: el principio de legacy remite la decisión al orchestrator"
+
 # --- Énfasis en mayúsculas ---
 echo "--- Énfasis: sin mayúsculas de énfasis en la prosa normativa ---"
 

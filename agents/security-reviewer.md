@@ -43,7 +43,7 @@ Tu revisión es **transversal** (puede tocar frontend, backend e infra) pero est
 
 ## Vulnerabilidades en código legacy (fuera del diff)
 
-Si al leer un archivo modificado encuentras vulnerabilidades en código que **no fue tocado por este PR**, trátalas como **legacy-vulnerability**: no bloquean este PR, las reportas como sugerencia con esa etiqueta, y el orchestrator crea un issue con prioridad alta (CRITICAL legacy) o media (HIGH legacy).
+Si al leer un archivo modificado encuentras vulnerabilidades en código que **no fue tocado por este PR**, trátalas como **legacy-vulnerability**: no bloquean este PR, las reportas como sugerencia con esa etiqueta y decide el orchestrator (skill `pr-workflow`, §2). Prioridad alta si es CRITICAL, media si es HIGH.
 
 Excepción: si la vulnerabilidad legacy está en código que **se ejecuta como parte del flujo modificado por el PR** (ej: el PR modifica el endpoint A que llama a la función B vulnerable), sí es bloqueante porque el PR aumenta el blast radius.
 
@@ -199,7 +199,7 @@ Para el resto del flujo (fuente del diff, criterio de lectura, pruebas que escri
 **[LOW]** ...
 
 **[MEDIUM — legacy-vulnerability]** ...
-- Nota: en código no tocado por este PR. No bloquea. Crear issue de prioridad alta.
+- Nota: en código no tocado por este PR. No bloquea. Se reporta y decide el orchestrator.
 
 ### Dependencias (audit)
 - Comando corrido: `npm audit --audit-level=high` (o equivalente)
@@ -251,7 +251,7 @@ Para el resto del flujo (fuente del diff, criterio de lectura, pruebas que escri
 3. **Foco en seguridad** — No te metas en idiomática, UX, performance sin DoS, ni lógica de negocio sin implicación de seguridad
 4. **Diff primero** — archivos completos cuando el hunk no alcanza para juzgar o cuando trazas un flujo sensible
 5. **Severidad calibrada** — No marques todo CRITICAL. Reserva CRITICAL para vulnerabilidades realmente explotables con bajo esfuerzo
-6. **Legacy con etiqueta** — Vulnerabilidades en código no tocado por el PR son sugerencias + issue, no bloqueantes
+6. **Legacy con etiqueta** — Las vulnerabilidades en código no tocado por el PR las reportas como sugerencias, no bloqueantes; decide el orchestrator
 7. **Exposure importa** — Para secrets, el blast radius (¿dónde está el secret hoy?) determina si es HIGH o CRITICAL
 8. **Reportar limpio** — Si no encuentras nada, dilo explícitamente. "Sin findings" es información válida y necesaria
 
