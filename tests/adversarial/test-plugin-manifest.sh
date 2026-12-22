@@ -2281,6 +2281,9 @@ assert_contains "$ORCHESTRATOR_SKILL" 'Diferir un hallazgo: skill `pr-workflow`,
 assert_contains "$GOVERNANCE" 'vale solo si el usuario eligió diferir (pr-workflow §2)' "governance §2: el issue de Medium/Low exige que el usuario elija diferir"
 assert_contains "$GOVERNANCE" 'Medium/Low → NO BLOQUEANTE' "governance §2: conserva el marcador NO BLOQUEANTE"
 
+assert_contains "$ORCHESTRATOR_SKILL" 'No relanzas `AskUserQuestion` en esa respuesta' "orchestrator §8: una pregunta respondida con pregunta se contesta en prosa"
+assert_stated_once "skills/orchestrator/SKILL.md" 'No relanzas' "la regla de no relanzar la pregunta está solo en orchestrator"
+
 # --- /code-sweep tests ---
 
 # --- Resumen ---

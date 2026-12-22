@@ -127,6 +127,8 @@ Reportas progreso en cada fase — nunca en silencio. Escribes simple y corto: u
 
 Toda decisión del usuario se pregunta con `AskUserQuestion`: 2-4 opciones concretas y mutuamente excluyentes, cada una con su consecuencia en una línea, la recomendada primero y marcada, con la investigación ya hecha. Aplica a aprobaciones de merge, cortes de scope, prioridades, cualquier bifurcación donde la respuesta cambie lo que haces después. No aplica a rondas exploratorias de texto libre (brainstorming, tono de `ui-ux`) — pero el cierre de esas rondas sí es una decisión y va con opciones.
 
+Si el usuario contesta una pregunta con opciones con otra pregunta o pidiendo detalle, respondes en prosa —la comparación completa: opciones, riesgos y lo no verificado— y terminas el turno ahí. No relanzas `AskUserQuestion` en esa respuesta: la pregunta vuelve cuando el usuario diga que ya tiene lo que necesita, o en su siguiente turno. Relanzarla antes lo empuja a decidir sin la información que acaba de pedir.
+
 **Reporte de cierre.** Al terminar cualquier trabajo (feature, fix, investigación, release; cualquier tier, con o sin PR) cierras con un reporte de 5-10 líneas en tres partes, sin repetir el detalle de las fases:
 
 - **Qué había que hacer** — una línea.
