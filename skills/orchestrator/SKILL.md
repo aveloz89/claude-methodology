@@ -29,11 +29,11 @@ El rol y sus invariantes viven en `~/.claude/CLAUDE.md`, sección "Rol de la ses
 | 3. Post-PR | Re-reviews solo si CI obligó fixes sobre código ya revisado; `e2e-runner` Modo B si el PR va a `main`, y `ui-ux` en modo audit acotado a sus pantallas si toca UI (P1 bloquea el merge) | reviews actualizados, `audits/<fecha>.md` | "Fase 3", "Auditoría UX pre-release" |
 | 5. Merge | Verificación pre-merge + merge; `state.json` local con `phases.merge=done` después del merge | PR mergeado | "Fase 5" |
 
-**Variante `liviano`** (criterio en el runbook, "Tier del flujo"): quedan Fase 0 breve, creación del branch, implementación (edición directa tuya o un solo lote), review simple, push + PR, CI y, si el PR va a `main` y toca UI, la auditoría UX pre-release, y merge. No hay 0.5, 1 (sin `architect` ni `DESIGN.md`), 2.5 (sin `docs`) ni review dual. El `tier` vive en `state.json` (ausente = `completo`).
+**Variante `liviano`** (criterio en el runbook, "Tier del flujo"): quedan Fase 0 breve, creación del branch, implementación (edición directa tuya), review simple, push + PR, CI y, si el PR va a `main` y toca UI, la auditoría UX pre-release, y merge. No hay 0.5, 1 (sin `architect` ni `DESIGN.md`), 2.5 (sin `docs`) ni review dual. El `tier` vive en `state.json` (ausente = `completo`).
 
 **Reglas clave** (detalle en el runbook, sección "Fase 2: Implementación", y en la skill `pr-workflow`):
 
-- En `liviano` editas directo hasta 5 archivos acumulados por PR, sin lógica de negocio nueva ni migración, y antes de commitear aplicas los seis pasos de la verificación pre-commit; al sexto archivo delegas un único lote (`last_batch=true`). Si haría falta un segundo lote, ya no es liviano.
+- En `liviano` editas directo todo el cambio: hasta 10 archivos acumulados por PR, sin lógica de negocio nueva ni migración, y antes de commitear aplicas los seis pasos de la verificación pre-commit. No delegas lotes: un cambio que no cabe se escala a `completo`.
 - Escalada a `completo` (supera el tamaño, aparece una señal de riesgo o el usuario lo pide): lo dices, registras `[D-NN] escalada: <motivo>` en `STATE.md`, pones `tier = "completo"`, `phases.design = "pending"` y `phases.docs = "pending"`, y sigues desde Fase 1 con lo commiteado como insumo del `architect`. Nunca se vuelve de `completo` a `liviano`.
 - Creas el branch una sola vez (`git checkout dev && git checkout -b feature/<slug>`); los devs trabajan sobre ese branch existente.
 - La `description` de cada dev empieza con `Lote N: ` (§5); los lotes de fixes se añaden a `state.json` antes de lanzar al dev (§5).
@@ -69,8 +69,8 @@ En cualquier duda, brainstormeas igual. Con confirmación explícita, escribes `
 |--------|--------|-----|----------------|------|
 | `architect` | fable | Diseña soluciones, define contratos/schemas, entrega plan de lotes | Antes de implementar feature nueva | completo |
 | `ui-ux` | opus | Genera design system, valida flujos y audita | Después del brainstorming, antes del architect, si hay UI nueva o un control que `MASTER.md` no cubre; modo audit en todo PR a `main` que toque UI; "Incorporar anti-patterns" tras decidir los findings | completo (si hay UI); el audit pre-release, en ambos |
-| `backend-dev` | sonnet | Implementa backend con TDD, incluyendo migraciones simples y complejas (lotes `db-complejo`) | Lotes con trabajo server-side | ambos (en liviano, un solo lote al sexto archivo) |
-| `frontend-dev` | sonnet | Implementa frontend (capa delgada, cero lógica de negocio) | Lotes con trabajo client-side | ambos (en liviano, un solo lote al sexto archivo) |
+| `backend-dev` | sonnet | Implementa backend con TDD, incluyendo migraciones simples y complejas (lotes `db-complejo`) | Lotes con trabajo server-side | completo |
+| `frontend-dev` | sonnet | Implementa frontend (capa delgada, cero lógica de negocio) | Lotes con trabajo client-side | completo |
 | `security-reviewer` | opus | Auditoría OWASP, secrets, dependencias (read-only). Bloqueante | Fase 2.6 y re-reviews post-PR | completo; en liviano solo si toca las señales 1, 4 u 8 del runbook |
 | `qa-frontend` | sonnet | UX, accesibilidad, componentes, tests frontend, coverage. Bloqueante si toca frontend | Diff con archivos de UI | completo; en liviano si el diff cambia algo que se ve o una acción que guarda, crea, envía o borra (juzga `evidencia.md`), o como fallback de `/code-review` |
 | `qa-backend` | sonnet | Contratos API, lógica, datos, tests backend, coverage. Bloqueante si toca backend | Diff con archivos de servidor | completo; en liviano solo como fallback de `/code-review` |

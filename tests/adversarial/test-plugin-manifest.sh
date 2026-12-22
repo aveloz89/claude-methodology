@@ -1586,8 +1586,11 @@ assert_contains "$RUNBOOK" "hasta 10 archivos acumulados por PR" "runbook fija e
 echo ""
 echo "--- Lote 4: skill orchestrator con tier liviano ---"
 
-for term in liviano completo AskUserQuestion "sexto archivo"; do
+for term in liviano completo AskUserQuestion "hasta 10 archivos acumulados por PR"; do
   assert_contains "$ORCHESTRATOR_SKILL" "$term" "skill orchestrator menciona \"$term\""
+done
+for dev in backend-dev frontend-dev; do
+  assert_contains "$ORCHESTRATOR_SKILL" "^| .$dev. .*| completo |$" "skill orchestrator: la tabla deja $dev solo en tier completo"
 done
 assert_not_contains "$ORCHESTRATOR_SKILL" "el CLI sí" "skill orchestrator ya no afirma que el CLI sí expone TaskCreate"
 
