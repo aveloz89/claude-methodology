@@ -17,8 +17,11 @@
 # exigía "git push" al INICIO del string.
 LIB="${0%/*}/lib/guard-matching.sh"
 [ -r "$LIB" ] || { echo "BLOCKED: pre-push-guard no operativo: falta hooks/lib/guard-matching.sh" >&2; exit 2; }
+# Una lib vacía o cortada no aborta el "source" y deja funciones sin definir: el
+# guard llegaría a "exit 0". Se comprueban las que este guard usa.
 # shellcheck source=lib/guard-matching.sh
-source "$LIB"
+source "$LIB" && declare -F guard_init guard_lax_normalize guard_session_dir guard_sanitize_scope guard_push_has_glob_dst > /dev/null \
+  || { echo "BLOCKED: pre-push-guard no operativo: hooks/lib/guard-matching.sh está vacía o incompleta" >&2; exit 2; }
 guard_init "pre-push-guard" Q "git push"
 
 # Solo interceptar git push (una mención quoted no cuenta, E2). Tolera
@@ -42,7 +45,8 @@ fi
 SUITE_LIB="${0%/*}/lib/suite-runner.sh"
 [ -r "$SUITE_LIB" ] || { echo "BLOCKED: pre-push-guard no operativo: falta hooks/lib/suite-runner.sh" >&2; exit 2; }
 # shellcheck source=lib/suite-runner.sh
-source "$SUITE_LIB"
+source "$SUITE_LIB" && declare -F guard_suite_run > /dev/null \
+  || { echo "BLOCKED: pre-push-guard no operativo: hooks/lib/suite-runner.sh está vacía o incompleta" >&2; exit 2; }
 
 # Árbol del push (R1). Formas aceptadas, las mismas que tenía el commit:
 #   1. "git push …" sin redirección: el árbol es el de la sesión (".cwd" del

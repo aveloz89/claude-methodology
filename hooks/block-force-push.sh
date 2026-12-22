@@ -8,8 +8,11 @@
 # validación de abajo mira el comando completo; sin "git" en el comando sale 0.
 LIB="${0%/*}/lib/guard-matching.sh"
 [ -r "$LIB" ] || { echo "BLOCKED: block-force-push no operativo: falta hooks/lib/guard-matching.sh" >&2; exit 2; }
+# Una lib vacía o cortada no aborta el "source" y deja funciones sin definir: el
+# guard llegaría a "exit 0". Se comprueban las que este guard usa.
 # shellcheck source=lib/guard-matching.sh
-source "$LIB"
+source "$LIB" && declare -F guard_init guard_lax_normalize guard_session_dir guard_sanitize_scope guard_push_has_glob_dst > /dev/null \
+  || { echo "BLOCKED: block-force-push no operativo: hooks/lib/guard-matching.sh está vacía o incompleta" >&2; exit 2; }
 guard_init "block-force-push" Q "git push"
 
 # Un refspec forzado (+<ref>, ej. "git push origin +main") equivale a
