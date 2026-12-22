@@ -2455,6 +2455,12 @@ for who in 'el dev correspondiente' 'dev del PR' 'dev del servicio' 'dev origina
   assert_section_contains "$TIER_LIVIANO" "«$who».*lo hace el orchestrator" "runbook Tier del flujo: en liviano, «$who» es el orchestrator"
 done
 
+# S3: una vulnerabilidad diferida o descartada deja rastro.
+assert_contains "$PR_WORKFLOW_SKILL" 'El issue de una vulnerabilidad diferida lleva la label `security` y la prioridad que fijó el reviewer' \
+  "pr-workflow §2: el issue de una vulnerabilidad diferida lleva label security y prioridad"
+assert_contains "$PR_WORKFLOW_SKILL" 'si el usuario decide no arreglar ni diferir un hallazgo, la razón queda en el body del PR' \
+  "pr-workflow §2: un hallazgo descartado deja la razón en el body del PR"
+
 # --- /code-sweep tests ---
 
 # --- Resumen ---
