@@ -2597,6 +2597,21 @@ assert_contains "$PR_WORKFLOW_SKILL" 're-corro solo los reviewers que marcaron i
 assert_contains "$RUNBOOK" '^5\. \*\*Si hay bloqueantes\*\*.*acotados al delta local (excepción para `security-reviewer`: skill `pr-workflow`, §2)' \
   "runbook Fase 2.6 paso 5: remite a la excepción de security-reviewer"
 
+# Cada mención de «relanzar solo los que marcaron» remite a la excepción.
+EXC='(excepción para `security-reviewer`: skill `pr-workflow`, §2)'
+assert_contains "$ORCHESTRATOR_SKILL" "Re-lanzas solo los reviewers que marcaron issues, no los que aprobaron $EXC" \
+  "orchestrator §2: el relanzamiento remite a la excepción de security-reviewer"
+assert_contains "$RUNBOOK" "^| Reviewer reporta bloqueante |.*Re-lanzar solo el reviewer que reportó $EXC" \
+  "runbook, tabla de errores: el relanzamiento remite a la excepción"
+assert_contains "$RUNBOOK" "re-lanzando solo los reviewers de la capa afectada $EXC" \
+  "runbook Fase 3: el re-review remite a la excepción"
+assert_contains "$REVIEW_PR_SKILL" "después de una ronda de fixes $EXC" \
+  "review-pr, introducción: el relanzamiento remite a la excepción"
+assert_contains "$REVIEW_PR_SKILL" 'según quién marcó los issues; excepción para `security-reviewer`: skill `pr-workflow`, §2)' \
+  "review-pr, fixes: el relanzamiento remite a la excepción"
+assert_contains "$PR_WORKFLOW_SKILL" '^\*\*Post-PR solo hay re-reviews condicionales\*\*.*de la capa afectada (excepción para `security-reviewer`, arriba: vale también para un fix de CI)' \
+  "pr-workflow §2: el re-review post-PR remite a la excepción"
+
 # --- /code-sweep tests ---
 
 # --- Resumen ---

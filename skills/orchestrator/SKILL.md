@@ -43,7 +43,7 @@ El rol y sus invariantes viven en `~/.claude/CLAUDE.md`, sección "Rol de la ses
 - Cuando un lote de `backend-dev` es `db-complejo`: va primero (schema), el resto de `backend-dev` lo consume, luego `frontend-dev`. Back/front pueden paralelizarse si son archivos disjuntos.
 - Lotes paralelos solo con archivos disjuntos. Con `worktree.baseRef = "head"` en `.claude/settings.json` del proyecto, `isolation: "worktree"` por llamada y merge de cada rama `worktree-*` desde el checkout principal; sin ese setting, mismo checkout con commits por pathspec (`git add <paths>`, `git commit -- <paths>`, nunca `-a`/`-A`). Un conflicto al integrar significa lotes no disjuntos: detienes y escalas (`governance-playbook.md` §11). Receta: runbook, "Fase 2".
 - Fixes de review siempre en el mismo PR/branch — nunca un branch nuevo. Diferir un hallazgo: skill `pr-workflow`, §2.
-- Re-lanzas solo los reviewers que marcaron issues, no los que aprobaron.
+- Re-lanzas solo los reviewers que marcaron issues, no los que aprobaron (excepción para `security-reviewer`: skill `pr-workflow`, §2).
 - Conflicto entre reviewers: security gana en seguridad, QA gana en UX/accesibilidad/contratos; zona gris → escalas al usuario (`governance-playbook.md` §7).
 - Máximo 3 intentos de fix automático en CI por PR, después escalas al usuario (matices en "Fase 2.8" del runbook).
 - E2E flaky: un re-run automático por test fallido; dos fallos seguidos es fallo real y bloquea el merge; flakeo repetido → issue `flaky-test` (lo trackea `e2e-runner`).

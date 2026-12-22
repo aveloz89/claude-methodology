@@ -9,7 +9,7 @@ argument-hint: "<número de PR> [security|qa|full]"
 
 # Review PR
 
-Re-dispara el review dual sobre un PR existente sin pasar por el flujo completo del orchestrator. Cubre dos casos: revisar un PR que no nació del flujo (o cuyo review automático falló), y **re-lanzar solo los reviewers que marcaron issues** después de una ronda de fixes.
+Re-dispara el review dual sobre un PR existente sin pasar por el flujo completo del orchestrator. Cubre dos casos: revisar un PR que no nació del flujo (o cuyo review automático falló), y **re-lanzar solo los reviewers que marcaron issues** después de una ronda de fixes (excepción para `security-reviewer`: skill `pr-workflow`, §2).
 
 Instalada vía plugin se invoca como `/methodology:review-pr`.
 
@@ -76,4 +76,4 @@ Consolida los hallazgos en el formato del runbook («Formato de reporte de revie
 ## Qué no hace esta skill
 
 - **No mergea, no pushea, no fixea.** Solo revisa y reporta.
-- Los fixes siguen el flujo normal: mismo branch/PR, y re-review acotado al delta (re-lanzando esta skill con alcance `security` o `qa` según quién marcó los issues).
+- Los fixes siguen el flujo normal: mismo branch/PR, y re-review acotado al delta (re-lanzando esta skill con alcance `security` o `qa` según quién marcó los issues; excepción para `security-reviewer`: skill `pr-workflow`, §2).
