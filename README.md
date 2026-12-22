@@ -92,16 +92,16 @@ El agente `code-sweep` es el **respaldo** cuando los dynamic workflows están ap
 El flujo tiene dos tiers. La sesión principal propone uno según riesgo y tamaño y lo confirma contigo; en duda, usa el completo.
 
 - **Completo**: diseño, lotes y review por agentes.
-- **Liviano**: la sesión principal edita directo hasta 5 archivos acumulados por PR, sin lógica de negocio nueva ni migraciones, y aplica los seis pasos de la verificación pre-commit. Al sexto archivo delega un único lote; lógica nueva o migración escala al completo. Salta el diseño del architect, la delegación en lotes (salvo ese único lote) y el agente `docs`.
+- **Liviano**: la sesión principal edita directo hasta 10 archivos acumulados por PR, sin lógica de negocio nueva ni migraciones, y aplica los seis pasos de la verificación pre-commit. Un cambio de más de 10 archivos, con lógica nueva o con migración escala al completo. Salta el diseño del architect, la delegación en lotes y el agente `docs`.
 
 ```
 Idea → Brainstorming (orchestrator pregunta: ¿vale la pena?, resultado esperado, criterios de aceptación) → Brief
   → Architect diseña + escribe schemas/contratos            (tier completo)
-  → Devs implementan con TDD (Red → Green → Refactor)
+  → Devs implementan con TDD (Red → Green → Refactor)       (tier completo; en liviano edita la sesión principal)
   → Review local pre-push, según tier:
       completo → Security + QA (qa-frontend y/o qa-backend según capas) en paralelo
       liviano  → /code-review desde un subagente fresco (fork aislado), más security-reviewer si el diff toca las señales 1, 4 u 8 del runbook (auth y autorización, crypto, secrets, pagos, PII, hooks, permisos, input externo)
-  → Si hay issues → Dev corrige en el mismo branch, sin push → Re-review
+  → Si hay issues → Dev corrige en el mismo branch (en liviano, la sesión principal), sin push → Re-review
   → Veredictos limpios → Push + PR (nace revisado) → CI → Merge con confirmación del usuario
 ```
 
