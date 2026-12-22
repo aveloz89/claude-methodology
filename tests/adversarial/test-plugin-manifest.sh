@@ -2217,6 +2217,13 @@ assert_section_contains "$DEVCOMMON_BG" 'un bucle acotado hasta que el proceso d
 RUNBOOK_BGREPORT=$(grep -F '**Si el reporte llega con el dev aún trabajando en segundo plano**' "$REPO_ROOT/rulebooks/orchestrator-runbook.md" || true)
 assert_section_contains "$RUNBOOK_BGREPORT" 'rulebooks/dev-common.md` §7' "runbook (reporte con el dev en segundo plano): remite a dev-common §7"
 
+# --- Reporte del dev al cerrar el lote ---
+assert_contains "$REPO_ROOT/rulebooks/dev-common.md" '^- \*\*Cambios\*\*' "dev-common §7 (reporte del dev): lista Cambios"
+assert_contains "$REPO_ROOT/rulebooks/dev-common.md" '^- \*\*Fallos\*\*' "dev-common §7 (reporte del dev): lista Fallos"
+assert_contains "$REPO_ROOT/rulebooks/dev-common.md" '^- \*\*Supuestos\*\*' "dev-common §7 (reporte del dev): lista Supuestos"
+assert_contains "$REPO_ROOT/rulebooks/dev-common.md" '^- \*\*No leído ni probado\*\*' "dev-common §7 (reporte del dev): lista No leído ni probado"
+assert_contains "$REPO_ROOT/rulebooks/dev-common.md" 'Afirma solo lo que muestran los resultados de herramientas' "dev-common §7 (reporte del dev): afirma solo lo que muestran las herramientas"
+
 # --- Fallo y reintento: brief, respuesta perdida, review liviano y barrido ---
 echo "--- Fallo y reintento: brief, respuesta perdida, review liviano y barrido ---"
 assert_contains "$REPO_ROOT/rulebooks/orchestrator-runbook.md" 'al menos un criterio describe el fallo' "runbook: el brief pide un criterio de fallo si la feature muta datos"

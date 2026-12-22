@@ -177,7 +177,14 @@ LOTE N COMPLETADO — <X> tareas commiteadas localmente en branch <nombre>.
 Listo para el siguiente lote.
 ```
 
-En ambos casos incluye evidencia de verificación (tests, coverage, build, lint).
+En ambos casos el reporte lleva, además de la evidencia de verificación (tests, coverage, build, lint), cuatro listas. Una lista vacía se escribe «ninguno», no se omite:
+
+- **Cambios** — cada cambio hecho, con archivo y commit.
+- **Fallos** — lo que falló o quedó a medias (comando, test o paso) y en qué estado quedó.
+- **Supuestos** — lo que asumiste sin confirmarlo con el orchestrator ni con el código.
+- **No leído ni probado** — archivos o caminos del lote que no abriste y verificaciones que no corriste.
+
+Afirma solo lo que muestran los resultados de herramientas de esta invocación; lo demás va en «Supuestos» o en «No leído ni probado». El orchestrator decide con este reporte sin releer tu trabajo: lo que no está aquí no existe para él.
 
 ## Desviaciones del diseño
 
