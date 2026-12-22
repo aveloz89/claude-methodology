@@ -562,6 +562,10 @@ echo "--- global/CLAUDE.md: restricciones de rol, degradación y guard de la sui
 
 assert_contains "$GLOBAL_CLAUDE_MD" "En el tier completo la implementación va a los devs por lotes" \
   "Rol de la sesión principal ata la delegación por lotes al tier completo"
+assert_contains "$GLOBAL_CLAUDE_MD" "los lotes disjuntos corren en paralelo" \
+  "Rol de la sesión principal justifica delegar por review independiente y paralelismo"
+assert_not_contains "$GLOBAL_CLAUDE_MD" "contexto de la sesión queda limpio" \
+  "Rol de la sesión principal ya no justifica delegar por el contexto de la sesión"
 assert_contains "$GLOBAL_CLAUDE_MD" "En el liviano edita directo dentro de sus límites" \
   "Rol de la sesión principal permite editar directo en el tier liviano dentro de sus límites"
 assert_contains "$GLOBAL_CLAUDE_MD" "hasta 5 archivos acumulados por PR, sin lógica de negocio nueva ni migraciones" \
