@@ -1581,7 +1581,7 @@ assert_section_contains "$RUNBOOK_STATE_JSON_BLOCK" '"tier"' "runbook: el bloque
 assert_contains "$RUNBOOK" "Tier del flujo" "runbook tiene la sección Tier del flujo"
 assert_contains "$RUNBOOK" "liviano" "runbook describe el tier liviano"
 assert_contains "$RUNBOOK" "escalada" "runbook describe la escalada a completo"
-assert_contains "$RUNBOOK" "sexto archivo" "runbook fija el límite de edición directa (sexto archivo)"
+assert_contains "$RUNBOOK" "hasta 10 archivos acumulados por PR" "runbook fija el límite de edición directa (10 archivos)"
 
 echo ""
 echo "--- Lote 4: skill orchestrator con tier liviano ---"
@@ -1936,7 +1936,7 @@ else
 fi
 assert_contains "$RUNBOOK" '≤10 archivos' "runbook: umbral de ≤10 archivos del tier liviano"
 assert_contains "$RUNBOOK" '300 líneas' "runbook: umbral de 300 líneas del tier liviano"
-assert_contains "$RUNBOOK" 'sexto archivo' "runbook: umbral del sexto archivo en edición directa"
+assert_contains "$RUNBOOK" 'En .liviano. no hay lotes de dev' "runbook: en liviano no hay lotes de dev"
 assert_contains "$GLOBAL_CLAUDE_MD" 'Piden confirmación' "global: lista lo que pide confirmación"
 assert_contains "$RUNBOOK" 'toque exclusivamente' "runbook señal 4: la excepción memory: vale solo si el commit toca exclusivamente agent-memory"
 assert_contains "$REPO_ROOT/rulebooks/reviewer-common.md" 'git show --name-only' "reviewer-common §9: el reviewer comprueba el commit memory: con git show --name-only"
