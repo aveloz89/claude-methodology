@@ -73,7 +73,7 @@ Consolida los hallazgos en el formato del runbook («Formato de reporte de revie
 - Publica en el PR: `gh pr comment <N> --body "<reporte>"`
 - Copia en `.planning/reviews/PR-<N>.md`, escrita por la sesión que corre esta skill (consolidando los reportes que le devuelven los reviewers) — igual que en la Fase 2.6 del runbook, el reviewer nunca escribe el registro. Si el archivo ya existe, **append** de una sección `## Re-review <fecha>` — nunca pisar la historia.
 
-## Qué NO hace esta skill
+## Qué no hace esta skill
 
 - **No mergea, no pushea, no fixea.** Solo revisa y reporta.
 - Los fixes siguen el flujo normal: mismo branch/PR, y re-review acotado al delta (re-lanzando esta skill con alcance `security` o `qa` según quién marcó los issues).

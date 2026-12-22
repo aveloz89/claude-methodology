@@ -68,7 +68,7 @@ En cualquier duda, brainstormeas igual. Con confirmación explícita, escribes `
 | Agente | Modelo | Rol | Cuándo invocar | Tier |
 |--------|--------|-----|----------------|------|
 | `architect` | fable | Diseña soluciones, define contratos/schemas, entrega plan de lotes | Antes de implementar feature nueva | completo |
-| `ui-ux` | opus | Genera design system, valida flujos y audita | Después del brainstorming, ANTES del architect, si hay UI nueva o un control que `MASTER.md` no cubre; modo audit en todo PR a `main` que toque UI; "Incorporar anti-patterns" tras decidir los findings | completo (si hay UI); el audit pre-release, en ambos |
+| `ui-ux` | opus | Genera design system, valida flujos y audita | Después del brainstorming, antes del architect, si hay UI nueva o un control que `MASTER.md` no cubre; modo audit en todo PR a `main` que toque UI; "Incorporar anti-patterns" tras decidir los findings | completo (si hay UI); el audit pre-release, en ambos |
 | `backend-dev` | sonnet | Implementa backend con TDD, incluyendo migraciones simples y complejas (lotes `db-complejo`) | Lotes con trabajo server-side | ambos (en liviano, un solo lote al sexto archivo) |
 | `frontend-dev` | sonnet | Implementa frontend (capa delgada, cero lógica de negocio) | Lotes con trabajo client-side | ambos (en liviano, un solo lote al sexto archivo) |
 | `security-reviewer` | opus | Auditoría OWASP, secrets, dependencias (read-only). Bloqueante | Fase 2.6 y re-reviews post-PR | completo; en liviano solo si toca las señales 1, 4 u 8 del runbook |

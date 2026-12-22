@@ -87,7 +87,7 @@ concurrency:
   cancel-in-progress: true
 ```
 
-**security.yml** — Trigger en PRs a main + schedule semanal (`cron`) sobre dev. **NUNCA en push/PRs a dev**:
+**security.yml** — Trigger en PRs a main + schedule semanal (`cron`) sobre dev. **Nunca en push/PRs a dev**:
 - Semgrep CE scan
 - Dependency audit (npm audit / pip audit)
 - CodeQL si el stack lo amerita (es el job más caro — solo pre-release + schedule)
@@ -192,5 +192,5 @@ gh api repos/{owner}/$1/branches/main/protection -X PUT -f ...
 gh api repos/{owner}/$1/branches/dev/protection -X PUT -f ...
 ```
 
-- **`main`**: PR obligatorio + **branch up to date estricto** (`strict: true`) + `required_status_checks.contexts` enumerando **por nombre TODOS los jobs de `ci.yml` Y de `security.yml`**. Es el gate de release. **Crítico:** un workflow que corre en el PR pero cuyo job no está listado en `contexts` es informativo, no bloqueante — sin esto, un CRITICAL de CodeQL no impediría el merge a `main`.
-- **`dev`**: `strict: false` (sin up-to-date — mergear un PR no invalida los demás en cola ni fuerza re-runs de CI, ver la skill `pr-workflow`, §3.6) + `contexts` con **SOLO los jobs de `ci.yml`**. **NUNCA listar jobs de `security.yml` en `dev`**: no corren en PRs a `dev`, y un context requerido que nunca reporta deja el merge colgado esperando indefinidamente.
+- **`main`**: PR obligatorio + **branch up to date estricto** (`strict: true`) + `required_status_checks.contexts` enumerando **por nombre todos los jobs de `ci.yml` y de `security.yml`**. Es el gate de release. **Crítico:** un workflow que corre en el PR pero cuyo job no está listado en `contexts` es informativo, no bloqueante — sin esto, un CRITICAL de CodeQL no impediría el merge a `main`.
+- **`dev`**: `strict: false` (sin up-to-date — mergear un PR no invalida los demás en cola ni fuerza re-runs de CI, ver la skill `pr-workflow`, §3.6) + `contexts` con **solo los jobs de `ci.yml`**. **Nunca listar jobs de `security.yml` en `dev`**: no corren en PRs a `dev`, y un context requerido que nunca reporta deja el merge colgado esperando indefinidamente.
