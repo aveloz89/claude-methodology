@@ -2532,14 +2532,12 @@ assert_contains "$PR_WORKFLOW_SKILL" '^- \*\*Refactor y feature nunca se mezclan
   "pr-workflow §1: un fix pedido por un review no cuenta como refactor colateral"
 assert_contains "$PR_WORKFLOW_SKILL" 'es un proyecto aparte, como un refactor grande), se pregunta antes' \
   "pr-workflow §2: un refactor grande es proyecto aparte y se pregunta antes"
-assert_contains "$REVIEWER_COMMON" '^Severidad: scope creep severo.*Un fix que pidió un review no es scope creep (`skills/pr-workflow/SKILL.md` §1)' \
-  "reviewer-common §8: un fix pedido por un review no es scope creep"
+assert_contains "$REVIEWER_COMMON" '^Severidad: scope creep severo.*Un fix que pidió un review, o el de una pendiente que el handoff lista como arreglada, no es scope creep (`skills/pr-workflow/SKILL.md` §1)' \
+  "reviewer-common §8: un fix pedido por un review o de una pendiente arreglada no es scope creep"
 
 # Q3: la pendiente que evita el bloqueo es la diferida, con issue o anotada.
 assert_section_contains "$QA_ONLY_SECTION" 'no es bloqueante por self-reflection si está en un issue abierto.*o si el handoff del review la lista como diferida por el usuario, con su issue o, si no se pudo crear, anotada ahí' \
   "reviewer-common §8: un issue abierto o una diferida del handoff evitan el bloqueo"
-assert_section_contains "$QA_ONLY_SECTION" 'Una pendiente arreglada ya no está en el diff' \
-  "reviewer-common §8: lo arreglado no se lista"
 assert_not_contains "$REVIEWER_COMMON" 'la arregló el orchestrator' "reviewer-common §8: no atribuye los fixes al orchestrator"
 assert_contains "$RUNBOOK" 'las pendientes que quedaron diferidas, con su issue (o la nota de que no se pudo crear)' \
   "runbook Fase 2.6 paso 2: la diferida sin issue también va en el handoff"
@@ -2586,6 +2584,10 @@ else
   echo -e "${RED}FAIL${NC}: variable sin llaves pegada a un carácter no ASCII (usar \${var}): $(echo "$GLUED" | tr '\n' ' ')"
   FAIL=$((FAIL + 1))
 fi
+
+# R2: los reviewers reciben también las pendientes arregladas.
+assert_contains "$RUNBOOK" '^2\..*Paquete de contexto:.*las pendientes de self-reflection que se arreglaron + las pendientes que quedaron diferidas' \
+  "runbook Fase 2.6 paso 2: el paquete lleva las pendientes arregladas y las diferidas"
 
 # --- /code-sweep tests ---
 

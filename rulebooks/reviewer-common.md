@@ -101,12 +101,12 @@ APROBADO / CAMBIOS NECESARIOS, vinculante en tu capa. Devuelves el reporte como 
 **Validar self-reflection del dev**: el dev debió ejecutar `~/.claude/rules/self-reflection.md` antes de commitear.
 
 - Si el dev menciona "Self-reflection: …" en algún commit message, valida que las correcciones que dice haber hecho efectivamente están en el diff. Si el mensaje dice haber corregido "mutable default" pero el diff no muestra esa corrección → **bloqueante**
-- Una violación idiomática del diff no es bloqueante por self-reflection si está en un issue abierto del repo (`legacy-violation` o `controversial-fix`) o si el handoff del review la lista como diferida por el usuario, con su issue o, si no se pudo crear, anotada ahí. Una pendiente arreglada ya no está en el diff
+- Una violación idiomática del diff no es bloqueante por self-reflection si está en un issue abierto del repo (`legacy-violation` o `controversial-fix`) o si el handoff del review la lista como diferida por el usuario, con su issue o, si no se pudo crear, anotada ahí
 - Si no está documentada en ninguno de esos lugares ni en un commit → **bloqueante**: el dev se saltó self-reflection
 
 **Implementation principles** (`~/.claude/rules/implementation-principles.md`): YAGNI (endpoints/componentes/parámetros/props que no responden al brief), defensive code (validaciones para casos imposibles, con el matiz de que validación en boundary sí es legítima), abstracciones especulativas (helper/factory/wrapper que envuelve una sola llamada), refactor colateral (renames o reorganización fuera del brief), comentarios redundantes (describen qué en vez de por qué, salvo regex/fórmulas/workarounds documentados).
 
-Severidad: scope creep severo → **bloqueante**; scope creep leve → **sugerencia**. Un fix que pidió un review no es scope creep (`skills/pr-workflow/SKILL.md` §1).
+Severidad: scope creep severo → **bloqueante**; scope creep leve → **sugerencia**. Un fix que pidió un review, o el de una pendiente que el handoff lista como arreglada, no es scope creep (`skills/pr-workflow/SKILL.md` §1).
 
 **Coverage: 80% de branches mínimo sobre archivos del diff** (exclusiones en `~/.claude/CLAUDE.md`). Si no se alcanza → **bloqueante**.
 
