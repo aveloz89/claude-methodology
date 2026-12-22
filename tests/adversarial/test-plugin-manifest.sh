@@ -1035,9 +1035,9 @@ echo "--- agents/architect.md: catálogo de arquitecturas como tabla corta, SOLI
 
 ARCHITECT="$REPO_ROOT/agents/architect.md"
 
-assert_contains "$ARCHITECT" "| Tipo | Cuándo | Cuándo NO |" \
+assert_contains "$ARCHITECT" "| Tipo | Cuándo | Cuándo no |" \
   "agents/architect.md tiene la tabla corta de tipos de arquitectura"
-assert_not_contains "$ARCHITECT" "\*\*Cuándo NO aplicar SOLID:\*\*" \
+assert_not_contains "$ARCHITECT" "Cuándo no aplicar SOLID" \
   "agents/architect.md ya no tiene la lista larga de cuándo no aplicar SOLID"
 
 ARCHITECT_LINES=$(wc -l < "$ARCHITECT" | tr -d ' ')
@@ -2342,7 +2342,8 @@ fi
 rm -f "$SANDBOX_EMPH"
 
 TOTAL=$((TOTAL + 1))
-if EMPH_HITS=$(cd "$REPO_ROOT" && emphasis_hits rules/*.md rulebooks/*.md skills/*/SKILL.md) && [ -z "$EMPH_HITS" ]; then
+if EMPH_HITS=$(cd "$REPO_ROOT" && emphasis_hits rules/*.md rulebooks/*.md skills/*/SKILL.md \
+    agents/{architect,backend-dev,frontend-dev,docs,e2e-runner}.md) && [ -z "$EMPH_HITS" ]; then
   echo -e "${GREEN}PASS${NC}: sin mayúsculas de énfasis en la prosa normativa"
   PASS=$((PASS + 1))
 else
