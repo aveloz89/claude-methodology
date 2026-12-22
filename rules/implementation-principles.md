@@ -82,7 +82,7 @@ Tocar solo lo que el brief requiere. El diff debe ser mínimo y trazable.
 - Tocar archivos solo para "limpiar" — eso sale como candidato para el reporte de `code-sweep` (modo `smells`) y se ejecuta en su propio lote, no colado en este PR
 - Mover código de un archivo a otro a menos que el brief lo pida
 
-**Regla de oro:** cada línea del diff debe poder trazarse a una línea específica del brief. Si no puede, sale del PR.
+**Regla de oro:** cada línea del diff debe poder trazarse a una línea específica del brief. Si no puede, sale del PR. También es trazable una línea que responde a un hallazgo de review o a una pendiente listada en su handoff (`skills/pr-workflow/SKILL.md` §1).
 
 **Excepción legítima:** si una refactorización es necesaria para implementar la feature correctamente, está dentro del scope. Documentarlo en la descripción del PR.
 

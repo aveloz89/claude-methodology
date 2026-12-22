@@ -2470,6 +2470,10 @@ assert_section_contains "$DEVCOMMON_BG" 'una sin su `\.rc`, también' "dev-commo
 assert_contains "$REPO_ROOT/rules/bash.md" 'deje pasar el comando vale para hooks sin `onFailure: "block"`; con ese campo, cualquier código distinto de 0 o 2 bloquea' \
   "rules/bash.md: exit 1 y set -e dejan pasar solo sin onFailure block"
 
+# Q2 (cierre): la regla de oro admite lo que pide un review.
+assert_contains "$IMPL_PRINCIPLES" '^\*\*Regla de oro:\*\*.*También es trazable una línea que responde a un hallazgo de review o a una pendiente listada en su handoff (`skills/pr-workflow/SKILL.md` §1)' \
+  "implementation-principles §2: un hallazgo de review también es trazable"
+
 # --- /code-sweep tests ---
 
 # --- Resumen ---
