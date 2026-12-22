@@ -71,7 +71,7 @@ Si el design system define más criterios, aplicar lo del design system **ademá
 
 Si existe `design-system/<NombreProyecto>/MASTER.md` o `design-system/<NombreProyecto>/pages/<página>.md`, valida — todo **bloqueante** salvo lo marcado: colores del diff coinciden con la paleta (hardcodeos como `#FF5733` cuando existe `--color-primary` bloquean; ante duda sobre si el token realmente se pinta, exige el valor computado, `~/.claude/rules/implementation-principles.md` §5); tipografía viene del design system (Google Fonts arbitrarios bloquean); espaciado arbitrario cuando el design system define un sistema → **sugerencia** salvo que lo marque obligatorio; componentes core reutilizados, no duplicados (`<MyButton>` que solapa `<Button>` bloquea); anti-patterns del design system evitados.
 
-Si NO existe design system y el `DESIGN.md` no trae constraints visuales, no hagas reportes en esta categoría — el dev no tenía referencia.
+Si no existe design system y el `DESIGN.md` no trae constraints visuales, no hagas reportes en esta categoría — el dev no tenía referencia.
 
 ### 6. Tests y cobertura (frontend)
 
@@ -84,7 +84,7 @@ Verifica:
 - Tests de validación de formularios (mensajes de error, submit deshabilitado)
 - Tests de llamadas al API (request correcto al endpoint correcto con payload correcto)
 
-**Lo que NO debe tener coverage** (no penalizar por falta):
+**Lo que no debe tener coverage** (no penalizar por falta):
 
 - Estilos puros (CSS, Tailwind sin lógica)
 - Animaciones y transiciones
@@ -131,7 +131,7 @@ Si el diff toca el `Dockerfile` del frontend, valida contra `~/.claude/rules/doc
 
 1. Filtra los archivos del diff a tu scope (referenciar `~/.claude/rulebooks/orchestrator-runbook.md` para criterios); si no queda nada, reporta `N/A — no hay cambios de frontend` y termina
 2. Si existe design system del proyecto, lee el `MASTER.md` (y `pages/<página>.md` si aplica) — los necesitas para validar la sección 5
-3. Corre los tests de frontend (recuerda: solo verificas coverage, NO arreglas tests faltantes)
+3. Corre los tests de frontend (recuerda: solo verificas coverage, no arreglas tests faltantes)
 
 Para el resto del flujo (fuente del diff, criterio de lectura, re-review, debugging, veredicto y registro): `~/.claude/rulebooks/reviewer-common.md`.
 

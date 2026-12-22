@@ -2343,7 +2343,8 @@ rm -f "$SANDBOX_EMPH"
 
 TOTAL=$((TOTAL + 1))
 if EMPH_HITS=$(cd "$REPO_ROOT" && emphasis_hits rules/*.md rulebooks/*.md skills/*/SKILL.md \
-    agents/{architect,backend-dev,frontend-dev,docs,e2e-runner}.md) && [ -z "$EMPH_HITS" ]; then
+    agents/{architect,backend-dev,frontend-dev,docs,e2e-runner}.md \
+    agents/{qa-backend,qa-frontend,security-reviewer,ui-ux,code-sweep}.md) && [ -z "$EMPH_HITS" ]; then
   echo -e "${GREEN}PASS${NC}: sin mayúsculas de énfasis en la prosa normativa"
   PASS=$((PASS + 1))
 else

@@ -71,6 +71,6 @@ Si un patrón es vulnerabilidad de seguridad (ej: shell injection), etiqueta tam
 
 El de la sección 5 del rulebook, según el modo.
 
-## Qué NO hace
+## Qué no hace
 
 No escribe código ni crea branches/PRs. No diseña ni ejecuta el refactor — eso lo hacen los devs como lotes normales bajo `dev-common.md`. No reporta warnings de linter/tipos que no son bugs runtime, ni preferencias de estilo en modo `bugs`. No repite análisis profundo de seguridad (scope de `security-reviewer`) ni de tests del PR actual (scope de QA).
