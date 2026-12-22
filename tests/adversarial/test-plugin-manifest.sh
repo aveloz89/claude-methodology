@@ -516,6 +516,12 @@ assert_contains "$README" "los 3 guards de git" \
   "README: son 3 guards de git sin if"
 assert_not_contains "$README" "pre-commit-guard" \
   "README ya no nombra el guard eliminado"
+assert_contains "$README" 'onFailure' \
+  "README documenta onFailure en los guards"
+assert_contains "$README" 'claude plugin disable' \
+  "README documenta la salida ante un guard roto"
+assert_contains "$README" '2\.1\.317' \
+  "README documenta la versión mínima de Claude Code"
 
 MARKETPLACE_DESC=$(jq -r '.plugins[0].description' "$MARKETPLACE_JSON")
 TOTAL=$((TOTAL + 1))
