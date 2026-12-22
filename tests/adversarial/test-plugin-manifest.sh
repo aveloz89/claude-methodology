@@ -104,6 +104,18 @@ for f in "$PLUGIN_JSON" "$MARKETPLACE_JSON" "$HOOKS_JSON"; do
 done
 
 echo ""
+echo "--- plugin.json: engines declara la versión mínima de Claude Code ---"
+
+TOTAL=$((TOTAL + 1))
+if jq -e '(.engines | type == "object") and .engines["claude-code"] == ">=2.1.317"' "$PLUGIN_JSON" > /dev/null 2>&1; then
+  echo -e "${GREEN}PASS${NC}: plugin.json declara engines[\"claude-code\"] = \">=2.1.317\""
+  PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: plugin.json no declara engines[\"claude-code\"] = \">=2.1.317\""
+  FAIL=$((FAIL + 1))
+fi
+
+echo ""
 echo "--- hooks.json: if por handler, matcher de SessionStart, timeout de pre-push-guard ---"
 
 # assert_hook_if: verifica el campo "if" de la entrada de hooks.json cuyo
@@ -139,34 +151,65 @@ for GIT_GUARD in block-force-push.sh block-hard-reset.sh pre-push-guard.sh block
 done
 
 # Paridad: el resto de las entradas de hooks.json no cambió (evento, matcher,
-# script, if y timeout de las 10); solo los guards que bloquean (git y gh) perdieron el "if".
+# script, if, timeout y onFailure de las 10); solo los guards que bloquean (git y gh) perdieron el "if".
 # Los tres guards de 10 s pasaron a 20 s: el peor caso de block-force-push suma las alarmas
 # del saneo (3 s escáner + 5 s lectura legacy), del scope (3 s) y de la pasada cruda (2 s).
+# Los cinco guards de PreToolUse declaran onFailure "block" (sexta columna): si el
+# hook no arranca, vence su timeout o sale distinto de 0 y 2, el harness bloquea.
+# Los otros cinco son informativos y no lo llevan.
 # Los campos se unen con US (0x1f), no con "|": el matcher de SessionStart
 # ("startup|resume|clear|compact") ya trae "|" y con ese separador un campo
 # podía confundirse con otro.
 US=$'\x1f'
 EXPECTED_HANDLERS=$(printf '%s\n' \
-  "PreToolUse${US}Bash${US}block-admin-merge.sh${US}-${US}20" \
-  "PreToolUse${US}Bash${US}block-force-push.sh${US}-${US}20" \
-  "PreToolUse${US}Bash${US}block-hard-reset.sh${US}-${US}20" \
-  "PreToolUse${US}Bash${US}pre-push-guard.sh${US}-${US}600" \
-  "PreToolUse${US}Bash${US}pre-merge-check.sh${US}-${US}30" \
-  "PostToolUse${US}Bash${US}post-pr-create.sh${US}-${US}15" \
-  "PostToolUse${US}Bash${US}docker-refresh.sh${US}-${US}15" \
-  "SessionStart${US}startup|resume|clear|compact${US}session-start-context.sh${US}-${US}15" \
-  "PreCompact${US}${US}pre-compact-snapshot.sh${US}-${US}15" \
-  "SubagentStop${US}${US}subagent-stop-log.sh${US}-${US}10")
-ACTUAL_HANDLERS=$(jq -r '.hooks | to_entries[] | .key as $e | .value[] | .matcher as $m | .hooks[] | [$e, ($m // ""), (.command | sub(".*/"; "") | sub("\"$"; "")), (.if // "-"), (.timeout // "-" | tostring)] | join("\u001f")' "$HOOKS_JSON")
+  "PreToolUse${US}Bash${US}block-admin-merge.sh${US}-${US}20${US}block" \
+  "PreToolUse${US}Bash${US}block-force-push.sh${US}-${US}20${US}block" \
+  "PreToolUse${US}Bash${US}block-hard-reset.sh${US}-${US}20${US}block" \
+  "PreToolUse${US}Bash${US}pre-push-guard.sh${US}-${US}600${US}block" \
+  "PreToolUse${US}Bash${US}pre-merge-check.sh${US}-${US}30${US}block" \
+  "PostToolUse${US}Bash${US}post-pr-create.sh${US}-${US}15${US}-" \
+  "PostToolUse${US}Bash${US}docker-refresh.sh${US}-${US}15${US}-" \
+  "SessionStart${US}startup|resume|clear|compact${US}session-start-context.sh${US}-${US}15${US}-" \
+  "PreCompact${US}${US}pre-compact-snapshot.sh${US}-${US}15${US}-" \
+  "SubagentStop${US}${US}subagent-stop-log.sh${US}-${US}10${US}-")
+
+# handler_table: una fila por handler de <hooks_json>, con las seis columnas de
+# EXPECTED_HANDLERS.
+handler_table() {
+  jq -r '.hooks | to_entries[] | .key as $e | .value[] | .matcher as $m | .hooks[] | [$e, ($m // ""), (.command | sub(".*/"; "") | sub("\"$"; "")), (.if // "-"), (.timeout // "-" | tostring), (.onFailure // "-")] | join("\u001f")' "$1"
+}
+ACTUAL_HANDLERS=$(handler_table "$HOOKS_JSON")
 TOTAL=$((TOTAL + 1))
 if [ "$ACTUAL_HANDLERS" = "$EXPECTED_HANDLERS" ]; then
-  echo -e "${GREEN}PASS${NC}: las 10 entradas de hooks.json coinciden (evento, matcher, script, if, timeout)"
+  echo -e "${GREEN}PASS${NC}: las 10 entradas de hooks.json coinciden (evento, matcher, script, if, timeout, onFailure)"
   PASS=$((PASS + 1))
 else
   echo -e "${RED}FAIL${NC}: las entradas de hooks.json cambiaron"
   diff <(echo "$EXPECTED_HANDLERS") <(echo "$ACTUAL_HANDLERS") | head -10
   FAIL=$((FAIL + 1))
 fi
+
+# Sandboxes: la comparación detecta un guard sin el campo, y el campo puesto en
+# el objeto del matcher (posición que el harness ignora sin avisar).
+assert_handlers_differ() {
+  local jq_filter="$1" label="$2" sandbox table
+  sandbox=$(mktemp)
+  jq "$jq_filter" "$HOOKS_JSON" > "$sandbox"
+  table=$(handler_table "$sandbox")
+  rm -f "$sandbox"
+  TOTAL=$((TOTAL + 1))
+  if [ -n "$table" ] && [ "$table" != "$EXPECTED_HANDLERS" ]; then
+    echo -e "${GREEN}PASS${NC}: $label"
+    PASS=$((PASS + 1))
+  else
+    echo -e "${RED}FAIL${NC}: $label (la comparación no lo detectó)"
+    FAIL=$((FAIL + 1))
+  fi
+}
+assert_handlers_differ 'del(.hooks.PreToolUse[0].hooks[3].onFailure)' \
+  "la comparación detecta pre-push-guard sin onFailure (sandbox)"
+assert_handlers_differ 'del(.hooks.PreToolUse[0].hooks[].onFailure) | .hooks.PreToolUse[0].onFailure = "block"' \
+  "la comparación detecta onFailure movido al objeto del matcher (sandbox)"
 
 TOTAL=$((TOTAL + 1))
 SESSION_START_MATCHER=$(jq -r '.hooks.SessionStart[0].matcher' "$HOOKS_JSON")
@@ -227,6 +270,53 @@ if [ "$UNQUOTED_ROOT" -eq 0 ]; then
   PASS=$((PASS + 1))
 else
   echo -e "${RED}FAIL${NC}: $UNQUOTED_ROOT commands tienen \${CLAUDE_PLUGIN_ROOT} sin comillas"
+  FAIL=$((FAIL + 1))
+fi
+
+echo ""
+echo "--- Guards: solo terminan con exit 0 o exit 2 ---"
+
+# Con onFailure "block", cualquier otro exit de un guard de PreToolUse bloquea
+# todo Bash. bad_guard_exits lista las líneas de código (no comentario) con un
+# "exit" que no es "exit 0" ni "exit 2", incluido el "exit" sin argumento
+# (hereda $?). Es un check de texto: no ve el exit con que un script muere solo
+# (set -u, error de sintaxis).
+# hooks/lib/suite-runner.sh queda fuera: sus "exit 1" viven en un subshell cuyo
+# resultado se captura, no terminan el hook.
+bad_guard_exits() {
+  awk '
+    /^[[:space:]]*#/ { next }
+    {
+      line = $0
+      gsub(/(^|[^A-Za-z0-9_-])exit[[:space:]]+[02]([[:space:];)}]|$)/, " ", line)
+      if (line ~ /(^|[^A-Za-z0-9_-])exit([[:space:];)}]|$)/) print FILENAME ":" FNR ": " $0
+    }
+  ' "$@"
+}
+
+GUARD_FILES=("$HOOKS_DIR/block-admin-merge.sh" "$HOOKS_DIR/block-force-push.sh" "$HOOKS_DIR/block-hard-reset.sh" "$HOOKS_DIR/pre-push-guard.sh" "$HOOKS_DIR/pre-merge-check.sh" "$HOOKS_DIR/lib/guard-matching.sh")
+TOTAL=$((TOTAL + 1))
+if BAD_EXITS=$(bad_guard_exits "${GUARD_FILES[@]}") && [ -z "$BAD_EXITS" ]; then
+  echo -e "${GREEN}PASS${NC}: los cinco guards y guard-matching.sh solo salen con 0 o 2"
+  PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: exit distinto de 0 y 2 en un guard (o no se pudo leer):"
+  echo "$BAD_EXITS"
+  FAIL=$((FAIL + 1))
+fi
+
+# Sandbox: cada forma prohibida da hit; las permitidas y los comentarios, no.
+SANDBOX_GUARD=$(mktemp)
+printf '%s\n' '# exit 1 en comentario' 'exit 0' '[ -r x ] || { exit 2; }' \
+  'exit 1' 'foo || exit 1;' 'exit "$rc"' 'exit' 'exit 20' 'exit 0 || exit 3' > "$SANDBOX_GUARD"
+SANDBOX_HITS=$(bad_guard_exits "$SANDBOX_GUARD" | sed 's/^[^:]*:\([0-9]*\):.*/\1/' | tr '\n' ' ')
+rm -f "$SANDBOX_GUARD"
+TOTAL=$((TOTAL + 1))
+if [ "$SANDBOX_HITS" = "4 5 6 7 8 9 " ]; then
+  echo -e "${GREEN}PASS${NC}: el check detecta exit 1 y las demás formas prohibidas (sandbox)"
+  PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: el check marcó las líneas \"$SANDBOX_HITS\" (esperado \"4 5 6 7 8 9 \")"
   FAIL=$((FAIL + 1))
 fi
 
@@ -426,6 +516,12 @@ assert_contains "$README" "los 3 guards de git" \
   "README: son 3 guards de git sin if"
 assert_not_contains "$README" "pre-commit-guard" \
   "README ya no nombra el guard eliminado"
+assert_contains "$README" 'onFailure' \
+  "README documenta onFailure en los guards"
+assert_contains "$README" 'claude plugin disable' \
+  "README documenta la salida ante un guard roto"
+assert_contains "$README" '2\.1\.317' \
+  "README documenta la versión mínima de Claude Code"
 
 MARKETPLACE_DESC=$(jq -r '.plugins[0].description' "$MARKETPLACE_JSON")
 TOTAL=$((TOTAL + 1))

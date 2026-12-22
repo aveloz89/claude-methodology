@@ -36,6 +36,10 @@ El **orchestrator** no es un subagente: es el Claude de la sesión principal. La
 
 Los dos hooks de observabilidad (`pre-compact-snapshot`, `subagent-stop-log`) escriben sus artefactos bajo `~/.claude/methodology/` (`snapshots/`, `logs/`, uno por árbol de la sesión vía slug: en una sesión de worktree los snapshots viven bajo el slug del worktree, no del checkout principal) con retención acotada (5 snapshots más recientes por repo, log rotado a `.old` al superar 1 MB); el directorio entero se puede borrar sin riesgo — se regenera solo en la siguiente invocación de cada hook.
 
+Los cinco guards de `PreToolUse` declaran `onFailure: "block"` (Claude Code ≥ 2.1.295): si uno no arranca, vence su timeout o sale con un código que no es 0 ni 2, el comando se bloquea en vez de pasar. Los otros cinco hooks son informativos y no lo llevan. La contracara: esos guards corren en cada Bash, así que uno roto (sin bit de ejecución, instalación a medias, `CLAUDE_PLUGIN_ROOT` mal resuelto) bloquea todo Bash de Claude. Salida: arregla el script, o deshabilita el plugin desde tu terminal, que no pasa por los hooks, y abre una sesión nueva: `claude plugin disable methodology@claude-methodology` (dev-loop: `claude plugin disable methodology@skills-dir`).
+
+Verificado en Claude Code 2.1.354 con `claude -p` y un plugin cargado con `--plugin-dir`: exit 3, script inexistente, script sin bit de ejecución y timeout bloquean con el campo y dejan correr el comando sin él; los guards sanos dejan pasar `echo` y bloquean `git reset --hard` con su `exit 2`. No verificado: la app de escritorio y las sesiones interactivas, una instalación por marketplace con un guard roto, y las versiones anteriores a 2.1.295.
+
 #### Fuera de alcance de los guards (documentado, no parcheado — #77, D-05)
 
 **El límite.** Los guards leen el texto del comando y frenan errores honestos: push directo a `main`, force push, reset destructivo, push sin tests y merge sin verificación. No frenan la evasión deliberada (scripts, otros lenguajes, alias de git, formas de shell que no estén en la lista de abajo). Para eso está la branch protection de GitHub en `main`, que `/new-project` configura. La branch protection cubre el push y el merge a `main`; `reset --hard` es local y depende solo de los guards; la suite antes del push también: la branch protection no corre tu suite local. Solo se protege el `git push` que pasa por el Bash de Claude: un push desde tu terminal o tu IDE no corre nada, y como `git commit` ya no corre la suite, los commits de Claude ya no vienen probados uno a uno. Una forma nueva que aparezca se agrega a la lista de abajo, salvo que sea un error honesto plausible. Verificado contra los hooks reales, estas formas pasan sin bloquear y quedan así por decisión:
@@ -129,6 +133,8 @@ Cuatro ajustes viven fuera del plugin (el plugin no distribuye `settings.json`).
 ## Instalación
 
 Este repo es **plugin y marketplace de Claude Code a la vez**: instala agents/, hooks/ (registrados en `hooks/hooks.json`) y skills/ (namespace `/methodology:<skill>`, ej. `/methodology:pr-workflow`) por el mecanismo nativo de plugins. Los plugins de Claude Code **no** cargan `CLAUDE.md`, `rules/` ni `rulebooks/` — para eso hace falta el `install.sh` residual del repo clonado.
+
+Requiere Claude Code ≥ 2.1.317: desde esa versión el `effort` declarado en los agentes decide también cuando el subagente usa otro modelo que la sesión. `plugin.json` lo declara en `engines`; según la documentación de Claude Code, el rango se hace cumplir desde 2.1.323 y las versiones 2.0.15 a 2.1.75 rechazan el manifest por la clave desconocida (no verificado). En dev-loop no se hace cumplir: una carpeta local carga igual y `claude plugin list` solo lo avisa (verificado en 2.1.354).
 
 ### Terceros
 
