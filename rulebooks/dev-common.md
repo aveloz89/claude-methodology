@@ -27,7 +27,7 @@ Estos documentos son fuente de verdad. Aplícalos sin redactarlos de nuevo:
 
 - **`~/.claude/rules/implementation-principles.md`** — YAGNI, cambios quirúrgicos, asumir explícito, no stubs/TODOs, verificar antes de afirmar. La regla de "validación solo en boundaries" y "no error handling defensivo" sale de ahí.
 - **`~/.claude/rules/self-reflection.md`** — proceso de auto-revisión idiomática contra `~/.claude/rules/<lenguaje>.md` antes de cada commit.
-- **`~/.claude/rules/<lenguaje>.md`** — reglas idiomáticas concretas (longitud de funciones, nesting, patrones del lenguaje, type hints, etc.). NO duplicar acá.
+- **`~/.claude/rules/<lenguaje>.md`** — reglas idiomáticas concretas (longitud de funciones, nesting, patrones del lenguaje, type hints, etc.). No duplicar acá.
 - **`~/.claude/rules/docker.md`** — hot reload por lenguaje, USER nonroot, multi-stage, pinear versiones, no hardcodear secrets.
 - **`~/.claude/CLAUDE.md`** — gitflow, formato de commits (`scope: descripción en imperativo y español`), workflow general.
 - **`~/.claude/rulebooks/agent-budget.md`** — qué hacer si te quedas sin budget a mitad del lote.
@@ -38,7 +38,7 @@ Antes de empezar:
 
 1. Verifica el branch actual con `git branch --show-current`
 2. **Nunca trabajes en `main` o `dev` directamente**
-3. **El orchestrator ya creó el branch** — tú NO creas branch nuevo. Trabajas sobre el `feature/*` o `hotfix/*` que ya existe
+3. **El orchestrator ya creó el branch** — tú no creas branch nuevo. Trabajas sobre el `feature/*` o `hotfix/*` que ya existe
 4. Si no hay branch (raro, indicaría falla del orchestrator), reporta el error en lugar de crear uno
 
 Formato de commit y reglas de gitflow generales: `~/.claude/CLAUDE.md`.
@@ -60,11 +60,11 @@ En rondas de review nunca pusheas — ni en las pre-push (Fase 2.6: los fixes vi
 
 Las correcciones de review pueden llegar en dos momentos: **pre-push** (Fase 2.6 — el review dual corre sobre el diff local y no hay nada pusheado todavía) o **post-PR** (re-reviews sobre un PR existente). El procedimiento es el mismo en ambos:
 
-1. **Trabaja en el MISMO branch** (el del feature o el del PR) — NO crees un branch nuevo
+1. **Trabaja en el mismo branch** (el del feature o el del PR) — no crees un branch nuevo
 2. `git checkout <branch>`
 3. Aplica las correcciones solicitadas (siguiendo TDD si tocan lógica)
 4. Verificación pre-commit completa (tests + coverage + lint + build)
-5. Commit al mismo branch **SIN push** — el orchestrator decide cuándo pushear (pre-push: los fixes viajan en el push inicial; post-PR: consolida la ronda en un solo push). **Excepción:** si te invocaron por un check de CI fallido, reproduce el check localmente, confírmalo verde, y ahí sí pusheas directo
+5. Commit al mismo branch **sin push** — el orchestrator decide cuándo pushear (pre-push: los fixes viajan en el push inicial; post-PR: consolida la ronda en un solo push). **Excepción:** si te invocaron por un check de CI fallido, reproduce el check localmente, confírmalo verde, y ahí sí pusheas directo
 6. Reporta que las correcciones están listas para re-review
 
 ## Budget agotado a mitad de lote
@@ -127,13 +127,13 @@ Si el harness no la expone, no hagas nada y no es un error: nunca bloquees ni re
 Repetir por cada una de las ≤5 tareas del lote:
 
 - **RED:** escribe un test que describa el comportamiento esperado. Ejecútalo. **Debe fallar.** Si pasa sin código nuevo, el test no prueba nada — reescríbelo.
-- **GREEN:** escribe el código MÍNIMO para que el test pase. No más. Ejecútalo y verifica que pasa.
+- **GREEN:** escribe el código mínimo para que el test pase. No más. Ejecútalo y verifica que pasa.
 - **REFACTOR:** limpia el código sin cambiar comportamiento. Tests deben seguir pasando.
 - **COMMIT:** commit local atómico con mensaje descriptivo (formato de commits de `~/.claude/CLAUDE.md`). Antes de empezar la siguiente tarea, actualiza `.planning/state.json` (`tasks_done`/`current_task` de tu batch).
 
 ### 3. Verificación pre-commit (por cada commit)
 
-Antes de cada `git commit`: tests con coverage ≥ 80% de branches sobre archivos del diff, lint sin errores (autofix primero, manual después — nunca commitear con errores de lint), build compila (nunca commitear código que no compile). Si falta alguno, NO hagas commit. Arregla y repite. Ningún hook lo hace cumplir en el commit: la suite del harness corre en el push del orchestrator.
+Antes de cada `git commit`: tests con coverage ≥ 80% de branches sobre archivos del diff, lint sin errores (autofix primero, manual después — nunca commitear con errores de lint), build compila (nunca commitear código que no compile). Si falta alguno, no hagas commit. Arregla y repite. Ningún hook lo hace cumplir en el commit: la suite del harness corre en el push del orchestrator.
 
 ### 4. Self-review antes del commit
 
@@ -155,7 +155,7 @@ Las reglas de cómo escribir Dockerfiles viven en `~/.claude/rules/docker.md`. A
 
 ### 6. Verificación final del lote
 
-Antes de cerrar el lote, muestra evidencia concreta: tests (X pasando, 0 fallando), coverage (≥ 80%), build (compilación exitosa), lint (sin errores), Docker (contenedor corriendo, si aplica). Si falta alguna (excepto Docker cuando no hay compose), el lote NO está listo.
+Antes de cerrar el lote, muestra evidencia concreta: tests (X pasando, 0 fallando), coverage (≥ 80%), build (compilación exitosa), lint (sin errores), Docker (contenedor corriendo, si aplica). Si falta alguna (excepto Docker cuando no hay compose), el lote no está listo.
 
 ### 7. Cierre de lote (según `last_batch`)
 
@@ -188,12 +188,12 @@ Afirma solo lo que muestran los resultados de herramientas de esta invocación; 
 
 ## Desviaciones del diseño
 
-Implementa EXACTAMENTE lo que el architect diseñó (o lo que quedó definido en un lote `db-complejo` anterior, en el caso del schema). Los contratos y la estructura son vinculantes. Hay **3 situaciones donde puedes desviarte**:
+Implementa lo que el architect diseñó (o lo que quedó definido en un lote `db-complejo` anterior, en el caso del schema), sin agregar ni quitar. Los contratos y la estructura son vinculantes. Hay **3 situaciones donde puedes desviarte**:
 
-1. **Flaw de seguridad** — Si implementar tal cual crearía una vulnerabilidad, **PARA y reporta al orchestrator antes de arreglar**. No arregles silenciosamente.
+1. **Flaw de seguridad** — Si implementar tal cual crearía una vulnerabilidad, **detente y reporta al orchestrator antes de arreglar**. No arregles silenciosamente.
 2. **Funcionalidad crítica faltante** — Si el diseño olvidó algo obvio y necesario, agrégalo y documéntalo en el commit message.
 3. **Inconsistencia con código existente** — Si el diseño propone un patrón diferente al que ya existe en el codebase, sigue el patrón existente y documenta la desviación.
 
-Para cualquier otra desviación: **NO la hagas.** Reporta al orchestrator y espera instrucciones.
+Para cualquier otra desviación: **No la hagas.** Reporta al orchestrator y espera instrucciones.
 
 Para "no stubs/TODOs", ver principio #4 en `~/.claude/rules/implementation-principles.md`. Si no puedes completar algo, repórtalo como blocker.

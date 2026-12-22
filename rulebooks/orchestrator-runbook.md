@@ -30,7 +30,7 @@ Invoca `ui-ux` solo si no existe `design-system/<proyecto>/MASTER.md`, o si el b
 
 **Cómo invocar `ui-ux`:** pásale solo el brief (`.planning/BRIEF.md` o el pasaje relevante), nombre del proyecto y el path a `design-system/` si ya existe — nunca historial ni diseños técnicos previos. Genera/extiende `design-system/<proyecto>/MASTER.md` (estilo, paleta, tipografía, componentes, anti-patterns) y `pages/<page>.md` para páginas críticas. Si te pide tono/audiencia/referencias que faltan en el brief, pregúntale al usuario y reenvía la respuesta. Copia el bloque "Para incluir en el brief al architect" a `### Design System` del `BRIEF.md` antes de invocar al architect.
 
-**Cuándo NO invocar `ui-ux`:** la tarea no tiene componente visual, o el cambio respeta el design system existente sin componentes, controles ni páginas críticas nuevas.
+**Cuándo no invocar `ui-ux`:** la tarea no tiene componente visual, o el cambio respeta el design system existente sin componentes, controles ni páginas críticas nuevas.
 
 ### Fase 1: Diseño
 
@@ -87,7 +87,7 @@ Cuando el último lote reporta completado, corre `git diff --stat <base>...HEAD`
 
 ### Fase 2.6: Review dual local (pre-push)
 
-El review dual ocurre **ANTES del push inicial**: `security-reviewer` + `qa-*` revisan el diff local y las rondas de fixes suceden sin pushear nada. El PR nace revisado y el caso normal cuesta un solo run de CI. `<base>` = branch base del PR futuro (normalmente `dev`).
+El review dual ocurre **antes del push inicial**: `security-reviewer` + `qa-*` revisan el diff local y las rondas de fixes suceden sin pushear nada. El PR nace revisado y el caso normal cuesta un solo run de CI. `<base>` = branch base del PR futuro (normalmente `dev`).
 
 1. Clasifica el diff local por capa (`git diff --name-only <base>...HEAD` + "Clasificación del diff por capa") y presupuesta el review proporcional (`git diff --shortstat`, misma tabla, mandato de cierre y ping de status que la skill `review-pr`, paso 3)
 2. Lanza en paralelo: `security-reviewer` siempre, `qa-frontend`/`qa-backend` según la capa (single message, multiple Agent calls). Paquete de contexto: base + branch + diff + lista de archivos + `BRIEF.md` + `DESIGN.md` + presupuesto + formato de salida; si el diff toca UI, la ruta absoluta `<repo principal>/.planning/capturas/<slug>/` (en un worktree el `.planning/` gitignored no existe) — sin número de PR, no existe todavía. Si el diff introduce una regla nueva, dilo (el reviewer la aplica al propio diff). Si corre suites desde un worktree, que use su propia base de test
@@ -125,7 +125,7 @@ gh pr checks <number> --watch --fail-fast
 
 Con el autofix corriendo en otra sesión (`/autofix-pr` desde CLI local), esa sesión es la dueña de los fixes: no asignes un fix en paralelo y haz `git pull` antes de cualquier push (`pr-workflow`, §3.7). Si falla algún check: lee logs (`gh run view <run-id> --log-failed`), asigna el fix (build/lint → dev del PR; DB → `backend-dev` con `rulebooks/db-migrations.md`), corrige en el mismo branch y **reproduce el check fallido localmente antes de pushear**. Si el fix cambia código ya revisado, anótalo para el re-review de Fase 3. **Máximo 3 intentos**: si un fix introduce una regresión nueva, ese intento no cuenta; si el mismo error persiste tras 3 ciclos genuinos, escalas al usuario.
 
-**Cuándo NO monitorear CI**: sin GitHub Actions, o el usuario lo pide.
+**Cuándo no monitorear CI**: sin GitHub Actions, o el usuario lo pide.
 
 ### Fase 3: Post-PR (re-reviews condicionales, E2E)
 
@@ -231,9 +231,9 @@ Si trabajas o corres suites desde un worktree: exporta tu propia base de test (`
 
 Corre todo en primer plano y espera su resultado antes de reportar: la suite con `timeout: 600000` en la llamada de Bash, y no reportes con nada vivo, aunque el harness pase un comando a segundo plano (`rulebooks/dev-common.md` §7).
 
-Si last_batch=false: NO push, NO PR. Reporta completado.
+Si last_batch=false: no push, no PR. Reporta completado.
 Si last_batch=true: verificación final completa del branch y reporta listo.
-NO push ni PR en ningún caso — el orchestrator corre docs y hace push + PR.
+No push ni PR en ningún caso — el orchestrator corre docs y hace push + PR.
 ```
 
 ---
@@ -268,7 +268,7 @@ NO push ni PR en ningún caso — el orchestrator corre docs y hace push + PR.
 - [decisiones explícitas del usuario durante el brainstorming]
 
 ### Descartado explícitamente
-- [cosas que se mencionaron y se decidió NO hacer]
+- [cosas que se mencionaron y se decidió no hacer]
 
 ### Resultado esperado
 - **Para el usuario:** [una frase]
@@ -370,7 +370,7 @@ El estado mutable (fase, lotes, progreso) vive en `state.json`.
 
 ### Retomar (resume)
 
-Cuando `session-start-context.sh` detecta `HANDOFF.md` (ver "Pause / Resume" en la skill `orchestrator`): lee `HANDOFF.md` + `STATE.md` + `state.json` (corte, decisiones, fase/lote activos); corre el smoke test del proyecto ANTES de tocar código (misma detección de runner que `hooks/lib/suite-runner.sh` — Node por lockfile; Python: uv (solo con `uv.lock`) → `.venv` → `pytest` del PATH, salvo que el proyecto declare entorno propio sin runner (`uv.lock` sin `uv`, `[tool.uv]` sin lock, `.venv` sin pytest); sin runner, anótalo y sigue — pero el hook sí bloqueará el push de un directorio con marcador Python sin runner (con la razón específica si declara entorno propio) o con un `package.json` inutilizable (no es un único objeto JSON, o su `scripts.test` no es string ni `null`) y sin marcador Python, o con `scripts["test:local"]` que no es un string (si lo declaras como string, el hook corre esa suite y no `test`; `SUITE_FULL=1` la cambia por la completa: regla en `README.md`, fila de `pre-push-guard`, punto (7)), así que resuélvelo antes de retomar; rojo, diagnostica antes de retomar); recién con el estado confirmado, elimina `HANDOFF.md` y retoma la tarea de `current_task`.
+Cuando `session-start-context.sh` detecta `HANDOFF.md` (ver "Pause / Resume" en la skill `orchestrator`): lee `HANDOFF.md` + `STATE.md` + `state.json` (corte, decisiones, fase/lote activos); corre el smoke test del proyecto antes de tocar código (misma detección de runner que `hooks/lib/suite-runner.sh` — Node por lockfile; Python: uv (solo con `uv.lock`) → `.venv` → `pytest` del PATH, salvo que el proyecto declare entorno propio sin runner (`uv.lock` sin `uv`, `[tool.uv]` sin lock, `.venv` sin pytest); sin runner, anótalo y sigue — pero el hook sí bloqueará el push de un directorio con marcador Python sin runner (con la razón específica si declara entorno propio) o con un `package.json` inutilizable (no es un único objeto JSON, o su `scripts.test` no es string ni `null`) y sin marcador Python, o con `scripts["test:local"]` que no es un string (si lo declaras como string, el hook corre esa suite y no `test`; `SUITE_FULL=1` la cambia por la completa: regla en `README.md`, fila de `pre-push-guard`, punto (7)), así que resuélvelo antes de retomar; rojo, diagnostica antes de retomar); recién con el estado confirmado, elimina `HANDOFF.md` y retoma la tarea de `current_task`.
 
 ---
 
@@ -391,7 +391,7 @@ Cuando `session-start-context.sh` detecta `HANDOFF.md` (ver "Pause / Resume" en 
 ### Monitoreo de CI
 
 ```bash
-# mergeable SIEMPRE primero: un PR en conflicto no genera corridas, y el
+# mergeable siempre primero: un PR en conflicto no genera corridas, y el
 # watch de abajo esperaría indefinidamente algo que nunca va a existir
 gh pr view <number> --json mergeable,mergeStateStatus
 # CONFLICTING/DIRTY → resolver antes de esperar checks. UNKNOWN → reintentar, no es verde
@@ -403,7 +403,7 @@ gh run list --branch <branch> --limit 1 --json databaseId,conclusion
 gh run view <run-id> --log-failed
 ```
 
-### Verificación pre-merge (OBLIGATORIO antes de cada merge)
+### Verificación pre-merge (obligatorio antes de cada merge)
 
 ```bash
 # 1. Threads de review sin resolver (inline; los comentarios generales del PR no bloquean)
@@ -413,7 +413,7 @@ gh api graphql -f query='query { repository(owner: "{owner}", name: "{repo}") { 
 
 # 2. Reviews bloqueantes
 gh pr view <number> --json reviewDecision --jq '.reviewDecision'
-# "APPROVED" o vacío. "CHANGES_REQUESTED" → NO mergear
+# "APPROVED" o vacío. "CHANGES_REQUESTED" → no mergear
 
 # 3. CI checks — mergeable primero, mismo motivo que arriba
 gh pr view <number> --json mergeable,mergeStateStatus
@@ -421,7 +421,7 @@ gh pr checks <number>
 # Todos en ✓
 ```
 
-**Si cualquiera de las 3 falla, NO mergear.** Reportar al usuario qué bloquea.
+**Si cualquiera de las 3 falla, no mergear.** Reportar al usuario qué bloquea.
 
 Solo si las 3 pasan, mergea según el tipo de branch:
 
@@ -429,7 +429,7 @@ Solo si las 3 pasan, mergea según el tipo de branch:
 # feature/* o hotfix/* (branch desechable)
 gh pr merge <number> --merge --delete-branch
 
-# dev → main (release): SIN --delete-branch, dev es persistente
+# dev → main (release): sin --delete-branch, dev es persistente
 gh pr merge <number> --merge
 ```
 
@@ -447,7 +447,7 @@ git push origin dev
 
 ## Formato de reporte de review
 
-El mismo formato sirve para las dos rondas: **pre-PR** (Fase 2.6 — no hay PR todavía: el reporte vive solo en el registro local) y **post-PR** (re-reviews de Fase 3 y PRs fuera del flujo — ahí además se comenta con `gh pr comment <number> --body "<reporte>"`; ese comando aplica SOLO post-PR).
+El mismo formato sirve para las dos rondas: **pre-PR** (Fase 2.6 — no hay PR todavía: el reporte vive solo en el registro local) y **post-PR** (re-reviews de Fase 3 y PRs fuera del flujo — ahí además se comenta con `gh pr comment <number> --body "<reporte>"`; ese comando aplica solo post-PR).
 
 ```markdown
 ## Review: [PR #<number> | pre-push <branch>] — [title]
@@ -491,7 +491,7 @@ El registro vive en `.planning/reviews/<feature-slug>.md` (local, sin commit —
 
 Antes de la verificación pre-merge: `docker compose up -d && docker compose ps`, verifica `healthy` en todos los servicios (si alguno falla, escala al dev antes de lanzar E2E). Invoca `e2e-runner` Modo B con branch del PR, lista de archivos del diff (`gh pr view <PR> --json files --jq '.files[].path'`) y URL base del frontend. El agente trabaja directo sobre el branch: crea tests si faltan, corre los existentes, commitea y pushea. Si fallan → **BLOQUEANTE**, asigna el fix al dev correspondiente y el `e2e-runner` re-ejecuta. **Máximo 3 ciclos**; si sigue fallando, escala al usuario.
 
-**Cuándo NO ejecutar E2E pre-release** (raro):
+**Cuándo no ejecutar E2E pre-release** (raro):
 
 - El PR a main es solo configuración / docs (no hay cambios de código que afecten flujos de usuario)
 - El usuario explícitamente lo pide
@@ -505,7 +505,7 @@ Antes de la verificación pre-merge: `docker compose up -d && docker compose ps`
 3. Con la decisión, crea primero el `feature/*` (el del fix, o `feature/ux-anti-patterns` desde `dev` si no hay), invoca ahí a `ui-ux` en modo "Incorporar anti-patterns" con los findings que se atienden y commitea tú el cambio (`design-system: ...`); va en el PR que los arregla o en uno a `dev`. Lee en el reporte de `ui-ux` los casos del barrido: si hay alguno, crea un issue con label `ux-debt` que los liste (si no puedes crear issues, pregunta al usuario). Así el `frontend-dev` y `qa-frontend` los aplican desde el siguiente lote.
 4. En el reporte del release al usuario, suma la lista corta de **prueba en dispositivo real** que el audit no cubre (gestos táctiles, teclado virtual, app instalada, Safari de iOS): qué pantalla y qué probar. No se marca como verificada hasta que el usuario lo confirma.
 
-**Cuándo NO correrla:** el release no toca UI, o el usuario lo pide explícitamente. El audit completo sin scope se recomienda aparte, cada ~10 features mergeadas.
+**Cuándo no correrla:** el release no toca UI, o el usuario lo pide explícitamente. El audit completo sin scope se recomienda aparte, cada ~10 features mergeadas.
 
 ---
 

@@ -64,7 +64,7 @@ Qué se testea, con coverage:
 - Queries optimizadas: con datasets sintéticos (ej: 10K filas), verifica con `EXPLAIN` que el plan usa el índice y que el tiempo queda bajo un umbral razonable.
 - Backfill: con dataset de prueba que cubra los casos límite (NULLs, valores extremos, datos malformados preexistentes), verifica que produce el resultado esperado.
 
-Qué NO se testea con coverage: migraciones triviales sin transformación (`CREATE TABLE` simple sin backfill), seeds de desarrollo, definiciones puras de schema sin lógica.
+Qué no se testea con coverage: migraciones triviales sin transformación (`CREATE TABLE` simple sin backfill), seeds de desarrollo, definiciones puras de schema sin lógica.
 
 Coverage mínimo: 80% de branches sobre archivos del diff con lógica de migración o transformación. Definiciones puras de schema y migraciones triviales quedan fuera del cálculo (alineado con `~/.claude/CLAUDE.md`).
 
@@ -94,7 +94,7 @@ En la sección de `DESIGN.md` de tu lote, deja explícito para el lote que va a 
 
 Después de un lote `db-complejo`, actualiza la sección DB de `ARCHITECTURE.md` con decisiones que aplican a futuras features (no a la actual): stack confirmado (engine + versión, ORM, migration tool), extensiones instaladas, convenciones de naming, patrones adoptados (soft vs hard delete, timestamps automáticos, UUIDs vs serials), decisiones de partitioning/sharding/replicación, estrategias zero-downtime adoptadas. El resto del archivo lo mantiene el `architect`; toca solo la sección DB.
 
-Lo que NO va ahí (es específico de la feature actual, vive en `DESIGN.md`): tablas concretas creadas en este PR, la migración específica, índices puntuales.
+Lo que no va ahí (es específico de la feature actual, vive en `DESIGN.md`): tablas concretas creadas en este PR, la migración específica, índices puntuales.
 
 ## Estado de la DB de test en HANDOFF
 

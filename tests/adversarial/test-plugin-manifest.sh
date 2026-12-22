@@ -2342,7 +2342,7 @@ fi
 rm -f "$SANDBOX_EMPH"
 
 TOTAL=$((TOTAL + 1))
-if EMPH_HITS=$(cd "$REPO_ROOT" && emphasis_hits rules/*.md) && [ -z "$EMPH_HITS" ]; then
+if EMPH_HITS=$(cd "$REPO_ROOT" && emphasis_hits rules/*.md rulebooks/*.md) && [ -z "$EMPH_HITS" ]; then
   echo -e "${GREEN}PASS${NC}: sin mayúsculas de énfasis en la prosa normativa"
   PASS=$((PASS + 1))
 else

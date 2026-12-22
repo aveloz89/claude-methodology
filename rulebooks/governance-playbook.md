@@ -10,7 +10,7 @@ Decision trees para escenarios de fallo. El orchestrator consulta este documento
 QA reporta stub/TODO
   → BLOQUEANTE — no se pushea (review pre-push, el default) / no se mergea (post-PR)
   → Orchestrator asigna fix al dev original
-  → Dev corrige en el MISMO branch (el del feature/PR)
+  → Dev corrige en el mismo branch (el del feature/PR)
   → Re-review de QA
   → Si persisten stubs → repetir hasta que estén todos resueltos
 ```
@@ -22,7 +22,7 @@ QA reporta stub/TODO
 ```
 Security reporta vulnerabilidad
   ├─ Critical/High → BLOQUEANTE
-  │   → Dev corrige en el MISMO branch (el del feature/PR)
+  │   → Dev corrige en el mismo branch (el del feature/PR)
   │   → Re-review de security
   │   → No se pushea (pre-push) ni se mergea (post-PR) hasta que security apruebe
   │
@@ -32,7 +32,7 @@ Security reporta vulnerabilidad
         1. Se crea un issue con el hallazgo
         2. El issue se asigna al sprint actual o siguiente
         3. Security lo acepta como follow-up
-      → Si security NO acepta → se trata como bloqueante
+      → Si security no acepta → se trata como bloqueante
 ```
 
 ## 3. Coverage < 80%
@@ -40,7 +40,7 @@ Security reporta vulnerabilidad
 ```
 QA reporta coverage < 80%
   → BLOQUEANTE — no se pushea (review pre-push, el default) / no se mergea (post-PR)
-  → Dev agrega tests en el MISMO branch
+  → Dev agrega tests en el mismo branch
   → Re-ejecuta coverage
   → Re-review de QA
   → Repetir hasta coverage ≥ 80%
@@ -83,7 +83,7 @@ Se descubre un problema en código ya mergeado
   └─ Es deuda técnica / code smell
       → Crear issue para tracking
       → Resolver en el próximo ciclo de refactoring
-      → NO hacer hotfix por deuda técnica
+      → No hacer hotfix por deuda técnica
 ```
 
 ## 6. Agente produce output degradado
@@ -131,7 +131,7 @@ Security y QA tienen opiniones contradictorias
 
 ```
 Build falla en main o dev después de merge
-  → NO revertir automáticamente sin avisar al usuario
+  → No revertir automáticamente sin avisar al usuario
   → Paso 1: Invocar al dev del lote afectado con rulebooks/build-errors.md para diagnóstico
   → Paso 2: Si el fix es trivial (< 5 min)
      → Hotfix en el mismo branch
