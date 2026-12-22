@@ -20,6 +20,8 @@ El **orchestrator** no es un subagente: es el Claude de la sesión principal. La
 | **code-sweep** | sonnet | Escanea el repo en modo lectura: `bugs` (bugs latentes) o `smells` (candidatos de refactor). Nunca modifica código |
 | **docs** | sonnet | Genera/actualiza documentación a partir del diff, antes del push |
 
+Los 10 declaran `effort: high` en su frontmatter; `tests/adversarial/test-frontmatter.sh` lo exige.
+
 ### Hooks (10)
 | Hook | Evento | Qué hace |
 |------|--------|----------|
@@ -111,6 +113,7 @@ El merge pide confirmación: cuando `gh pr merge` pasa las verificaciones, el ho
 
 - **80% test coverage** mínimo para mergear
 - **Review antes del merge**, pre-push por default y según el tier (security + QA frontend/backend en el completo; `/code-review` en el liviano)
+- **Lo que sale en un review se arregla en el mismo PR**; diferirlo a un issue se pregunta antes (`pr-workflow`, §2). Las vulnerabilidades legacy del `security-reviewer` y las violaciones que self-reflection no arregla se reportan al orchestrator, que aplica la misma regla
 - **TDD** para lógica de negocio (test antes que código)
 - **Build debe compilar** antes de commit
 - **No push directo a main**

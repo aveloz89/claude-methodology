@@ -53,6 +53,13 @@ done | grep -cE 'tests/adversarial/[a-z-]+\.sh: line [0-9]+:'   # debe imprimir 
 - **`dangling_grep`**: sonda que verifica que un patrón inválido da FAIL con el mensaje de grep en vez de pasar en vacío.
 - **Asserts anclados**: los de PII (señal 1) y `phases.docs` (escalada) del runbook y la skill apuntan a frases únicas (`^1\. Toca auth.*pagos, PII, CORS`, `phases.design = "pending"` y `phases.docs = "pending"` juntos); verificado por mutación: quitar `PII` de la señal 1 o `phases.docs` de la escalada da FAIL. Lo mismo con la condición del `security-reviewer` en liviano (`señales 1, 4 u 8`) y el filtro del volcado de memoria (`formato exacto`, `ghp_`).
 
+### Checks de la alineación con Claude 5.6 (`test-plugin-manifest.sh`)
+
+- **Manifests**: `plugin.json` declara `engines["claude-code"] = ">=2.1.317"`. La tabla de handlers de `hooks.json` suma la columna `onFailure` (`block` en los cinco guards de `PreToolUse`, ausente en el resto); dos sandboxes comprueban que detecta un guard sin el campo y el campo puesto en el objeto del matcher.
+- **Exit de los guards**: los cinco guards y `hooks/lib/guard-matching.sh` solo pueden escribir `exit 0` o `exit 2`, porque con `onFailure: "block"` cualquier otro código bloquea todo Bash. Es un check de texto: no ve un script que muere solo (`set -u`, error de sintaxis).
+- **Énfasis**: falla ante palabras en mayúsculas de una lista cerrada en `rules/`, `rulebooks/`, `skills/*/SKILL.md` y `agents/`. No mira fences ni código inline, permite los marcadores de veredicto y requiere `perl`.
+- **Reglas y frases fijadas**: las reglas de presupuesto de review, de diferir hallazgos y de responder en prosa están enunciadas en un solo archivo; los hallazgos legacy y las pendientes de self-reflection se reportan sin crear issues; el reporte del dev trae sus cuatro listas; el tier liviano fija 10 archivos y las frases del límite anterior quedan vedadas; el README menciona `onFailure`, `claude plugin disable` y la versión mínima.
+
 ## Cuándo ejecutar
 
 - Antes de releases
