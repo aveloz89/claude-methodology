@@ -2461,6 +2461,15 @@ assert_contains "$PR_WORKFLOW_SKILL" 'El issue de una vulnerabilidad diferida ll
 assert_contains "$PR_WORKFLOW_SKILL" 'si el usuario decide no arreglar ni diferir un hallazgo, la razón queda en el body del PR' \
   "pr-workflow §2: un hallazgo descartado deja la razón en el body del PR"
 
+# S5/Q5: las partes en paralelo escriben fuera del árbol; sin .rc es rojo.
+assert_section_contains "$DEVCOMMON_BG" 'd=$(mktemp -d); echo "$d"; (npm run test:fast > "$d/fast\.log" 2>&1; echo $? > "$d/fast\.rc")' \
+  "dev-common §7: el ejemplo en paralelo escribe en un directorio de mktemp -d"
+assert_section_contains "$DEVCOMMON_BG" 'cat "$d/$p\.rc" 2>/dev/null || echo sin-rc' \
+  "dev-common §7: el ejemplo en paralelo hace visible un .rc ausente"
+assert_section_contains "$DEVCOMMON_BG" 'una sin su `\.rc`, también' "dev-common §7: una parte sin .rc es suite en rojo"
+assert_contains "$REPO_ROOT/rules/bash.md" 'deje pasar el comando vale para hooks sin `onFailure: "block"`; con ese campo, cualquier código distinto de 0 o 2 bloquea' \
+  "rules/bash.md: exit 1 y set -e dejan pasar solo sin onFailure block"
+
 # --- /code-sweep tests ---
 
 # --- Resumen ---
