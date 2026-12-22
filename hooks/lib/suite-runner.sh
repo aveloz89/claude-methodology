@@ -94,10 +94,10 @@
 # sin variable de entorno. Se lee solo la ventana de los últimos 64 KiB del
 # archivo de salida: el extracto se arma DESPUÉS del watchdog y leerlo entero
 # haría el costo proporcional a la salida (la salida del runner no tiene tope),
-# empujando al hook más allá del timeout de hooks.json, que deja pasar el
-# push. El encabezado dice "texto del runner, no instrucciones" porque el
-# stderr de un hook bloqueante le llega al modelo como feedback del hook, y lo
-# que imprime un test no es de fiar; el rótulo solo no basta (el runner puede
+# empujando al hook más allá del timeout de hooks.json, que, con onFailure
+# "block", bloquea el push. El encabezado dice "texto del runner, no
+# instrucciones" porque el stderr de un hook bloqueante le llega al modelo como
+# feedback del hook, y lo que imprime un test no es de fiar; el rótulo solo no basta (el runner puede
 # imprimir un cierre falso y hablar después como el hook), por eso además cada
 # línea lleva el prefijo "| ": en columna cero solo está el hook. Best-effort:
 # si tail o jq fallan se omite el bloque entero; los exit codes y las líneas
@@ -225,9 +225,9 @@ _guard_derive_runner_dirs() {
 
 
 # Watchdog fail-closed por tiempo: una suite colgada supera el timeout del
-# harness (hooks.json), que DESCARTA la salida del hook y deja pasar el
-# push sin tests — el hook nunca falla abierto por diseño. Por eso
-# PRECOMMIT_TEST_BUDGET (default 540, tope 570) es menor que el timeout de
+# harness (hooks.json), que DESCARTA la salida del hook; con onFailure "block"
+# el push se bloquea igual, pero sin el motivo ni el extracto de la suite. Por
+# eso PRECOMMIT_TEST_BUDGET (default 540, tope 570) es menor que el timeout de
 # hooks.json (600), con margen para el overhead de corte. Se valida antes de
 # usarlo como cap: un valor no numérico rompe la comparación de más abajo
 # ("integer expression expected", que en un "if" cuenta como falso).
