@@ -7,27 +7,32 @@
           {
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/block-admin-merge.sh\"",
-            "timeout": 20
+            "timeout": 20,
+            "onFailure": "block"
           },
           {
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/block-force-push.sh\"",
-            "timeout": 20
+            "timeout": 20,
+            "onFailure": "block"
           },
           {
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/block-hard-reset.sh\"",
-            "timeout": 20
+            "timeout": 20,
+            "onFailure": "block"
           },
           {
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/pre-push-guard.sh\"",
-            "timeout": 600
+            "timeout": 600,
+            "onFailure": "block"
           },
           {
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/pre-merge-check.sh\"",
-            "timeout": 30
+            "timeout": 30,
+            "onFailure": "block"
           }
         ]
       }

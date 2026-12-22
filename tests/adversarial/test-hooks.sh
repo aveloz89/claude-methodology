@@ -5158,7 +5158,8 @@ _pyrun_cleanup
 # E17: costo acotado por línea. Los gsub de jq son cuadráticos en el largo de
 # la línea; una sola línea de 64 KiB de bytes de control (la ventana entera)
 # costaba segundos DESPUÉS del watchdog, tiempo que se suma al presupuesto y
-# acerca el hook al timeout de hooks.json (que deja pasar el push). Con el
+# acerca el hook al timeout de hooks.json (que, con onFailure "block", bloquea
+# el push). Con el
 # recorte previo a 4 * GUARD_EXCERPT_CHARS codepoints antes de los gsub, el
 # costo no depende del largo de la línea. Línea de ~64 KiB de \x01 seguida de
 # una FAILED real: el bloque conserva ambas (la primera, cortada por el

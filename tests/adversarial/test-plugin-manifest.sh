@@ -139,34 +139,65 @@ for GIT_GUARD in block-force-push.sh block-hard-reset.sh pre-push-guard.sh block
 done
 
 # Paridad: el resto de las entradas de hooks.json no cambió (evento, matcher,
-# script, if y timeout de las 10); solo los guards que bloquean (git y gh) perdieron el "if".
+# script, if, timeout y onFailure de las 10); solo los guards que bloquean (git y gh) perdieron el "if".
 # Los tres guards de 10 s pasaron a 20 s: el peor caso de block-force-push suma las alarmas
 # del saneo (3 s escáner + 5 s lectura legacy), del scope (3 s) y de la pasada cruda (2 s).
+# Los cinco guards de PreToolUse declaran onFailure "block" (sexta columna): si el
+# hook no arranca, vence su timeout o sale distinto de 0 y 2, el harness bloquea.
+# Los otros cinco son informativos y no lo llevan.
 # Los campos se unen con US (0x1f), no con "|": el matcher de SessionStart
 # ("startup|resume|clear|compact") ya trae "|" y con ese separador un campo
 # podía confundirse con otro.
 US=$'\x1f'
 EXPECTED_HANDLERS=$(printf '%s\n' \
-  "PreToolUse${US}Bash${US}block-admin-merge.sh${US}-${US}20" \
-  "PreToolUse${US}Bash${US}block-force-push.sh${US}-${US}20" \
-  "PreToolUse${US}Bash${US}block-hard-reset.sh${US}-${US}20" \
-  "PreToolUse${US}Bash${US}pre-push-guard.sh${US}-${US}600" \
-  "PreToolUse${US}Bash${US}pre-merge-check.sh${US}-${US}30" \
-  "PostToolUse${US}Bash${US}post-pr-create.sh${US}-${US}15" \
-  "PostToolUse${US}Bash${US}docker-refresh.sh${US}-${US}15" \
-  "SessionStart${US}startup|resume|clear|compact${US}session-start-context.sh${US}-${US}15" \
-  "PreCompact${US}${US}pre-compact-snapshot.sh${US}-${US}15" \
-  "SubagentStop${US}${US}subagent-stop-log.sh${US}-${US}10")
-ACTUAL_HANDLERS=$(jq -r '.hooks | to_entries[] | .key as $e | .value[] | .matcher as $m | .hooks[] | [$e, ($m // ""), (.command | sub(".*/"; "") | sub("\"$"; "")), (.if // "-"), (.timeout // "-" | tostring)] | join("\u001f")' "$HOOKS_JSON")
+  "PreToolUse${US}Bash${US}block-admin-merge.sh${US}-${US}20${US}block" \
+  "PreToolUse${US}Bash${US}block-force-push.sh${US}-${US}20${US}block" \
+  "PreToolUse${US}Bash${US}block-hard-reset.sh${US}-${US}20${US}block" \
+  "PreToolUse${US}Bash${US}pre-push-guard.sh${US}-${US}600${US}block" \
+  "PreToolUse${US}Bash${US}pre-merge-check.sh${US}-${US}30${US}block" \
+  "PostToolUse${US}Bash${US}post-pr-create.sh${US}-${US}15${US}-" \
+  "PostToolUse${US}Bash${US}docker-refresh.sh${US}-${US}15${US}-" \
+  "SessionStart${US}startup|resume|clear|compact${US}session-start-context.sh${US}-${US}15${US}-" \
+  "PreCompact${US}${US}pre-compact-snapshot.sh${US}-${US}15${US}-" \
+  "SubagentStop${US}${US}subagent-stop-log.sh${US}-${US}10${US}-")
+
+# handler_table: una fila por handler de <hooks_json>, con las seis columnas de
+# EXPECTED_HANDLERS.
+handler_table() {
+  jq -r '.hooks | to_entries[] | .key as $e | .value[] | .matcher as $m | .hooks[] | [$e, ($m // ""), (.command | sub(".*/"; "") | sub("\"$"; "")), (.if // "-"), (.timeout // "-" | tostring), (.onFailure // "-")] | join("\u001f")' "$1"
+}
+ACTUAL_HANDLERS=$(handler_table "$HOOKS_JSON")
 TOTAL=$((TOTAL + 1))
 if [ "$ACTUAL_HANDLERS" = "$EXPECTED_HANDLERS" ]; then
-  echo -e "${GREEN}PASS${NC}: las 10 entradas de hooks.json coinciden (evento, matcher, script, if, timeout)"
+  echo -e "${GREEN}PASS${NC}: las 10 entradas de hooks.json coinciden (evento, matcher, script, if, timeout, onFailure)"
   PASS=$((PASS + 1))
 else
   echo -e "${RED}FAIL${NC}: las entradas de hooks.json cambiaron"
   diff <(echo "$EXPECTED_HANDLERS") <(echo "$ACTUAL_HANDLERS") | head -10
   FAIL=$((FAIL + 1))
 fi
+
+# Sandboxes: la comparación detecta un guard sin el campo, y el campo puesto en
+# el objeto del matcher (posición que el harness ignora sin avisar).
+assert_handlers_differ() {
+  local jq_filter="$1" label="$2" sandbox table
+  sandbox=$(mktemp)
+  jq "$jq_filter" "$HOOKS_JSON" > "$sandbox"
+  table=$(handler_table "$sandbox")
+  rm -f "$sandbox"
+  TOTAL=$((TOTAL + 1))
+  if [ -n "$table" ] && [ "$table" != "$EXPECTED_HANDLERS" ]; then
+    echo -e "${GREEN}PASS${NC}: $label"
+    PASS=$((PASS + 1))
+  else
+    echo -e "${RED}FAIL${NC}: $label (la comparación no lo detectó)"
+    FAIL=$((FAIL + 1))
+  fi
+}
+assert_handlers_differ 'del(.hooks.PreToolUse[0].hooks[3].onFailure)' \
+  "la comparación detecta pre-push-guard sin onFailure (sandbox)"
+assert_handlers_differ 'del(.hooks.PreToolUse[0].hooks[].onFailure) | .hooks.PreToolUse[0].onFailure = "block"' \
+  "la comparación detecta onFailure movido al objeto del matcher (sandbox)"
 
 TOTAL=$((TOTAL + 1))
 SESSION_START_MATCHER=$(jq -r '.hooks.SessionStart[0].matcher' "$HOOKS_JSON")
