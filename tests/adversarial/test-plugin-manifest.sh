@@ -1676,15 +1676,39 @@ assert_not_contains "$E2E_RUNNER" "--repeat-each=10" "e2e-runner usa un solo umb
 assert_contains "$E2E_RUNNER" "--repeat-each=5" "e2e-runner fija --repeat-each=5"
 assert_not_contains "$E2E_RUNNER" "## Debugging sistemático cuando un test es flaky" "e2e-runner funde el debugging de flaky en Tests flaky"
 assert_not_contains "$E2E_RUNNER" "levanta servicios automáticamente" "e2e-runner: docker-refresh solo sugiere, no levanta"
-WAIT_MENTIONS=$(grep -c 'NUNCA `waitForTimeout' "$E2E_RUNNER" || true)
+# count_wait_rules: líneas de prosa de <file> que hablan de waitForTimeout al
+# propio e2e-runner. No cuenta los fences (ejemplo MAL y plantilla del PR) ni
+# las líneas que describen lo que valida qa-frontend. Límite: una repetición
+# que nombre a qa-frontend en la misma línea no se ve.
+count_wait_rules() {
+  awk '
+    /^[[:space:]]*```/ { fence = !fence; next }
+    !fence && /waitForTimeout/ && !/qa-frontend/ { n++ }
+    END { print n + 0 }
+  ' "$1"
+}
+
+WAIT_RULES=$(count_wait_rules "$E2E_RUNNER")
 TOTAL=$((TOTAL + 1))
-if [ "$WAIT_MENTIONS" -eq 0 ]; then
-  echo -e "${GREEN}PASS${NC}: e2e-runner no repite NUNCA waitForTimeout"
+if [ "$WAIT_RULES" -eq 1 ]; then
+  echo -e "${GREEN}PASS${NC}: e2e-runner enuncia la regla de waitForTimeout una sola vez"
   PASS=$((PASS + 1))
 else
-  echo -e "${RED}FAIL${NC}: e2e-runner repite NUNCA waitForTimeout ($WAIT_MENTIONS veces)"
+  echo -e "${RED}FAIL${NC}: e2e-runner enuncia la regla de waitForTimeout $WAIT_RULES veces (esperado 1)"
   FAIL=$((FAIL + 1))
 fi
+
+SANDBOX_WAIT=$(mktemp)
+{ cat "$E2E_RUNNER"; printf '%s\n' '' '- Evita `waitForTimeout` en tus tests.'; } > "$SANDBOX_WAIT"
+TOTAL=$((TOTAL + 1))
+if [ "$(count_wait_rules "$SANDBOX_WAIT")" -eq $((WAIT_RULES + 1)) ]; then
+  echo -e "${GREEN}PASS${NC}: el check de waitForTimeout detecta la regla duplicada (sandbox)"
+  PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: el check de waitForTimeout no detectó la regla duplicada (sandbox)"
+  FAIL=$((FAIL + 1))
+fi
+rm -f "$SANDBOX_WAIT"
 
 SELF_REFLECTION="$REPO_ROOT/rules/self-reflection.md"
 IMPL_PRINCIPLES="$REPO_ROOT/rules/implementation-principles.md"
