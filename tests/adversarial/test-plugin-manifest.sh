@@ -2286,6 +2286,71 @@ assert_contains "$GOVERNANCE" 'Medium/Low → NO BLOQUEANTE' "governance §2: co
 assert_contains "$ORCHESTRATOR_SKILL" 'No relanzas `AskUserQuestion` en esa respuesta' "orchestrator §8: una pregunta respondida con pregunta se contesta en prosa"
 assert_stated_once "skills/orchestrator/SKILL.md" 'No relanzas' "la regla de no relanzar la pregunta está solo en orchestrator"
 
+# --- Énfasis en mayúsculas ---
+echo "--- Énfasis: sin mayúsculas de énfasis en la prosa normativa ---"
+
+# emphasis_hits: imprime "archivo:línea:texto" de las líneas de prosa con una
+# palabra de énfasis en mayúsculas. Usa perl para que las letras con tilde
+# cuenten como letras con cualquier locale. Los marcadores de formato
+# (veredictos) se borran antes de buscar. Una "Y" que abre oración es
+# mayúscula ortográfica, no énfasis.
+# Límites: no mira dentro de fences ni de código inline, no ve palabras fuera
+# de la lista ni en minúscula.
+# Sale con 2 si un archivo no se puede leer (un glob sin match no pasa en vacío).
+emphasis_hits() {
+  local f
+  for f in "$@"; do
+    [ -r "$f" ] || { echo "no se puede leer: $f" >&2; return 2; }
+  done
+  perl -CSD -Mutf8 -ne '
+    if (/^\s*```/) { $fence = !$fence }
+    elsif (!$fence) {
+      my $line = $_;
+      $line =~ s/`[^`]*`/`/g;
+      $line =~ s{NO CUBIERTO|NO PASA|NO BLOQUEANTE|SIN EVIDENCIA|SÍ/NO}{}g;
+      $line =~ s/((?:^\s*(?:(?:[-*>]|\#+|\d+\.)\s+)?|[.?!|]["»)*]*\s+)[*¿¡]*)Y(?=\s)/$1y/g;
+      print "$ARGV:$.:$_" if $line =~ m{(?<![\p{L}_`/<-])(?:NO|NUNCA|SIEMPRE|JAMÁS|EXACTAMENTE|MISMO|MISMA|SOLO|SIN|ANTES|DESPUÉS|TODOS|TODAS|SÍ|UN|UNO|UNA|SON|Y|MÍNIMO|OBLIGATORIO|OBLIGATORIA|OBLIGATORIOS|OBLIGATORIAS|IMPORTANTE|QUÉ|PARA|DURANTE|ANULAN|DEBE|DEBES|PROHIBIDO|PROHIBIDA)(?![\p{L}_`])};
+    }
+    if (eof) { close ARGV; $fence = 0 }
+  ' "$@"
+}
+
+SANDBOX_EMPH=$(mktemp)
+printf '%s\n' 'NUNCA hagas X' '- corre los jobs de ci Y de security' 'revisa —SOLO— eso' \
+  '**NO** hagas push' > "$SANDBOX_EMPH"
+EMPH_HITS=$(emphasis_hits "$SANDBOX_EMPH" | sed 's/^[^:]*:\([0-9]*\):.*/\1/' | tr '\n' ' ')
+TOTAL=$((TOTAL + 1))
+if [ "$EMPH_HITS" = "1 2 3 4 " ]; then
+  echo -e "${GREEN}PASS${NC}: el check de énfasis detecta el token en mayúsculas (sandbox)"
+  PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: el check de énfasis marcó las líneas \"$EMPH_HITS\" (esperado \"1 2 3 4 \")"
+  FAIL=$((FAIL + 1))
+fi
+
+printf '%s\n' '### NO CUBIERTO' '| CRÍTICO |' 'PASA / NO PASA, NO BLOQUEANTE, SIN EVIDENCIA, [SÍ/NO]' \
+  'Y sigue. Y **debe** pasar.' '- Y otra' 'la lista `want Y` y el ÚNICO SINÓNIMO' 'nunca, no, solo' \
+  '```' 'NO hagas push' '```' > "$SANDBOX_EMPH"
+TOTAL=$((TOTAL + 1))
+if EMPH_HITS=$(emphasis_hits "$SANDBOX_EMPH") && [ -z "$EMPH_HITS" ]; then
+  echo -e "${GREEN}PASS${NC}: el check de énfasis respeta marcadores, fences, código y la Y inicial (sandbox)"
+  PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: falso positivo del check de énfasis: $EMPH_HITS"
+  FAIL=$((FAIL + 1))
+fi
+rm -f "$SANDBOX_EMPH"
+
+TOTAL=$((TOTAL + 1))
+if EMPH_HITS=$(cd "$REPO_ROOT" && emphasis_hits rules/*.md) && [ -z "$EMPH_HITS" ]; then
+  echo -e "${GREEN}PASS${NC}: sin mayúsculas de énfasis en la prosa normativa"
+  PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: mayúsculas de énfasis (o archivo ilegible):"
+  echo "$EMPH_HITS"
+  FAIL=$((FAIL + 1))
+fi
+
 # --- /code-sweep tests ---
 
 # --- Resumen ---

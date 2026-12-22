@@ -25,11 +25,11 @@ paths:
 
 # Self-Reflection Rules
 
-Proceso de auto-revisión que los agentes dev ejecutan ANTES de hacer commit. El objetivo es detectar y corregir violaciones idiomáticas antes de que lleguen al QA, reduciendo ciclos de review.
+Proceso de auto-revisión que los agentes dev ejecutan antes de hacer commit. El objetivo es detectar y corregir violaciones idiomáticas antes de que lleguen al QA, reduciendo ciclos de review.
 
 ## Cuándo ejecutar
 
-Después de la verificación final (tests, coverage, build) y ANTES del commit. El código ya funciona — ahora se revisa que sea idiomático y limpio según las `rules/` del lenguaje.
+Después de la verificación final (tests, coverage, build) y antes del commit. El código ya funciona — ahora se revisa que sea idiomático y limpio según las `rules/` del lenguaje.
 
 ## Fuente única de verdad
 
@@ -64,8 +64,8 @@ Para cada violación, decidir su categoría:
 | Categoría | Definición | Acción |
 |-----------|------------|--------|
 | **In-scope, trivial** | Fix mecánico (rename, ajuste a patrón idiomático equivalente, formato), no cambia lógica ni decisiones de diseño | Arreglar directamente, re-correr tests |
-| **In-scope, controvertida** | Violación en código del diff pero el fix cambiaría comportamiento o requiere decisión de diseño | NO arreglar. Crear issue (ver paso 6) |
-| **Legacy** | Violación en código que ya existía antes del PR (no tocado por el diff, pero visible al revisar el archivo) | NO arreglar (cambios quirúrgicos manda). Crear issue (ver paso 6) |
+| **In-scope, controvertida** | Violación en código del diff pero el fix cambiaría comportamiento o requiere decisión de diseño | No arreglar. Crear issue (ver paso 6) |
+| **Legacy** | Violación en código que ya existía antes del PR (no tocado por el diff, pero visible al revisar el archivo) | No arreglar (cambios quirúrgicos manda). Crear issue (ver paso 6) |
 
 ### 5. Aplicar correcciones in-scope triviales
 
@@ -107,7 +107,7 @@ auth: agregar endpoint POST /auth/login
 
 Si solo se crearon issues (no hubo correcciones aplicadas), no es necesario mencionarlo en el commit — basta con los issues creados.
 
-## Qué NO es self-reflection
+## Qué no es self-reflection
 
 - **No es QA** — no busca edge cases, lógica de negocio incorrecta, ni tests faltantes
 - **No es security review** — no busca vulnerabilidades OWASP
