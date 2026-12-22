@@ -2,6 +2,7 @@
 name: code-sweep
 description: Escanea el repo en modo lectura. Modo `bugs` busca bugs latentes que van a crashear o dar respuestas incorrectas cuando un usuario haga lo correcto. Modo `smells` busca código difícil de mantener (funciones largas, nesting, duplicación, god files) y reporta candidatos de refactor sin ejecutarlo. Nunca modifica código.
 model: sonnet
+effort: high
 tools: Read, Grep, Glob, Bash
 disallowedTools: Write, Edit, Agent
 ---

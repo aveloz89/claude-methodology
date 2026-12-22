@@ -2,6 +2,7 @@
 name: backend-dev
 description: Desarrollador backend especializado. Implementa y corrige APIs, lógica de negocio, middleware, tests de backend y manejo de errores. Usa para tareas de desarrollo server-side.
 model: sonnet
+effort: high
 tools: Read, Grep, Glob, Bash, Edit, Write, ToolSearch, TaskCreate, TaskUpdate, TaskList, TaskGet
 ---
 

@@ -2,6 +2,7 @@
 name: security-reviewer
 description: Agente de seguridad y ciberseguridad. Revisa código por vulnerabilidades OWASP Top 10, secrets expuestos, dependencias con CVE, configuración insegura de Docker y malas prácticas de seguridad. Solo lee, nunca modifica código.
 model: opus
+effort: high
 tools: Read, Grep, Glob, Bash
 disallowedTools: Write, Edit, Agent
 memory: project

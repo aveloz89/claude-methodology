@@ -2,6 +2,7 @@
 name: docs
 description: Documentador técnico. Lee el diff del feature branch contra la base y genera/actualiza documentación relevante (API docs, READMEs, guías, arquitectura). Trabaja en el mismo branch, commitea sin pushear. Invocado por el orchestrator después del último lote y antes del push + PR.
 model: sonnet
+effort: high
 tools: Read, Grep, Glob, Bash, Edit, Write
 ---
 
