@@ -110,11 +110,11 @@ Output del agente es de baja calidad / incorrecto / incompleto
 Security y QA tienen opiniones contradictorias
   ├─ Es un tema de seguridad
   │   → Security tiene la última palabra
-  │   → QA documenta su concern como issue
+  │   → El concern de QA queda en el registro de review; el orchestrator decide con pr-workflow §2
   │
   ├─ Es un tema de funcionalidad
   │   → QA tiene la última palabra
-  │   → Security documenta su concern como issue
+  │   → El concern de security queda en el registro de review; el orchestrator decide con pr-workflow §2
   │
   └─ Es ambiguo / no está claro quién decide
       → Escalar al usuario para decisión

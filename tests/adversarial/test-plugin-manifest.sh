@@ -2300,6 +2300,12 @@ assert_contains "$SECURITY_REVIEWER" 'legacy-vulnerability\*\*: no bloquean este
 assert_contains "$SECURITY_REVIEWER" 'Prioridad alta si es CRITICAL, media si es HIGH' "security-reviewer: conserva la prioridad del hallazgo legacy"
 assert_contains "$SECURITY_REVIEWER" '^6\. \*\*Legacy con etiqueta\*\*.*las reportas.*decide el orchestrator' "security-reviewer: el principio de legacy remite la decisión al orchestrator"
 
+assert_not_contains "$GOVERNANCE" 'concern como issue' "governance §7: el reviewer que pierde no documenta su concern como issue"
+assert_contains "$GOVERNANCE" 'El concern de QA queda en el registro de review' "governance §7: el concern de QA queda en el registro de review"
+assert_contains "$GOVERNANCE" 'El concern de security queda en el registro de review' "governance §7: el concern de security queda en el registro de review"
+GOVERNANCE_CONFLICT=$(extract_section "$GOVERNANCE" "## 7. Conflicto entre security y QA")
+assert_section_contains "$GOVERNANCE_CONFLICT" 'el orchestrator decide con pr-workflow §2' "governance §7: el orchestrator decide sobre el concern con pr-workflow §2"
+
 # --- Énfasis en mayúsculas ---
 echo "--- Énfasis: sin mayúsculas de énfasis en la prosa normativa ---"
 
