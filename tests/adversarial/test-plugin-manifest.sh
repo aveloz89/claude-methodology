@@ -2272,6 +2272,15 @@ assert_contains "$RUNBOOK" 'mandato de cierre y ping de status' "runbook Fase 2.
 assert_contains "$REVIEW_PR_SKILL" 'Ping de status a los ~15 min' "review-pr: conserva el ping de status"
 assert_stated_once "skills/review-pr/SKILL.md" '10–15 min' "la tabla de presupuesto de review está solo en review-pr"
 
+assert_contains "$PR_WORKFLOW_SKILL" 'Lo que sale en un review se arregla en el mismo PR' "pr-workflow §2: lo que sale en un review se arregla en el mismo PR"
+assert_contains "$PR_WORKFLOW_SKILL" 'arreglar ahora' "pr-workflow §2: diferir se pregunta con «arreglar ahora» recomendada"
+assert_not_contains "$PR_WORKFLOW_SKILL" 'se anotan como issue o handoff' "pr-workflow §2: ya no se difiere sin preguntar"
+assert_stated_once "skills/pr-workflow/SKILL.md" 'arreglar ahora' "la regla de diferir hallazgos está solo en pr-workflow"
+assert_contains "$RUNBOOK" 'diferir una exige preguntar antes (skill `pr-workflow`, §2)' "runbook Fase 2.6 paso 5: remite a pr-workflow §2"
+assert_contains "$ORCHESTRATOR_SKILL" 'Diferir un hallazgo: skill `pr-workflow`, §2' "orchestrator §2: remite a pr-workflow §2"
+assert_contains "$GOVERNANCE" 'vale solo si el usuario eligió diferir (pr-workflow §2)' "governance §2: el issue de Medium/Low exige que el usuario elija diferir"
+assert_contains "$GOVERNANCE" 'Medium/Low → NO BLOQUEANTE' "governance §2: conserva el marcador NO BLOQUEANTE"
+
 # --- /code-sweep tests ---
 
 # --- Resumen ---

@@ -27,6 +27,7 @@ Security reporta vulnerabilidad
   │   → No se pushea (pre-push) ni se mergea (post-PR) hasta que security apruebe
   │
   └─ Medium/Low → NO BLOQUEANTE (con condiciones)
+      → Por defecto se arregla en este PR; el camino de issue vale solo si el usuario eligió diferir (pr-workflow §2)
       → Se puede mergear SI:
         1. Se crea un issue con el hallazgo
         2. El issue se asigna al sprint actual o siguiente

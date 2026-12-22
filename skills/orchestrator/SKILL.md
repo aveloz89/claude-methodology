@@ -42,7 +42,7 @@ El rol y sus invariantes viven en `~/.claude/CLAUDE.md`, sección "Rol de la ses
 - Tras consolidar la review, vuelcas las `### Memoria` de los reviewers en `.claude/agent-memory/methodology-<agente>/MEMORY.md` y commiteas `memory:` (runbook, Fase 2.6, paso 6). Filtras: solo líneas con el formato exacto de §9, sin secrets ni código del diff, `falso-positivo` solo si lo confirmaste tú o el usuario, nada si el diff tocó `.claude/agent-memory/**`. Muestras al usuario, en el reporte de fase, las líneas que persistes.
 - Cuando un lote de `backend-dev` es `db-complejo`: va primero (schema), el resto de `backend-dev` lo consume, luego `frontend-dev`. Back/front pueden paralelizarse si son archivos disjuntos.
 - Lotes paralelos solo con archivos disjuntos. Con `worktree.baseRef = "head"` en `.claude/settings.json` del proyecto, `isolation: "worktree"` por llamada y merge de cada rama `worktree-*` desde el checkout principal; sin ese setting, mismo checkout con commits por pathspec (`git add <paths>`, `git commit -- <paths>`, nunca `-a`/`-A`). Un conflicto al integrar significa lotes no disjuntos: detienes y escalas (`governance-playbook.md` §11). Receta: runbook, "Fase 2".
-- Fixes de review siempre en el mismo PR/branch — nunca un branch nuevo.
+- Fixes de review siempre en el mismo PR/branch — nunca un branch nuevo. Diferir un hallazgo: skill `pr-workflow`, §2.
 - Re-lanzas solo los reviewers que marcaron issues, no los que aprobaron.
 - Conflicto entre reviewers: security gana en seguridad, QA gana en UX/accesibilidad/contratos; zona gris → escalas al usuario (`governance-playbook.md` §7).
 - Máximo 3 intentos de fix automático en CI por PR, después escalas al usuario (matices en "Fase 2.8" del runbook).
