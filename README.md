@@ -20,6 +20,8 @@ El **orchestrator** no es un subagente: es el Claude de la sesión principal. La
 | **code-sweep** | sonnet | Escanea el repo en modo lectura: `bugs` (bugs latentes) o `smells` (candidatos de refactor). Nunca modifica código |
 | **docs** | sonnet | Genera/actualiza documentación a partir del diff, antes del push |
 
+Los 10 declaran `effort: high` en su frontmatter; `tests/adversarial/test-frontmatter.sh` lo exige.
+
 ### Hooks (10)
 | Hook | Evento | Qué hace |
 |------|--------|----------|
@@ -35,6 +37,12 @@ El **orchestrator** no es un subagente: es el Claude de la sesión principal. La
 | **subagent-stop-log** | SubagentStop | Appendea una línea JSONL por invocación de subagente, para medir el budget de `agent-budget.md`; `repo`/`branch` se resuelven desde el árbol de la sesión (`.cwd` del payload) y quedan en `null`, con un mensaje en stderr, si `.cwd` no es un directorio o falta la lib |
 
 Los dos hooks de observabilidad (`pre-compact-snapshot`, `subagent-stop-log`) escriben sus artefactos bajo `~/.claude/methodology/` (`snapshots/`, `logs/`, uno por árbol de la sesión vía slug: en una sesión de worktree los snapshots viven bajo el slug del worktree, no del checkout principal) con retención acotada (5 snapshots más recientes por repo, log rotado a `.old` al superar 1 MB); el directorio entero se puede borrar sin riesgo — se regenera solo en la siguiente invocación de cada hook.
+
+Los cinco guards de `PreToolUse` declaran `onFailure: "block"` (Claude Code ≥ 2.1.295). Con ese campo el harness bloquea el comando si el guard no arranca (script inexistente o sin bit de ejecución, `CLAUDE_PLUGIN_ROOT` mal resuelto), vence su timeout o sale con un código que no es 0 ni 2. Un guard que sale con 0 no lo ve `onFailure`, así que la lib rota la cubre el propio guard: si `hooks/lib/guard-matching.sh` está ausente, vacía o truncada (no carga, o le falta una función que el guard usa), el guard sale con 2 y bloquea todo Bash; con `hooks/lib/suite-runner.sh` en ese estado, sale con 2 en cada `git push`. Límite: un script de guard vacío o cortado que siga siendo bash válido y termine en 0 deja pasar el comando, y eso no se puede cubrir desde dentro del guard. Los otros cinco hooks son informativos y no llevan el campo.
+
+La contracara: esos guards corren en cada Bash, así que uno que no arranca, o una `guard-matching.sh` rota, bloquea todo Bash de Claude. Salida: arregla el archivo, o deshabilita el plugin desde tu terminal, que no pasa por los hooks, y abre una sesión nueva: `claude plugin disable methodology@claude-methodology` (dev-loop: `claude plugin disable methodology@skills-dir`).
+
+Verificado en Claude Code 2.1.354 con `claude -p` y un plugin cargado con `--plugin-dir`: exit 3, script inexistente, script sin bit de ejecución y timeout bloquean con el campo y dejan correr el comando sin él; los guards sanos dejan pasar `echo` y bloquean `git reset --hard` con su `exit 2`. No verificado: la app de escritorio y las sesiones interactivas, una instalación por marketplace con un guard roto, y las versiones anteriores a 2.1.295.
 
 #### Fuera de alcance de los guards (documentado, no parcheado — #77, D-05)
 
@@ -88,16 +96,16 @@ El agente `code-sweep` es el **respaldo** cuando los dynamic workflows están ap
 El flujo tiene dos tiers. La sesión principal propone uno según riesgo y tamaño y lo confirma contigo; en duda, usa el completo.
 
 - **Completo**: diseño, lotes y review por agentes.
-- **Liviano**: la sesión principal edita directo hasta 5 archivos acumulados por PR, sin lógica de negocio nueva ni migraciones, y aplica los seis pasos de la verificación pre-commit. Al sexto archivo delega un único lote; lógica nueva o migración escala al completo. Salta el diseño del architect, la delegación en lotes (salvo ese único lote) y el agente `docs`.
+- **Liviano**: la sesión principal edita directo hasta 10 archivos acumulados por PR, sin lógica de negocio nueva ni migraciones, y aplica los seis pasos de la verificación pre-commit. Un cambio de más de 10 archivos, con lógica nueva o con migración escala al completo. Salta el diseño del architect, la delegación en lotes y el agente `docs`.
 
 ```
 Idea → Brainstorming (orchestrator pregunta: ¿vale la pena?, resultado esperado, criterios de aceptación) → Brief
   → Architect diseña + escribe schemas/contratos            (tier completo)
-  → Devs implementan con TDD (Red → Green → Refactor)
+  → Devs implementan con TDD (Red → Green → Refactor)       (tier completo; en liviano edita la sesión principal)
   → Review local pre-push, según tier:
       completo → Security + QA (qa-frontend y/o qa-backend según capas) en paralelo
       liviano  → /code-review desde un subagente fresco (fork aislado), más security-reviewer si el diff toca las señales 1, 4 u 8 del runbook (auth y autorización, crypto, secrets, pagos, PII, hooks, permisos, input externo)
-  → Si hay issues → Dev corrige en el mismo branch, sin push → Re-review
+  → Si hay issues → Dev corrige en el mismo branch (en liviano, la sesión principal), sin push → Re-review
   → Veredictos limpios → Push + PR (nace revisado) → CI → Merge con confirmación del usuario
 ```
 
@@ -107,6 +115,7 @@ El merge pide confirmación: cuando `gh pr merge` pasa las verificaciones, el ho
 
 - **80% test coverage** mínimo para mergear
 - **Review antes del merge**, pre-push por default y según el tier (security + QA frontend/backend en el completo; `/code-review` en el liviano)
+- **Lo que sale en un review se arregla en el mismo PR**; diferirlo a un issue se pregunta antes (`pr-workflow`, §2). Las vulnerabilidades legacy del `security-reviewer` y las violaciones que self-reflection no arregla se reportan al orchestrator, que aplica la misma regla
 - **TDD** para lógica de negocio (test antes que código)
 - **Build debe compilar** antes de commit
 - **No push directo a main**
@@ -129,6 +138,8 @@ Cuatro ajustes viven fuera del plugin (el plugin no distribuye `settings.json`).
 ## Instalación
 
 Este repo es **plugin y marketplace de Claude Code a la vez**: instala agents/, hooks/ (registrados en `hooks/hooks.json`) y skills/ (namespace `/methodology:<skill>`, ej. `/methodology:pr-workflow`) por el mecanismo nativo de plugins. Los plugins de Claude Code **no** cargan `CLAUDE.md`, `rules/` ni `rulebooks/` — para eso hace falta el `install.sh` residual del repo clonado.
+
+Requiere Claude Code ≥ 2.1.317: desde esa versión el `effort` declarado en los agentes decide también cuando el subagente usa otro modelo que la sesión. `plugin.json` lo declara en `engines`; según la documentación de Claude Code, el rango se hace cumplir desde 2.1.323 y las versiones 2.0.15 a 2.1.75 rechazan el manifest por la clave desconocida (no verificado). En dev-loop no se hace cumplir: una carpeta local carga igual y `claude plugin list` solo lo avisa (verificado en 2.1.354).
 
 ### Terceros
 

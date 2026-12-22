@@ -38,6 +38,16 @@ A diferencia de `DESIGN.md` (que vive solo durante una feature), este archivo pe
 
 (Las entradas se agregan aquí, la más reciente arriba)
 
+### [2026-12-21] Guards con `onFailure: "block"`, `engines` declarado, effort explícito y tono plano en todo lo distribuido
+
+**Contexto:** Opus 5.6 y Sonnet 5.6 tienen effort default `medium`; desde Claude Code 2.1.317 un subagente en otro modelo ya no hereda el effort de la sesión. Desde 2.1.295 un hook puede declarar `onFailure: "block"`; desde 2.1.323 un plugin declara `engines["claude-code"]`; desde 2.1.348 `MEMORY.md` no se presenta como instrucción estricta. Brief `claude-5-6-alignment`, D-38 a D-43.
+
+**Decisión:** (1) Todo handler `PreToolUse` que es un guard lleva `"onFailure": "block"` en el objeto del handler (en el matcher el campo se ignora en silencio; verificado con `claude plugin validate --strict` 2.1.354). Los hooks informativos y de observabilidad no lo llevan. (2) Con ese campo, un guard solo puede terminar con `exit 0` o `exit 2`: cualquier otro código es un bloqueo del harness. Un test estático lo fija. (3) `plugin.json` declara `engines["claude-code"]` con el requisito real más alto del plugin (hoy `>=2.1.317`), no con la primera versión que hace cumplir el campo. (4) Todo agente declara `effort` en su frontmatter; el lint lo exige. (5) La regla de tono plano de `global/CLAUDE.md` (entrada 2026-10-28, punto 6) se extiende a `agents/`, `skills/`, `rulebooks/` y `rules/`: sin mayúsculas de énfasis, con lista cerrada de tokens y un checker en `test-plugin-manifest.sh`; los marcadores de formato, veredictos, severidades y siglas no son énfasis. (6) Una regla de proceso no vive en la memoria del autor: se enuncia una vez en el nivel más bajo que la necesita (núcleo, skill o rulebook) y el resto remite.
+
+**Justificación:** el timeout del harness en `PreToolUse` dejaba pasar el comando (entrada 2026-09-26, "un solo mecanismo"): cada guard tenía que implementar su watchdog para no fallar abierto, y un script que no arrancaba pasaba en silencio. `onFailure` cierra desde el harness el guard que no arranca, vence su timeout o sale con un código que no es 0 ni 2. No ve un guard que sale con 0: cada guard sale con 2 si su lib está ausente, vacía o truncada, y un script de guard vacío o cortado que siga siendo bash válido y termine en 0 queda fuera. El piso de `engines` dice la verdad sobre lo que el plugin usa; subirlo a 2.1.323 afirmaría un requisito que no existe.
+
+**Implicación:** un guard nuevo se registra con `onFailure: "block"` y no usa `exit 1` para avisar (un aviso va con `exit 0` y `systemMessage`). El watchdog propio sigue siendo necesario para bloquear con una razón legible antes del corte del harness, no para evitar el fail-open. Un guard que no arranca, o una `guard-matching.sh` rota, bloquea todo Bash de Claude: el README documenta la salida. Un guard nuevo comprueba tras cada `source`, con `declare -F`, las funciones que usa. Subir el piso de `engines` es parte del PR que introduce la dependencia de versión. No verificado al escribir esta entrada (pruebas en el lote de hooks de la feature): `onFailure` dentro del `hooks.json` de un plugin, el caso timeout y el caso "no arranca"; verificado por el orchestrator en settings de proyecto con `exit 3` (D-43).
+
 ### [2026-11-19] Regla de `.cwd` en hooks no bloqueantes y redirecciones de texto en un checkpoint
 
 **Contexto:** `pre-compact-snapshot` y `subagent-stop-log` resolvían el árbol desde el cwd del proceso (#126): en una sesión de worktree respaldaban o registraban el checkout principal. Y `post-pr-create` evaluaba la evidencia de review del árbol de la sesión aunque el comando creara el PR en otro repo (`cd X && gh pr create`, `-R`/`--repo`, `GH_REPO=`; #125). Ninguno de los tres puede bloquear: PreCompact y SubagentStop son observabilidad y el checkpoint siempre sale 0.
@@ -80,6 +90,8 @@ A diferencia de `DESIGN.md` (que vive solo durante una feature), este archivo pe
 **Implicación:** un hook nuevo que dependa del directorio reutiliza `guard_session_dir` y compara con el cwd del proceso solo si la herramienta que invoca no acepta una ruta. Una redirección en el texto del comando (`cd X && gh pr create`, `-R/--repo`, `GH_REPO=`) no la resuelve `.cwd`; ver la entrada del 2026-11-19.
 
 ### [2026-10-28] Tier del flujo: `liviano` | `completo`, propuesto por riesgo + tamaño, confirmado por el usuario
+
+*(Nota 2026-12-21: el límite de edición directa subió a 10 archivos, igual al tope de tamaño del tier, y desapareció el lote único al sexto archivo: en liviano no hay lotes de dev. D-44.)*
 
 **Contexto:** un PR chico pagaba 4+ invocaciones de subagente (architect, dev, docs, security, QA) y el pipeline completo era el único camino. Brief `methodology-refresh`, D-02..D-05.
 

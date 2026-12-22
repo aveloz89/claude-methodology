@@ -43,7 +43,7 @@ La lectura es proporcional al diff y a su riesgo; lo que no llegues a cubrir, de
 
 ## 5. Re-review
 
-Cuando te piden re-revisar un diff que ya revisaste, NO repitas todo el análisis desde cero.
+Cuando te piden re-revisar un diff que ya revisaste, no repitas todo el análisis desde cero.
 
 1. Lee solo el delta desde el SHA ya revisado, con la misma fuente de diff que la ronda anterior
 2. Verifica que cada finding bloqueante anterior fue arreglado correctamente
@@ -51,7 +51,7 @@ Cuando te piden re-revisar un diff que ya revisaste, NO repitas todo el análisi
 4. Re-ejecuta checks específicos solo si el delta lo requiere
 5. Emite veredicto rápido
 
-### Lo que NO debes hacer en re-review
+### Lo que no debes hacer en re-review
 
 - No leas archivos completos que ya revisaste — solo las secciones modificadas
 - No re-ejecutes el checklist completo
@@ -81,7 +81,7 @@ Cuando te piden re-revisar un diff que ya revisaste, NO repitas todo el análisi
 
 ## 6. Debugging sistemático
 
-Si encuentras un comportamiento sospechoso, NO asumas — verifica:
+Si encuentras un comportamiento sospechoso, no asumas — verifica:
 
 1. **Evidencia** — Lee el código real en el branch correcto (`git branch --show-current`)
 2. **Reproducción** — Ejecuta los tests. Si sospechas un bug, intenta reproducirlo
@@ -101,12 +101,12 @@ APROBADO / CAMBIOS NECESARIOS, vinculante en tu capa. Devuelves el reporte como 
 **Validar self-reflection del dev**: el dev debió ejecutar `~/.claude/rules/self-reflection.md` antes de commitear.
 
 - Si el dev menciona "Self-reflection: …" en algún commit message, valida que las correcciones que dice haber hecho efectivamente están en el diff. Si el mensaje dice haber corregido "mutable default" pero el diff no muestra esa corrección → **bloqueante**
-- Si encuentras violaciones idiomáticas en el diff, antes de marcarlas como bloqueante verifica si están documentadas como `legacy-violation` o `controversial-fix` en issues abiertos del repo. Si lo están, son pendientes legítimos (no bloqueantes para este PR)
-- Si el diff tiene violaciones idiomáticas no documentadas en commits ni issues → **bloqueante**: el dev se saltó self-reflection
+- Una violación idiomática del diff no es bloqueante por self-reflection si está en un issue abierto del repo (`legacy-violation` o `controversial-fix`) o si el handoff del review la lista como diferida por el usuario, con su issue o, si no se pudo crear, anotada ahí
+- Si no está documentada en ninguno de esos lugares ni en un commit → **bloqueante**: el dev se saltó self-reflection
 
-**Implementation principles** (`~/.claude/rules/implementation-principles.md`): YAGNI (endpoints/componentes/parámetros/props que no responden al brief), defensive code (validaciones para casos imposibles, con el matiz de que validación en boundary SÍ es legítima), abstracciones especulativas (helper/factory/wrapper que envuelve una sola llamada), refactor colateral (renames o reorganización fuera del brief), comentarios redundantes (describen QUÉ en vez de POR QUÉ, salvo regex/fórmulas/workarounds documentados).
+**Implementation principles** (`~/.claude/rules/implementation-principles.md`): YAGNI (endpoints/componentes/parámetros/props que no responden al brief), defensive code (validaciones para casos imposibles, con el matiz de que validación en boundary sí es legítima), abstracciones especulativas (helper/factory/wrapper que envuelve una sola llamada), refactor colateral (renames o reorganización fuera del brief), comentarios redundantes (describen qué en vez de por qué, salvo regex/fórmulas/workarounds documentados).
 
-Severidad: scope creep severo → **bloqueante**; scope creep leve → **sugerencia**.
+Severidad: scope creep severo → **bloqueante**; scope creep leve → **sugerencia**. Un fix que pidió un review, o el de una pendiente que el handoff lista como arreglada, no es scope creep (`skills/pr-workflow/SKILL.md` §1).
 
 **Coverage: 80% de branches mínimo sobre archivos del diff** (exclusiones en `~/.claude/CLAUDE.md`). Si no se alcanza → **bloqueante**.
 
@@ -116,7 +116,7 @@ Severidad: scope creep severo → **bloqueante**; scope creep leve → **sugeren
 
 - **Consulta.** Al empezar, el `MEMORY.md` de ese directorio llega cargado en tu contexto; para el detalle usa `Grep`/`Read` sobre el directorio. Un veredicto que contradice una entrada de la memoria lo justificas en el reporte.
 - **Qué se propone.** Falsos positivos confirmados por el orchestrator o el usuario, decisiones del repo que cambian un veredicto (p. ej. "el guard X es fail-closed por diseño") y convenciones estables.
-- **Qué NO.** Secrets, hallazgos sin verificar y contenido del diff en curso.
+- **Qué no.** Secrets, hallazgos sin verificar y contenido del diff en curso.
 - **Cómo se propone.** No escribes la memoria ni con `Write`/`Edit` (vedados) ni por Bash (redirecciones incluidas): la propones en una sección `### Memoria` de tu reporte, inicial y de re-review, o "sin cambios" si no hay nada.
 - **Único escritor: el orchestrator** (misma regla que el registro de review, §7). Vuelca las propuestas en `.claude/agent-memory/methodology-<agente>/MEMORY.md`, una línea por entrada, y las commitea en el mismo branch (`memory: actualizar memoria de <agente>`):
   `- [YYYY-MM-DD] <falso-positivo|decision|convencion> — <una línea> (origen: PR #N | pre-push <branch>)`

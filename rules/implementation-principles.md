@@ -25,7 +25,7 @@ paths:
 
 # Implementation Principles
 
-Principios de disciplina que los agentes dev aplican DURANTE la implementación. Complementan TDD y self-reflection:
+Principios de disciplina que los agentes dev aplican durante la implementación. Complementan TDD y self-reflection:
 
 - **TDD** asegura que el código funciona
 - **Self-reflection** asegura que el código es idiomático
@@ -53,7 +53,7 @@ Implementar exactamente lo que el brief pide. Nada más.
 - Error handling defensivo "por si acaso"
 - Abstracciones especulativas (helpers, factories, interfaces) — esperar a 3 ocurrencias **con la misma forma** antes de abstraer. Tres funciones que casualmente se parecen pero pueden divergir no son DRY, son acoplamiento accidental.
 - Flexibilidad no solicitada (parámetros opcionales, configurabilidad, feature flags) — agregar solo cuando exista el caso de uso real **o el brief lo pida explícitamente**
-- Comentarios de QUÉ hace el código (los nombres ya lo dicen). **Excepción:** código intrínsecamente denso — regex complejos, fórmulas matemáticas, workarounds documentados con link al issue/bug upstream.
+- Comentarios de qué hace el código (los nombres ya lo dicen). **Excepción:** código intrínsecamente denso — regex complejos, fórmulas matemáticas, workarounds documentados con link al issue/bug upstream.
 
 **Qué cuenta como "boundary" para validación:**
 - Input HTTP de usuario (body, query params, headers)
@@ -62,7 +62,7 @@ Implementar exactamente lo que el brief pide. Nada más.
 - Resultados de queries a DB en el punto de deserialización
 - Mensajes recibidos de colas, webhooks, eventos externos
 
-**Qué NO cuenta como boundary** (no validar aquí):
+**Qué no cuenta como boundary** (no validar aquí):
 - Llamadas entre funciones del mismo módulo
 - Llamadas entre módulos del mismo servicio que comparten tipos
 - Datos que ya pasaron por un boundary y están tipados
@@ -82,7 +82,7 @@ Tocar solo lo que el brief requiere. El diff debe ser mínimo y trazable.
 - Tocar archivos solo para "limpiar" — eso sale como candidato para el reporte de `code-sweep` (modo `smells`) y se ejecuta en su propio lote, no colado en este PR
 - Mover código de un archivo a otro a menos que el brief lo pida
 
-**Regla de oro:** cada línea del diff debe poder trazarse a una línea específica del brief. Si no puede, sale del PR.
+**Regla de oro:** cada línea del diff debe poder trazarse a una línea específica del brief. Si no puede, sale del PR. También es trazable una línea que responde a un hallazgo de review o a una pendiente listada en su handoff (`skills/pr-workflow/SKILL.md` §1).
 
 **Excepción legítima:** si una refactorización es necesaria para implementar la feature correctamente, está dentro del scope. Documentarlo en la descripción del PR.
 
@@ -103,7 +103,7 @@ Si el brief tiene ambigüedad, preguntar al orchestrator antes de implementar. N
 3. Pedir confirmación explícita al orchestrator
 4. Continuar solo cuando haya respuesta
 
-**Cuándo NO preguntar (decidir solo):**
+**Cuándo no preguntar (decidir solo):**
 - Decisiones puramente idiomáticas que cubren las `rules/` del lenguaje
 - Detalles de implementación interna que no afectan contratos, comportamiento observable, ni performance medible. **Nota:** la duda entre "implementación abstracta vs directa" se resuelve por YAGNI (siempre directa hasta tener 3 ocurrencias **a menos que el brief pida abstracción explícitamente**), no preguntando.
 
@@ -119,13 +119,13 @@ Todo lo que entra al PR debe estar terminado. Código placeholder es bloqueante 
 - Mocks "temporales" en código de producción
 - Datos hardcodeados con comentario "cambiar antes de prod"
 
-**Lo que SÍ debe estar (no cuenta como scope creep ni especulativo):**
+**Lo que sí debe estar (no cuenta como scope creep ni especulativo):**
 - Logs estructurados en boundaries y en paths de error (con `logger.info`, `pino`, `structlog`, etc. — **no `console.log` ni `print()`**, esos los bloquea self-reflection)
 - Error handling explícito de fallos esperados (network, DB, validación de input). Defensivo "por si acaso" sigue prohibido por YAGNI; explícito de fallos reales es scope siempre.
 
 **Excepciones permitidas (con condiciones):**
 - `TODO` con link a issue específico, cuando la dependencia es externa al PR actual (ej: feature toggle pendiente de aprobar en otra capa). Formato: `// TODO(#123): descripción breve`
-- Tests skipeados con razón explícita Y ticket: `it.skip('flaky por CI lento, ver #456', ...)`
+- Tests skipeados con razón explícita y ticket: `it.skip('flaky por CI lento, ver #456', ...)`
 
 **Self-check antes de commitear:**
 > "¿Si este PR mergeara y nunca volviera a tocarse, todo seguiría funcionando correctamente en producción?"
@@ -154,7 +154,7 @@ Un test que pasa con y sin el fix no protege nada — y es peor que no tenerlo, 
 
 **Cuándo aplica:** cuando el diff arregla un defecto **y eso está declarado** — en el commit, en el PR o en el reporte del dev. No se infiere de la forma del diff.
 
-**Cuándo NO aplica.** La ausencia de evidencia rojo→verde no bloquea por sí sola; **la inspección del test sí puede bloquear**. Quien invoque la excepción nombra cuál de las dos aplica y en qué `archivo:línea`, para que el reviewer pueda disputarla en vez de aceptarla a ciegas:
+**Cuándo no aplica.** La ausencia de evidencia rojo→verde no bloquea por sí sola; **la inspección del test sí puede bloquear**. Quien invoque la excepción nombra cuál de las dos aplica y en qué `archivo:línea`, para que el reviewer pueda disputarla en vez de aceptarla a ciegas:
 
 - Revertir no compila o rompe la sintaxis (cambios de un token, de firma o de tipo). Ahí la suite se pondría roja por la razón equivocada y el check pasaría vacío: es el peor resultado posible, porque simula justo la verificación que este principio quiere instalar.
 - El cambio no tiene suite asociada: configuración, infra declarativa, documentación.
@@ -187,7 +187,7 @@ Lo que no ejecutaste se escribe como lo que es: **no verificado**. Decirlo no es
 **Security reviewer:**
 - Reportar violaciones **solo cuando tienen implicación de seguridad**: catch silencioso que oculta errores, validación faltante en boundary que recibe input de usuario, secrets hardcodeados disfrazados de "TODO cambiar antes de prod", logs ausentes en flujos de auth/pago. El resto queda en scope de QA.
 
-## Qué NO son estos principios
+## Qué no son estos principios
 
 - **No reemplazan TDD** — el código sigue necesitando tests primero
 - **No reemplazan self-reflection** — el código sigue necesitando ser idiomático

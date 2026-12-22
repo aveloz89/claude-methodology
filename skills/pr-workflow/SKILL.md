@@ -8,7 +8,7 @@ argument-hint: "[número de PR, si es sobre uno existente]"
 
 # PR Workflow
 
-Proceso para crear, reviewear y mergear pull requests. Aplica a TODOS los proyectos.
+Proceso para crear, reviewear y mergear pull requests. Aplica a todos los proyectos.
 
 Las reglas de la sección "PR y merge" de `~/.claude/CLAUDE.md` (un PR por objetivo con commits atómicos por tarea, review antes del merge según el tier, el merge lo confirma el usuario, con CI en rojo no hay merge) se cargan en toda sesión. Este documento tiene el detalle operativo.
 
@@ -18,9 +18,9 @@ Varias fases que persiguen el mismo objetivo viajan en **un solo PR**, con **un 
 
 **Cómo aplicar:** un branch por objetivo, no por fase; las fases se acumulan ahí como series de commits atómicos. El PR body lista las fases con un párrafo cada una, para que el reviewer navegue commit por commit.
 
-**Cuándo SÍ separar en PRs distintos** (cualquiera de estas basta):
+**Cuándo sí separar en PRs distintos** (cualquiera de estas basta):
 
-- **Refactor y feature nunca se mezclan.** Sigue siendo intocable: un refactor colateral dentro de un PR de feature hace irrevisable el diff.
+- **Refactor y feature nunca se mezclan.** Sigue siendo intocable: un refactor colateral dentro de un PR de feature hace irrevisable el diff. Un fix que pide un review, o que está listado en el handoff de un review, no cuenta como refactor colateral, aunque toque código fuera del diff (§2).
 - El trabajo es **genuinamente independiente y shippeable solo** — podría ir a `dev` sin lo demás.
 - El diff se vuelve irrevisable: **>1000 LoC de naturaleza mixta que el PR body no logra agrupar de forma navegable**; el número de commits atómicos no es señal de corte.
 - Una fase **depende del review de la anterior** para decidir su alcance. Si el feedback puede cambiar lo que viene, no lo adelantes.
@@ -30,28 +30,28 @@ Varias fases que persiguen el mismo objetivo viajan en **un solo PR**, con **un 
 
 ## 2. Review dual local antes del push (Fase 2.6)
 
-Al terminar docs (Fase 2.5), lanzar **security-reviewer + qa** (qa-frontend y/o qa-backend según lo que toque el diff) **sobre el diff local (`git diff <base>...HEAD`), en paralelo automáticamente, sin pedir confirmación al usuario** — ANTES del push y de crear el PR. Las rondas de fixes ocurren sin pushear nada: **el PR nace revisado** y el caso normal cuesta un solo run de CI.
+Al terminar docs (Fase 2.5), lanzar **security-reviewer + qa** (qa-frontend y/o qa-backend según lo que toque el diff) **sobre el diff local (`git diff <base>...HEAD`), en paralelo automáticamente, sin pedir confirmación al usuario** — antes del push y de crear el PR. Las rondas de fixes ocurren sin pushear nada: **el PR nace revisado** y el caso normal cuesta un solo run de CI.
 
 **Cuándo y cómo lanzar:** en el mismo turn donde cierro Fase 2.5 (docs commiteado), lanzo los agents en paralelo (single message, multiple Agent calls). Son subagentes locales: leen el working tree con `git diff <base>...HEAD` — no necesitan el branch pusheado ni número de PR. Reporto findings al usuario después (detalle operativo — presupuesto, paquete de contexto, registro — en `rulebooks/orchestrator-runbook.md`, Fase 2.6).
 
-**Tier `liviano` (review simple):** en lugar del par `security-reviewer` + `qa-*`, un `Agent` general-purpose fresco (paquete mínimo: repo, rango `<base>...<branch>`, nivel de esfuerzo de la sesión) invoca la skill nativa `code-review` con la tool `Skill` sobre ese rango, sin `--fix` (es read-only; los fixes los aplica el orchestrator dentro de su límite de edición directa o un lote de dev), y devuelve los hallazgos como texto. Desde el subagente la skill corre como fork aislado y recibe solo `args` (verificado el 2026-10-29 en la app de escritorio); invocada directamente por el orchestrator en la app se carga inline y el review no es independiente (#106). Se espera el informe del subagente antes de tocar el árbol. `security-reviewer` se suma, con el handoff habitual, solo si el diff toca las señales 1, 4 u 8 del runbook (auth y autorización, crypto, secrets, pagos, PII, CORS/cookies/headers; hooks, permisos, CI, settings del harness o `.claude/agent-memory/`; input externo que construye comandos, queries o rutas, o que se deserializa). El registro en `.planning/reviews/<slug>.md` y el cierre (`phases.review = done` + `review_sha = HEAD`) son los mismos, así que `post-pr-create.sh` no cambia. Si no hay tool `Agent`, o el subagente informa que no tiene `Skill` o que `code-review` no existe o está deshabilitada (`-p`, entornos sin feature flags), se lanza `qa-backend` o `qa-frontend` según la capa tocada, con el handoff de siempre: un solo review, read-only. Si el diff cambia algo que se ve o una acción que guarda, crea, envía o borra, el fork de `code-review` no puede juzgar la evidencia (recibe solo rango y nivel): antes de lanzar el review, el orchestrator verifica que exista `evidencia.md` en `.planning/capturas/<slug>/` del checkout principal (ruta absoluta si se trabaja en worktree; la produce quien edita: `agents/frontend-dev.md`) y lanza además `qa-frontend`, con el handoff de siempre, que es quien la juzga: `SIN EVIDENCIA` bloquea igual que en el tier completo.
+**Tier `liviano` (review simple):** en lugar del par `security-reviewer` + `qa-*`, un `Agent` general-purpose fresco (paquete mínimo: repo, rango `<base>...<branch>`, nivel de esfuerzo de la sesión) invoca la skill nativa `code-review` con la tool `Skill` sobre ese rango, sin `--fix` (es read-only; los fixes los aplica el orchestrator, y si con ellos el PR supera el tamaño del tier escala a `completo`), y devuelve los hallazgos como texto. Desde el subagente la skill corre como fork aislado y recibe solo `args` (verificado el 2026-10-29 en la app de escritorio); invocada directamente por el orchestrator en la app se carga inline y el review no es independiente (#106). Se espera el informe del subagente antes de tocar el árbol. `security-reviewer` se suma, con el handoff habitual, solo si el diff toca las señales 1, 4 u 8 del runbook (auth y autorización, crypto, secrets, pagos, PII, CORS/cookies/headers; hooks, permisos, CI, settings del harness o `.claude/agent-memory/`; input externo que construye comandos, queries o rutas, o que se deserializa). El registro en `.planning/reviews/<slug>.md` y el cierre (`phases.review = done` + `review_sha = HEAD`) son los mismos, así que `post-pr-create.sh` no cambia. Si no hay tool `Agent`, o el subagente informa que no tiene `Skill` o que `code-review` no existe o está deshabilitada (`-p`, entornos sin feature flags), se lanza `qa-backend` o `qa-frontend` según la capa tocada, con el handoff de siempre: un solo review, read-only. Si el diff cambia algo que se ve o una acción que guarda, crea, envía o borra, el fork de `code-review` no puede juzgar la evidencia (recibe solo rango y nivel): antes de lanzar el review, el orchestrator verifica que exista `evidencia.md` en `.planning/capturas/<slug>/` del checkout principal (ruta absoluta si se trabaja en worktree; la produce quien edita: `agents/frontend-dev.md`) y lanza además `qa-frontend`, con el handoff de siempre, que es quien la juzga: `SIN EVIDENCIA` bloquea igual que en el tier completo.
 
-**Si hay blockers:** los fixea el dev correspondiente en el MISMO branch, sin push; re-corro solo los reviewers que marcaron issues, acotados al delta local; avanzo a Fase 2.7 solo cuando todo verde.
+**Si hay blockers:** los fixea el dev correspondiente (en `liviano`, el orchestrator) en el mismo branch, sin push; re-corro solo los reviewers que marcaron issues, acotados al delta local (excepción para `security-reviewer`, abajo); avanzo a Fase 2.7 solo cuando todo verde.
 
-**Sugerencias no bloqueantes: aplicarlas antes del push.**
-Cuando un reviewer marca sugerencias (no bloqueantes) que son baratas, sin riesgo y trazables al scope del diff, aplicarlas en el MISMO branch antes del push inicial — no diferirlas ni solo anotarlas. Las que cambien comportamiento, requieran decisión de diseño, o sean scope de otra fase, NO se aplican: se anotan como issue o handoff en `.planning/STATE.md`. Después de aplicar, re-correr solo el reviewer que las marcó (o los tests si es cambio menor). Fixes, sugerencias aplicadas y registro del review viajan en el push inicial. Las propuestas `### Memoria` de los reviewers las vuelca el orchestrator en `.claude/agent-memory/methodology-<agente>/` (runbook, Fase 2.6, paso 6).
+**Lo que sale en un review se arregla en el mismo PR.**
+Bloqueantes y sugerencias se aplican en el mismo branch antes del push inicial (con el PR ya abierto, en el push consolidado de la ronda), aunque agranden el PR o toquen código fuera del diff. No se anotan como follow-up ni se abre un issue por iniciativa propia: un hallazgo estacionado es trabajo que el usuario tiene que volver a pedir. Si un hallazgo no cabe (revierte una decisión de diseño ya tomada, o es un proyecto aparte, como un refactor grande), se pregunta antes con `AskUserQuestion`, con «arreglar ahora» como opción recomendada y el costo de cada opción en una línea; el issue se crea solo si el usuario elige diferir. El issue de una vulnerabilidad diferida lleva la label `security` y la prioridad que fijó el reviewer; si el usuario decide no arreglar ni diferir un hallazgo, la razón queda en el body del PR. Después de aplicar, re-correr solo el reviewer que las marcó (o los tests si es cambio menor). Excepción a ese «solo»: si un fix toca las señales 1, 4 u 8 del runbook, `security-reviewer` se re-corre también sobre ese delta, aunque no haya marcado nada. Fixes, sugerencias aplicadas y registro del review viajan en el push inicial. Las propuestas `### Memoria` de los reviewers las vuelca el orchestrator en `.claude/agent-memory/methodology-<agente>/` (runbook, Fase 2.6, paso 6).
 
-**Post-PR solo hay re-reviews condicionales** (Fase 3): únicamente si CI obligó fixes que cambian código ya revisado — acotados al delta del fix, re-lanzando solo los reviewers de la capa afectada. Si CI pasó a la primera, no se relanza nada.
+**Post-PR solo hay re-reviews condicionales** (Fase 3): únicamente si CI obligó fixes que cambian código ya revisado — acotados al delta del fix, re-lanzando solo los reviewers de la capa afectada (excepción para `security-reviewer`, arriba: vale también para un fix de CI). Si CI pasó a la primera, no se relanza nada.
 
 El usuario sigue siendo el checkpoint del **merge** (sección "PR y merge" de `~/.claude/CLAUDE.md`: el merge lo confirma el usuario), no de cada pulido.
 
 El checklist de infraestructura que el security-reviewer debe correr (rate limiting, shell injection, prototype pollution, reflected input) vive en `agents/security-reviewer.md`, en el prompt del agente que lo ejecuta.
 
-**Caso remoto (excepción):** si un reviewer corre en un entorno cloud/aislado que necesita clonar el repo, está permitido pushear el branch **sin crear PR** antes del review, con esta **condición verificable**: ningún workflow del repo dispara con `on: push` sobre branches que matcheen `feature/*`/`hotfix/*` (verificar con grep de los triggers en `.github/workflows/*.yml` antes del push; bajo el scaffold de `new-project` se cumple siempre). Flujo: push del branch (0 runs) → review remoto → fixes locales → push de fixes (0 runs) → `gh pr create` (primer y único run). Si la condición NO se cumple: corregir el trigger (filtro de branches) o caer al modo local — nunca pagar runs por review. El default del flujo es siempre el modo local.
+**Caso remoto (excepción):** si un reviewer corre en un entorno cloud/aislado que necesita clonar el repo, está permitido pushear el branch **sin crear PR** antes del review, con esta **condición verificable**: ningún workflow del repo dispara con `on: push` sobre branches que matcheen `feature/*`/`hotfix/*` (verificar con grep de los triggers en `.github/workflows/*.yml` antes del push; bajo el scaffold de `new-project` se cumple siempre). Flujo: push del branch (0 runs) → review remoto → fixes locales → push de fixes (0 runs) → `gh pr create` (primer y único run). Si la condición no se cumple: corregir el trigger (filtro de branches) o caer al modo local — nunca pagar runs por review. El default del flujo es siempre el modo local.
 
 ### Verificación E2E real obligatoria en PRs a main (pre-release)
 
-La verificación E2E completa (suite Playwright + flujos en navegador real) es obligatoria y bloqueante **solo en PRs a `main`** (pre-release). En PRs de feature a `dev` NO se corre E2E por default — basta con security + qa + tests unitarios + build. Razón: el ciclo dev es más ágil sin el gate más caro; la suite E2E se actualiza y corre una sola vez por release, contra el acumulado.
+La verificación E2E completa (suite Playwright + flujos en navegador real) es obligatoria y bloqueante **solo en PRs a `main`** (pre-release). En PRs de feature a `dev` no se corre E2E por default — basta con security + qa + tests unitarios + build. Razón: el ciclo dev es más ágil sin el gate más caro; la suite E2E se actualiza y corre una sola vez por release, contra el acumulado.
 
 Consecuencia aceptada: la suite `e2e/` puede quedar temporalmente desactualizada respecto a `dev` entre releases; ponerla al día es parte del PR a `main` (lote del e2e-runner, bloqueante ahí). El usuario puede seguir invocando E2E puntual en dev cuando lo pida explícitamente.
 
@@ -59,13 +59,13 @@ Para el PR a main:
 
 Antes de aprobar el merge a main de cambios que tocan UI (componentes, páginas, flujos de usuario), **ejecutar el flujo real en un navegador contra el backend levantado** — no basta con tests unitarios ni con verificación por `curl`.
 
-**Por qué es obligatorio:** los tests de frontend mockean `fetch` y corren en jsdom, que NO renderiza CSS, NO aplica `@media`/`@page`, NO ejecuta las reglas nativas de `<dialog>`/top-layer, y NO negocia `Content-Type` real con el servidor. La "verificación en vivo por `curl`" ejercita la API pero nunca la UI. Ejemplos de bugs que ningún test unitario ve: un modal que no cierra por CSS sin scope a `[open]`, un POST sin body con `Content-Type: application/json` que el servidor rechaza, y un test que afirma renderizar un botón que en el DOM real no está.
+**Por qué es obligatorio:** los tests de frontend mockean `fetch` y corren en jsdom, que no renderiza CSS, no aplica `@media`/`@page`, no ejecuta las reglas nativas de `<dialog>`/top-layer, y no negocia `Content-Type` real con el servidor. La "verificación en vivo por `curl`" ejercita la API pero nunca la UI. Ejemplos de bugs que ningún test unitario ve: un modal que no cierra por CSS sin scope a `[open]`, un POST sin body con `Content-Type: application/json` que el servidor rechaza, y un test que afirma renderizar un botón que en el DOM real no está.
 
 **Cómo aplicar:** preferente, invocar `e2e-runner` sobre el flujo del PR (crea/corre tests Playwright contra los servicios en Docker), bloqueante si falla; mínimo, manejar el flujo en un navegador real contra `docker compose up` — happy path + mutaciones, confirmadas en el DOM real, no en screenshot. Si algo no se ve como el código dice, reiniciar el contenedor de frontend (HMR/service worker sirven módulos viejos) y re-verificar antes de escalar. Restaurar datos de seed si la verificación ensució el entorno de dev.
 
 Si el PR a `main` toca UI, además corre la auditoría UX pre-release (`ui-ux` en modo audit; un hallazgo P1 bloquea el merge): runbook, "Auditoría UX pre-release".
 
-**Qué NO requiere E2E real:** PRs sin superficie de UI (backend puro, migraciones, docs, config). Ahí basta con tests + la verificación en vivo por `curl`/API que ya hacen los devs.
+**Qué no requiere E2E real:** PRs sin superficie de UI (backend puro, migraciones, docs, config). Ahí basta con tests + la verificación en vivo por `curl`/API que ya hacen los devs.
 
 ## 3. Presupuesto de CI (repos privados)
 
@@ -73,7 +73,7 @@ Los minutos de Actions son finitos; el flujo minimiza runs sin sacrificar los ga
 
 ### 3.1 Docs viaja en el push inicial
 
-El agente `docs` se invoca **después del último lote y ANTES del push + PR** (Fase 2.5). Lee el diff local, commitea al branch y NO pushea — viaja en el push inicial junto con el review (Fase 2.6). Evita un run de CI extra solo por documentación.
+El agente `docs` se invoca **después del último lote y antes del push + PR** (Fase 2.5). Lee el diff local, commitea al branch y no pushea — viaja en el push inicial junto con el review (Fase 2.6). Evita un run de CI extra solo por documentación.
 
 ### 3.2 Un push por ronda de review post-PR, nunca por fix
 
@@ -85,7 +85,7 @@ Cuando CI falla, el dev debe **reproducir el check fallido localmente y verlo pa
 
 ### 3.4 Scans pesados solo en pre-release + schedule
 
-CodeQL, Semgrep y dependency-audit **NO corren en PRs a `dev`** — ahí solo lint + tests + build. Corren en PRs a `main` (pre-release, bloqueantes — los jobs de `security.yml` deben estar en `required_status_checks.contexts` de `main`) y en schedule semanal (cron) sobre `dev` con checkout `ref: dev` explícito. El `security-reviewer` (agente) sigue revisando cada cambio pre-push en Fase 2.6, así que ningún PR entra a `dev` sin revisión de seguridad — solo el scan automatizado caro se mueve al release.
+CodeQL, Semgrep y dependency-audit **no corren en PRs a `dev`** — ahí solo lint + tests + build. Corren en PRs a `main` (pre-release, bloqueantes — los jobs de `security.yml` deben estar en `required_status_checks.contexts` de `main`) y en schedule semanal (cron) sobre `dev` con checkout `ref: dev` explícito. El `security-reviewer` (agente) sigue revisando cada cambio pre-push en Fase 2.6, así que ningún PR entra a `dev` sin revisión de seguridad — solo el scan automatizado caro se mueve al release.
 
 **Respuesta a hallazgos del scan semanal**: HIGH/CRITICAL → issue inmediato (label `security`), prioritario en la siguiente sesión, y bloquea el próximo PR a `main` hasta resolverlo o suprimirlo como falso positivo. Findings menores → issue de triage agrupado, deuda.
 
@@ -100,7 +100,7 @@ Todo workflow de Actions debe tener:
 
 ### 3.6 Branch protection: `dev` sin up-to-date, `main` estricto
 
-- **`dev`**: status checks obligatorios, **SIN** "require branches to be up to date". Mergear un PR no invalida los demás en cola → desaparece el loop `update-branch → CI re-run` por PR.
+- **`dev`**: status checks obligatorios, **sin** "require branches to be up to date". Mergear un PR no invalida los demás en cola → desaparece el loop `update-branch → CI re-run` por PR.
 - **`main`**: estricto completo (checks + up-to-date). Los PRs a `main` son releases: ahí la combinación exacta sí se testea antes de mergear, y son pocos.
 
 **Mitigación del riesgo en `dev`:** un conflicto semántico entre dos PRs (cada uno verde por separado, rotos combinados) se detecta minutos después del merge porque `ci.yml` también corre en push a `dev`. `dev` es rama de integración — romperla un rato es tolerable y el fix es barato.

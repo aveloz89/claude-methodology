@@ -75,6 +75,12 @@ frontmatter_value() {
   frontmatter_block "$1" | grep -E "^$2:" | head -1 | sed -E "s/^$2:[[:space:]]*//; s/^\"(.*)\"\$/\1/"
 }
 
+# has_effort_high <file>: el frontmatter declara effort: high. Un campo
+# ausente falla: el harness lo ignora en silencio.
+has_effort_high() {
+  [ "$(frontmatter_value "$1" "effort")" = "high" ]
+}
+
 word_in_list() {
   local word="$1" list="$2"
   for w in $list; do [ "$w" = "$word" ] && return 0; done
@@ -123,6 +129,13 @@ if ! word_in_list "$sandbox_memory" "$ALLOWED_MEMORY"; then
   pass "el lint detecta memory=$sandbox_memory fuera del enum en el sandbox"
 else
   fail "el lint no detectó memory=$sandbox_memory como inválido en el sandbox"
+fi
+
+TOTAL=$((TOTAL + 1))
+if ! has_effort_high "$SANDBOX_AGENT"; then
+  pass "el lint detecta un agente sin effort en el sandbox"
+else
+  fail "el lint no detectó el effort ausente en el sandbox"
 fi
 rm -f "$SANDBOX_AGENT"
 
@@ -215,21 +228,12 @@ for agent_file in "$AGENTS_DIR"/*.md; do
 done
 
 echo ""
-echo "--- effort: high solo en qa-frontend y qa-backend (decisión D-05) ---"
+echo "--- effort: high en todos los agentes (D-39) ---"
 
 for agent_file in "$AGENTS_DIR"/*.md; do
   agent_name="$(basename "$agent_file" .md)"
-  effort_value=$(frontmatter_value "$agent_file" "effort")
-  case "$agent_name" in
-    qa-frontend|qa-backend)
-      check "$([ "$effort_value" = "high" ] && echo 0 || echo 1)" \
-        "$agent_name: effort=high"
-      ;;
-    *)
-      check "$([ -z "$effort_value" ] && echo 0 || echo 1)" \
-        "$agent_name: sin effort (default)${effort_value:+ (encontrado: $effort_value)}"
-      ;;
-  esac
+  check "$(has_effort_high "$agent_file" && echo 0 || echo 1)" \
+    "$agent_name: effort=high"
 done
 
 echo ""
