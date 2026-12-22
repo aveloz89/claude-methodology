@@ -320,6 +320,101 @@ else
   FAIL=$((FAIL + 1))
 fi
 
+# Formas de morir o salir con otro código sin escribir "exit": "set -e"/"set -u"
+# (también "-o errexit|nounset" y agrupadas, ej. "-euo"), "exec" como comando y
+# "trap". Se aplica a los guards y a sus dos libs. Es texto: marca cualquier
+# "trap", aunque esté dentro de un subshell.
+bad_guard_constructs() {
+  awk '
+    /^[[:space:]]*#/ { next }
+    {
+      bad = 0
+      # Palabra en posición de comando: inicio de línea, tras un separador o tras then/do/else.
+      cmd = "(^|[;&|({]|(^|[[:space:]])(then|do|else))[[:space:]]*"
+      if ($0 ~ (cmd "(exec|trap)([[:space:]]|$)")) bad = 1
+      rest = $0
+      while (match(rest, cmd "set[[:space:]]+")) {
+        rest = substr(rest, RSTART + RLENGTH)
+        args = rest
+        sub(/[;&|)].*/, "", args)
+        n = split(args, a, /[[:space:]]+/)
+        for (i = 1; i <= n; i++) {
+          if (a[i] == "--") break
+          if (a[i] ~ /^-[A-Za-z]*[eu]/) bad = 1
+          if (a[i] ~ /^-[A-Za-z]*o$/ && a[i + 1] ~ /^(errexit|nounset)$/) bad = 1
+        }
+      }
+      if (bad) print FILENAME ":" FNR ": " $0
+    }
+  ' "$@"
+}
+
+# La última línea ejecutable de cada guard es "exit 0": sin ella el script sale
+# con el estado del último comando (un "false" final sale con 1 y bloquea todo).
+bad_guard_ending() {
+  local f last
+  for f in "$@"; do
+    last=$(awk '!/^[[:space:]]*(#|$)/ { line = $0 } END { print line }' "$f") || return 1
+    [[ "$last" =~ ^exit\ 0([[:space:]]+#.*)?$ ]] || echo "$f: $last"
+  done
+}
+
+GUARD_SCRIPTS=("$HOOKS_DIR/block-admin-merge.sh" "$HOOKS_DIR/block-force-push.sh" "$HOOKS_DIR/block-hard-reset.sh" "$HOOKS_DIR/pre-push-guard.sh" "$HOOKS_DIR/pre-merge-check.sh")
+TOTAL=$((TOTAL + 1))
+if BAD_CONSTRUCTS=$(bad_guard_constructs "${GUARD_FILES[@]}" "$HOOKS_DIR/lib/suite-runner.sh") && [ -z "$BAD_CONSTRUCTS" ]; then
+  echo -e "${GREEN}PASS${NC}: los guards y sus libs no usan set -e/-u, exec ni trap"
+  PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: set -e/-u, exec o trap en un guard o su lib (o no se pudo leer):"
+  echo "$BAD_CONSTRUCTS"
+  FAIL=$((FAIL + 1))
+fi
+
+TOTAL=$((TOTAL + 1))
+if BAD_ENDINGS=$(bad_guard_ending "${GUARD_SCRIPTS[@]}") && [ -z "$BAD_ENDINGS" ]; then
+  echo -e "${GREEN}PASS${NC}: la última línea ejecutable de cada guard es exit 0"
+  PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: guard cuya última línea ejecutable no es exit 0:"
+  echo "$BAD_ENDINGS"
+  FAIL=$((FAIL + 1))
+fi
+
+# Sandbox: líneas 1-12 prohibidas, 13 en adelante permitidas.
+SANDBOX_GUARD=$(mktemp)
+printf '%s\n' 'set -e' 'set -u' 'set -euo pipefail' 'set -f -e' 'set -o errexit' \
+  '  set -o nounset' 'x && set -eu' 'exec "$0"' 'foo || exec bash x' \
+  "trap 'exit 0' EXIT" '  trap cleanup ERR' 'if true; then set -Ee; fi' \
+  'set -f' 'set +e' 'set -m' 'set -o pipefail' 'set -- $rest -e' '# set -e' \
+  "RE='(env|exec|sudo)'" 'RE2="exec(\s+-a)"' 'unset -v e' 'echo "sin set -e aqui"' > "$SANDBOX_GUARD"
+SANDBOX_HITS=$(bad_guard_constructs "$SANDBOX_GUARD" | sed 's/^[^:]*:\([0-9]*\):.*/\1/' | tr '\n' ' ')
+TOTAL=$((TOTAL + 1))
+if [ "$SANDBOX_HITS" = "1 2 3 4 5 6 7 8 9 10 11 12 " ]; then
+  echo -e "${GREEN}PASS${NC}: el check detecta set -e/-u, exec y trap y deja pasar las formas permitidas (sandbox)"
+  PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: el check marcó las líneas \"$SANDBOX_HITS\" (esperado \"1 a 12\")"
+  FAIL=$((FAIL + 1))
+fi
+
+# Sandbox de la última línea: termina en false, sin exit, exit 0 indentado
+# dentro de un if (todos mal) y exit 0 seguido de comentarios (bien).
+SANDBOX_DIR=$(mktemp -d)
+printf '%s\n' 'echo x' 'false' > "$SANDBOX_DIR/false.sh"
+printf '%s\n' 'exit 0' 'guard_x' > "$SANDBOX_DIR/sin-exit.sh"
+printf '%s\n' 'if x; then' '  exit 0' 'fi' > "$SANDBOX_DIR/dentro-if.sh"
+printf '%s\n' 'echo x' 'exit 0' '' '# fin' > "$SANDBOX_DIR/bien.sh"
+SANDBOX_ENDINGS=$(bad_guard_ending "$SANDBOX_DIR/false.sh" "$SANDBOX_DIR/sin-exit.sh" "$SANDBOX_DIR/dentro-if.sh" "$SANDBOX_DIR/bien.sh" | sed 's/:.*//;s|.*/||' | tr '\n' ' ')
+rm -rf "$SANDBOX_DIR" "$SANDBOX_GUARD"
+TOTAL=$((TOTAL + 1))
+if [ "$SANDBOX_ENDINGS" = "false.sh sin-exit.sh dentro-if.sh " ]; then
+  echo -e "${GREEN}PASS${NC}: el check detecta un guard que termina en false o sin exit 0 (sandbox)"
+  PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: el check de la última línea marcó \"$SANDBOX_ENDINGS\""
+  FAIL=$((FAIL + 1))
+fi
+
 echo ""
 echo "--- global/CLAUDE.md: la suite de tests bloquea el push, no corre en background ---"
 
