@@ -75,7 +75,7 @@ Para cada violación, decidir su categoría:
 
 ### 6. Reportar las violaciones no resueltas
 
-Las **controvertidas** y las **legacy** no se arreglan, y no abres issues por tu cuenta: las listas en tu reporte de lote, bajo `## Self-reflection — pendientes`, y el orchestrator decide con la skill `pr-workflow`, §2.
+Las **controvertidas** y las **legacy** no se arreglan, y no abres issues por tu cuenta: las listas en tu reporte de lote, bajo `## Self-reflection — pendientes`, y el orchestrator decide con la skill `pr-workflow`, §2. En `liviano` no hay reporte de lote: quien edita es el orchestrator, y sus pendientes van al registro de review y al reporte de fase.
 
 **Campos mínimos de cada violación** (son los del issue, si se llega a crear):
 

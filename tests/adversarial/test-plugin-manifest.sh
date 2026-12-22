@@ -2343,15 +2343,10 @@ assert_not_contains "$DEV_COMMON" 'crear issues para el resto' "dev-common §4: 
 assert_contains "$DEV_COMMON" 'listar el resto en tu reporte de lote, bajo `## Self-reflection — pendientes`' "dev-common §4: el resto va en el reporte de lote"
 assert_contains "$RUNBOOK" '`## Self-reflection — pendientes` si un diferido quedó sin issue' "runbook Fase 2.7: el body del PR solo lleva los diferidos sin issue"
 
-RUNBOOK_TIER=$(extract_section "$RUNBOOK" "## Tier del flujo")
-assert_section_contains "$RUNBOOK_TIER" 'En `liviano`, donde el flujo diga «el dev correspondiente» o «lote de fix».*lo hace el orchestrator' "runbook Tier del flujo: en liviano, lo del dev y los lotes de fix lo hace el orchestrator"
-
 # --- Pendientes de self-reflection: se resuelven antes del review ---
 echo "--- Pendientes de self-reflection: se resuelven antes del review ---"
 
 QA_ONLY_SECTION=$(extract_section "$REVIEWER_COMMON" '## 8. Solo QA (`qa-backend`, `qa-frontend`)')
-assert_section_contains "$QA_ONLY_SECTION" 'no es bloqueante por self-reflection si está en un issue abierto.*o si el handoff del review la lista como pendiente resuelta' "reviewer-common §8: un issue abierto o el handoff del review evitan el bloqueo"
-assert_section_contains "$QA_ONLY_SECTION" 'la arregló el orchestrator, o el usuario la difirió y hay issue' "reviewer-common §8: qué es una pendiente resuelta"
 assert_section_contains "$QA_ONLY_SECTION" 'ninguno de esos lugares.*\*\*bloqueante\*\*: el dev se saltó self-reflection' "reviewer-common §8: solo lo no documentado bloquea"
 assert_contains "$RUNBOOK" '^1\. Antes de clasificar, resuelve la lista `## Self-reflection — pendientes` de los reportes de lote.*`pr-workflow`, §2' "runbook Fase 2.6 paso 1: las pendientes se resuelven antes de lanzar el review"
 assert_contains "$RUNBOOK" '^2\..*Paquete de contexto:.*las pendientes que quedaron diferidas, con su issue' "runbook Fase 2.6 paso 2: los reviewers reciben lo diferido"
@@ -2438,6 +2433,27 @@ assert_contains "$PR_WORKFLOW_SKILL" 'es un proyecto aparte, como un refactor gr
   "pr-workflow §2: un refactor grande es proyecto aparte y se pregunta antes"
 assert_contains "$REVIEWER_COMMON" '^Severidad: scope creep severo.*Un fix que pidió un review no es scope creep (`skills/pr-workflow/SKILL.md` §1)' \
   "reviewer-common §8: un fix pedido por un review no es scope creep"
+
+# Q3: la pendiente que evita el bloqueo es la diferida, con issue o anotada.
+assert_section_contains "$QA_ONLY_SECTION" 'no es bloqueante por self-reflection si está en un issue abierto.*o si el handoff del review la lista como diferida por el usuario, con su issue o, si no se pudo crear, anotada ahí' \
+  "reviewer-common §8: un issue abierto o una diferida del handoff evitan el bloqueo"
+assert_section_contains "$QA_ONLY_SECTION" 'Una pendiente arreglada ya no está en el diff' \
+  "reviewer-common §8: lo arreglado no se lista"
+assert_not_contains "$REVIEWER_COMMON" 'la arregló el orchestrator' "reviewer-common §8: no atribuye los fixes al orchestrator"
+assert_contains "$RUNBOOK" 'las pendientes que quedaron diferidas, con su issue (o la nota de que no se pudo crear)' \
+  "runbook Fase 2.6 paso 2: la diferida sin issue también va en el handoff"
+
+# S4: en liviano no hay reporte de lote.
+assert_contains "$SELF_REFLECTION" 'En `liviano` no hay reporte de lote: quien edita es el orchestrator, y sus pendientes van al registro de review y al reporte de fase' \
+  "self-reflection paso 6: destino de las pendientes en liviano"
+assert_contains "$RUNBOOK" '^1\. Antes de clasificar.*en `liviano` no hay reporte de lote.*`rules/self-reflection\.md`, paso 6' \
+  "runbook Fase 2.6 paso 1: en liviano remite a self-reflection paso 6"
+
+# Q4: cualquier asignación a un dev recae en el orchestrator en liviano.
+TIER_LIVIANO=$(grep -F 'En `liviano`, todo lo que el flujo asigna a un dev' "$RUNBOOK" || true)
+for who in 'el dev correspondiente' 'dev del PR' 'dev del servicio' 'dev original' 'dev del lote afectado' 'dev de la capa' 'lote de fix'; do
+  assert_section_contains "$TIER_LIVIANO" "«$who».*lo hace el orchestrator" "runbook Tier del flujo: en liviano, «$who» es el orchestrator"
+done
 
 # --- /code-sweep tests ---
 
