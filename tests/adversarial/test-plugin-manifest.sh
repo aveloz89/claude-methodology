@@ -2589,6 +2589,14 @@ fi
 assert_contains "$RUNBOOK" '^2\..*Paquete de contexto:.*las pendientes de self-reflection que se arreglaron + las pendientes que quedaron diferidas' \
   "runbook Fase 2.6 paso 2: el paquete lleva las pendientes arregladas y las diferidas"
 
+# N1: un fix que toca las señales 1, 4 u 8 vuelve a pasar por security-reviewer.
+assert_contains "$PR_WORKFLOW_SKILL" 'Excepción a ese «solo»: si un fix toca las señales 1, 4 u 8 del runbook, `security-reviewer` se re-corre también sobre ese delta, aunque no haya marcado nada' \
+  "pr-workflow §2: security-reviewer re-corre si el fix toca las señales 1, 4 u 8"
+assert_contains "$PR_WORKFLOW_SKILL" 're-corro solo los reviewers que marcaron issues, acotados al delta local (excepción para `security-reviewer`, abajo)' \
+  "pr-workflow §2: el párrafo de blockers remite a la excepción"
+assert_contains "$RUNBOOK" '^5\. \*\*Si hay bloqueantes\*\*.*acotados al delta local (excepción para `security-reviewer`: skill `pr-workflow`, §2)' \
+  "runbook Fase 2.6 paso 5: remite a la excepción de security-reviewer"
+
 # --- /code-sweep tests ---
 
 # --- Resumen ---
