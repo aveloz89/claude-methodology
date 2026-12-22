@@ -2249,6 +2249,29 @@ assert_contains "$REPO_ROOT/agents/ui-ux.md" '`barrido: 0 casos`' "ui-ux: la lí
 assert_contains "$REPO_ROOT/agents/ui-ux.md" '(audit <YYYY-MM-DD>, <id>; barrido: <N> casos)`' "ui-ux: el formato de línea de Aprendidos de auditorías lleva el conteo del barrido"
 assert_contains "$REPO_ROOT/rulebooks/orchestrator-runbook.md" 'casos del barrido: si hay alguno, crea un issue con label `ux-debt`' "runbook: los casos del barrido se vuelven un issue ux-debt"
 
+# --- Reglas de review y preguntas: enunciadas una vez ---
+echo "--- Reglas de review y preguntas: enunciadas una vez ---"
+
+# assert_stated_once: <pattern> aparece en <file> y en ningún otro archivo de
+# los directorios normativos.
+assert_stated_once() {
+  local file="$1" pattern="$2" label="$3" found
+  TOTAL=$((TOTAL + 1))
+  found=$(cd "$REPO_ROOT" && grep -rl -- "$pattern" agents skills rulebooks rules global 2>&1) || true
+  if [ "$found" = "$file" ]; then
+    echo -e "${GREEN}PASS${NC}: $label"
+    PASS=$((PASS + 1))
+  else
+    echo -e "${RED}FAIL${NC}: $label (\"$pattern\" debía estar solo en $file; está en: ${found:-ninguno})"
+    FAIL=$((FAIL + 1))
+  fi
+}
+
+REVIEW_PR_SKILL="$REPO_ROOT/skills/review-pr/SKILL.md"
+assert_contains "$RUNBOOK" 'mandato de cierre y ping de status' "runbook Fase 2.6 paso 1: remite tabla, mandato de cierre y ping a review-pr"
+assert_contains "$REVIEW_PR_SKILL" 'Ping de status a los ~15 min' "review-pr: conserva el ping de status"
+assert_stated_once "skills/review-pr/SKILL.md" '10–15 min' "la tabla de presupuesto de review está solo en review-pr"
+
 # --- /code-sweep tests ---
 
 # --- Resumen ---
