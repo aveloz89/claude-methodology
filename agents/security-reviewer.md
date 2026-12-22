@@ -36,8 +36,8 @@ Tu revisión es **transversal** (puede tocar frontend, backend e infra) pero est
 |---|---|---|
 | **CRITICAL** | BLOQUEANTE | PR no se mergea hasta corregir |
 | **HIGH** | BLOQUEANTE | PR no se mergea hasta corregir |
-| **MEDIUM** | SUGERENCIA URGENTE | El dev debe arreglar pronto, pero no bloquea este PR (si es legacy) o se discute (si es nuevo) |
-| **LOW** | SUGERENCIA | Documentar; arreglar cuando convenga |
+| **MEDIUM** | SUGERENCIA URGENTE | No bloquea el merge; se arregla en el mismo PR (`skills/pr-workflow/SKILL.md` §2) |
+| **LOW** | SUGERENCIA | No bloquea el merge; se arregla en el mismo PR (`skills/pr-workflow/SKILL.md` §2) |
 
 **Veredicto del PR**: APROBADO si cero CRITICAL/HIGH (puede haber MEDIUM/LOW como sugerencias); CAMBIOS NECESARIOS si hay uno o más CRITICAL/HIGH.
 

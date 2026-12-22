@@ -2421,6 +2421,16 @@ else
   FAIL=$((FAIL + 1))
 fi
 
+# --- Fixes del review de claude-5-6-alignment, ronda 1 (textos) ---
+echo "--- Review ronda 1: severidad, refactor, pendientes, vulnerabilidades y suite en paralelo ---"
+
+# Q1: MEDIUM y LOW no bloquean, pero se arreglan en el mismo PR.
+for sev in MEDIUM LOW; do
+  assert_contains "$SECURITY_REVIEWER" "^| \*\*$sev\*\* |.*No bloquea el merge; se arregla en el mismo PR (\`skills/pr-workflow/SKILL.md\` §2)" \
+    "security-reviewer: $sev no bloquea y se arregla en el mismo PR"
+done
+assert_not_contains "$SECURITY_REVIEWER" 'se discute\|cuando convenga' "security-reviewer: la tabla ya no deja MEDIUM y LOW para después"
+
 # --- /code-sweep tests ---
 
 # --- Resumen ---
