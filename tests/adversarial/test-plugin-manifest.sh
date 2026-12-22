@@ -2221,6 +2221,8 @@ assert_section_contains "$DEVCOMMON_BG" 'un bucle acotado hasta que el proceso d
 assert_section_contains "$DEVCOMMON_BG" '2\.1\.318' "dev-common §7 (Nada en segundo plano al reportar): el tope es conducta documentada desde 2.1.318"
 assert_section_contains "$DEVCOMMON_BG" 'en paralelo en una sola llamada de Bash' "dev-common §7 (Nada en segundo plano al reportar): las partes corren en paralelo en una sola llamada"
 assert_section_contains "$DEVCOMMON_BG" 'no son independientes' "dev-common §7 (Nada en segundo plano al reportar): las partes con estado compartido van en serie"
+assert_section_contains "$DEVCOMMON_BG" 'lee los `\.rc` de todas las partes antes de dar la suite por verde' "dev-common §7 (Nada en segundo plano al reportar): se leen los .rc antes de dar la suite por verde"
+assert_section_contains "$DEVCOMMON_BG" 'una parte con código distinto de 0 es suite en rojo' "dev-common §7 (Nada en segundo plano al reportar): una parte que falla es suite en rojo"
 assert_not_contains "$REPO_ROOT/rulebooks/dev-common.md" 'puede cambiar con la versión' "dev-common: el tope de 180 s ya no se presenta como medición que puede cambiar"
 RUNBOOK_BGREPORT=$(grep -F '**Si el reporte llega con el dev aún trabajando en segundo plano**' "$REPO_ROOT/rulebooks/orchestrator-runbook.md" || true)
 assert_section_contains "$RUNBOOK_BGREPORT" 'rulebooks/dev-common.md` §7' "runbook (reporte con el dev en segundo plano): remite a dev-common §7"
