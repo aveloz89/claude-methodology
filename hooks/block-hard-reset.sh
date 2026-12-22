@@ -8,8 +8,11 @@
 # validación de abajo mira el comando completo; sin "git" en el comando sale 0.
 LIB="${0%/*}/lib/guard-matching.sh"
 [ -r "$LIB" ] || { echo "BLOCKED: block-hard-reset no operativo: falta hooks/lib/guard-matching.sh" >&2; exit 2; }
+# Una lib vacía o cortada no aborta el "source" y deja funciones sin definir: el
+# guard llegaría a "exit 0". Se comprueban las que este guard usa.
 # shellcheck source=lib/guard-matching.sh
-source "$LIB"
+source "$LIB" && declare -F guard_init guard_lax_normalize > /dev/null \
+  || { echo "BLOCKED: block-hard-reset no operativo: hooks/lib/guard-matching.sh está vacía o incompleta" >&2; exit 2; }
 guard_init "block-hard-reset" Q "git reset"
 
 # GUARD_GIT_OPTS (lib) tolera, en cualquier orden, "-C <ruta>",
