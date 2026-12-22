@@ -104,6 +104,18 @@ for f in "$PLUGIN_JSON" "$MARKETPLACE_JSON" "$HOOKS_JSON"; do
 done
 
 echo ""
+echo "--- plugin.json: engines declara la versión mínima de Claude Code ---"
+
+TOTAL=$((TOTAL + 1))
+if jq -e '(.engines | type == "object") and .engines["claude-code"] == ">=2.1.317"' "$PLUGIN_JSON" > /dev/null 2>&1; then
+  echo -e "${GREEN}PASS${NC}: plugin.json declara engines[\"claude-code\"] = \">=2.1.317\""
+  PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: plugin.json no declara engines[\"claude-code\"] = \">=2.1.317\""
+  FAIL=$((FAIL + 1))
+fi
+
+echo ""
 echo "--- hooks.json: if por handler, matcher de SessionStart, timeout de pre-push-guard ---"
 
 # assert_hook_if: verifica el campo "if" de la entrada de hooks.json cuyo
