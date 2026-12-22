@@ -613,6 +613,12 @@ assert_not_contains "$README" "pre-commit-guard" \
   "README ya no nombra el guard eliminado"
 assert_contains "$README" 'onFailure' \
   "README documenta onFailure en los guards"
+assert_contains "$README" 'ausente, vacía o truncada.*sale con 2' \
+  "README: con la lib rota es el propio guard el que sale con 2"
+assert_contains "$README" 'termine en 0 deja pasar el comando' \
+  "README: declara el límite del script de guard cortado"
+assert_not_contains "$README" 'instalación a medias' \
+  "README: no afirma que cualquier instalación a medias bloquea"
 assert_contains "$README" 'claude plugin disable' \
   "README documenta la salida ante un guard roto"
 assert_contains "$README" '2\.1\.317' \
