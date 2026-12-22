@@ -171,6 +171,8 @@ El orchestrator propone el tier al cerrar Fase 0 (o como primera pregunta, si se
 
 **Edición directa en `liviano`:** el orchestrator edita todo el cambio: hasta 10 archivos acumulados por PR (el tope de tamaño del tier), sin lógica de negocio nueva ni migración. Antes de commitear aplica los seis pasos de la verificación pre-commit (`~/.claude/CLAUDE.md`), no solo suite y lint. En `liviano` no hay lotes de dev: un cambio que no cabe se escala a `completo`.
 
+En `liviano`, donde el flujo diga «el dev correspondiente» o «lote de fix» (tabla de errores, E2E pre-release, governance, agentes), lo hace el orchestrator.
+
 **Escalada a `completo`** (en cualquier momento): el cambio supera el tamaño, aparece una señal de riesgo o el usuario lo pide. El orchestrator lo dice, registra `[D-NN] escalada: <motivo>` en `STATE.md`, pone `tier = "completo"`, `phases.design = "pending"` y `phases.docs = "pending"`, y sigue desde Fase 1 con lo ya commiteado como insumo del `architect`. Si el usuario eligió `liviano` pese a una señal de riesgo, queda registrado en `STATE.md`, y `security-reviewer` corre si el diff toca cualquiera de las señales 1, 4 u 8.
 
 Fase 0 no cambia. En `liviano`, `BRIEF.md` puede ser corto (objetivo, alcance, criterios).

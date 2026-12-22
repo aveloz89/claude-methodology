@@ -2319,6 +2319,9 @@ assert_not_contains "$DEV_COMMON" 'crear issues para el resto' "dev-common §4: 
 assert_contains "$DEV_COMMON" 'listar el resto en tu reporte de lote, bajo `## Self-reflection — pendientes`' "dev-common §4: el resto va en el reporte de lote"
 assert_contains "$RUNBOOK" '`## Self-reflection — pendientes` si un diferido quedó sin issue' "runbook Fase 2.7: el body del PR solo lleva los diferidos sin issue"
 
+RUNBOOK_TIER=$(extract_section "$RUNBOOK" "## Tier del flujo")
+assert_section_contains "$RUNBOOK_TIER" 'En `liviano`, donde el flujo diga «el dev correspondiente» o «lote de fix».*lo hace el orchestrator' "runbook Tier del flujo: en liviano, lo del dev y los lotes de fix lo hace el orchestrator"
+
 # --- Énfasis en mayúsculas ---
 echo "--- Énfasis: sin mayúsculas de énfasis en la prosa normativa ---"
 
