@@ -54,8 +54,11 @@ if [ ! -r "$LIB" ]; then
   echo "BLOCKED: pre-merge-check no operativo: falta hooks/lib/guard-matching.sh" >&2
   exit 2
 fi
+# Una lib vacía o cortada no aborta el "source" y deja funciones sin definir: el
+# guard llegaría a "exit 0". Se comprueban las que este guard usa.
 # shellcheck source=lib/guard-matching.sh
-source "$LIB"
+source "$LIB" && declare -F guard_init guard_lax_normalize guard_frozen_mentions > /dev/null \
+  || { echo "BLOCKED: pre-merge-check no operativo: hooks/lib/guard-matching.sh está vacía o incompleta" >&2; exit 2; }
 # Los guards de gh conservan el espacio como saneo de spans quoted (ver
 # guard_sanitize en la lib): con "Q" cambiaría el conteo de tokens de
 # GUARD_GH_PR_MERGE_RE.

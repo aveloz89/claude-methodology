@@ -3,5 +3,6 @@
   "name": "methodology",
   "version": "4.4.0",
   "description": "Metodología de desarrollo con agentes: orchestrator + workers, TDD, dual review, gitflow",
-  "author": { "name": "Alejandro Veloz" }
+  "author": { "name": "Alejandro Veloz" },
+  "engines": { "claude-code": ">=2.1.317" }
 }

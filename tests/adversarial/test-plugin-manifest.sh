@@ -104,6 +104,18 @@ for f in "$PLUGIN_JSON" "$MARKETPLACE_JSON" "$HOOKS_JSON"; do
 done
 
 echo ""
+echo "--- plugin.json: engines declara la versión mínima de Claude Code ---"
+
+TOTAL=$((TOTAL + 1))
+if jq -e '(.engines | type == "object") and .engines["claude-code"] == ">=2.1.317"' "$PLUGIN_JSON" > /dev/null 2>&1; then
+  echo -e "${GREEN}PASS${NC}: plugin.json declara engines[\"claude-code\"] = \">=2.1.317\""
+  PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: plugin.json no declara engines[\"claude-code\"] = \">=2.1.317\""
+  FAIL=$((FAIL + 1))
+fi
+
+echo ""
 echo "--- hooks.json: if por handler, matcher de SessionStart, timeout de pre-push-guard ---"
 
 # assert_hook_if: verifica el campo "if" de la entrada de hooks.json cuyo
@@ -139,34 +151,65 @@ for GIT_GUARD in block-force-push.sh block-hard-reset.sh pre-push-guard.sh block
 done
 
 # Paridad: el resto de las entradas de hooks.json no cambió (evento, matcher,
-# script, if y timeout de las 10); solo los guards que bloquean (git y gh) perdieron el "if".
+# script, if, timeout y onFailure de las 10); solo los guards que bloquean (git y gh) perdieron el "if".
 # Los tres guards de 10 s pasaron a 20 s: el peor caso de block-force-push suma las alarmas
 # del saneo (3 s escáner + 5 s lectura legacy), del scope (3 s) y de la pasada cruda (2 s).
+# Los cinco guards de PreToolUse declaran onFailure "block" (sexta columna): si el
+# hook no arranca, vence su timeout o sale distinto de 0 y 2, el harness bloquea.
+# Los otros cinco son informativos y no lo llevan.
 # Los campos se unen con US (0x1f), no con "|": el matcher de SessionStart
 # ("startup|resume|clear|compact") ya trae "|" y con ese separador un campo
 # podía confundirse con otro.
 US=$'\x1f'
 EXPECTED_HANDLERS=$(printf '%s\n' \
-  "PreToolUse${US}Bash${US}block-admin-merge.sh${US}-${US}20" \
-  "PreToolUse${US}Bash${US}block-force-push.sh${US}-${US}20" \
-  "PreToolUse${US}Bash${US}block-hard-reset.sh${US}-${US}20" \
-  "PreToolUse${US}Bash${US}pre-push-guard.sh${US}-${US}600" \
-  "PreToolUse${US}Bash${US}pre-merge-check.sh${US}-${US}30" \
-  "PostToolUse${US}Bash${US}post-pr-create.sh${US}-${US}15" \
-  "PostToolUse${US}Bash${US}docker-refresh.sh${US}-${US}15" \
-  "SessionStart${US}startup|resume|clear|compact${US}session-start-context.sh${US}-${US}15" \
-  "PreCompact${US}${US}pre-compact-snapshot.sh${US}-${US}15" \
-  "SubagentStop${US}${US}subagent-stop-log.sh${US}-${US}10")
-ACTUAL_HANDLERS=$(jq -r '.hooks | to_entries[] | .key as $e | .value[] | .matcher as $m | .hooks[] | [$e, ($m // ""), (.command | sub(".*/"; "") | sub("\"$"; "")), (.if // "-"), (.timeout // "-" | tostring)] | join("\u001f")' "$HOOKS_JSON")
+  "PreToolUse${US}Bash${US}block-admin-merge.sh${US}-${US}20${US}block" \
+  "PreToolUse${US}Bash${US}block-force-push.sh${US}-${US}20${US}block" \
+  "PreToolUse${US}Bash${US}block-hard-reset.sh${US}-${US}20${US}block" \
+  "PreToolUse${US}Bash${US}pre-push-guard.sh${US}-${US}600${US}block" \
+  "PreToolUse${US}Bash${US}pre-merge-check.sh${US}-${US}30${US}block" \
+  "PostToolUse${US}Bash${US}post-pr-create.sh${US}-${US}15${US}-" \
+  "PostToolUse${US}Bash${US}docker-refresh.sh${US}-${US}15${US}-" \
+  "SessionStart${US}startup|resume|clear|compact${US}session-start-context.sh${US}-${US}15${US}-" \
+  "PreCompact${US}${US}pre-compact-snapshot.sh${US}-${US}15${US}-" \
+  "SubagentStop${US}${US}subagent-stop-log.sh${US}-${US}10${US}-")
+
+# handler_table: una fila por handler de <hooks_json>, con las seis columnas de
+# EXPECTED_HANDLERS.
+handler_table() {
+  jq -r '.hooks | to_entries[] | .key as $e | .value[] | .matcher as $m | .hooks[] | [$e, ($m // ""), (.command | sub(".*/"; "") | sub("\"$"; "")), (.if // "-"), (.timeout // "-" | tostring), (.onFailure // "-")] | join("\u001f")' "$1"
+}
+ACTUAL_HANDLERS=$(handler_table "$HOOKS_JSON")
 TOTAL=$((TOTAL + 1))
 if [ "$ACTUAL_HANDLERS" = "$EXPECTED_HANDLERS" ]; then
-  echo -e "${GREEN}PASS${NC}: las 10 entradas de hooks.json coinciden (evento, matcher, script, if, timeout)"
+  echo -e "${GREEN}PASS${NC}: las 10 entradas de hooks.json coinciden (evento, matcher, script, if, timeout, onFailure)"
   PASS=$((PASS + 1))
 else
   echo -e "${RED}FAIL${NC}: las entradas de hooks.json cambiaron"
   diff <(echo "$EXPECTED_HANDLERS") <(echo "$ACTUAL_HANDLERS") | head -10
   FAIL=$((FAIL + 1))
 fi
+
+# Sandboxes: la comparación detecta un guard sin el campo, y el campo puesto en
+# el objeto del matcher (posición que el harness ignora sin avisar).
+assert_handlers_differ() {
+  local jq_filter="$1" label="$2" sandbox table
+  sandbox=$(mktemp)
+  jq "$jq_filter" "$HOOKS_JSON" > "$sandbox"
+  table=$(handler_table "$sandbox")
+  rm -f "$sandbox"
+  TOTAL=$((TOTAL + 1))
+  if [ -n "$table" ] && [ "$table" != "$EXPECTED_HANDLERS" ]; then
+    echo -e "${GREEN}PASS${NC}: $label"
+    PASS=$((PASS + 1))
+  else
+    echo -e "${RED}FAIL${NC}: $label (la comparación no lo detectó)"
+    FAIL=$((FAIL + 1))
+  fi
+}
+assert_handlers_differ 'del(.hooks.PreToolUse[0].hooks[3].onFailure)' \
+  "la comparación detecta pre-push-guard sin onFailure (sandbox)"
+assert_handlers_differ 'del(.hooks.PreToolUse[0].hooks[].onFailure) | .hooks.PreToolUse[0].onFailure = "block"' \
+  "la comparación detecta onFailure movido al objeto del matcher (sandbox)"
 
 TOTAL=$((TOTAL + 1))
 SESSION_START_MATCHER=$(jq -r '.hooks.SessionStart[0].matcher' "$HOOKS_JSON")
@@ -227,6 +270,148 @@ if [ "$UNQUOTED_ROOT" -eq 0 ]; then
   PASS=$((PASS + 1))
 else
   echo -e "${RED}FAIL${NC}: $UNQUOTED_ROOT commands tienen \${CLAUDE_PLUGIN_ROOT} sin comillas"
+  FAIL=$((FAIL + 1))
+fi
+
+echo ""
+echo "--- Guards: solo terminan con exit 0 o exit 2 ---"
+
+# Con onFailure "block", cualquier otro exit de un guard de PreToolUse bloquea
+# todo Bash. bad_guard_exits lista las líneas de código (no comentario) con un
+# "exit" que no es "exit 0" ni "exit 2", incluido el "exit" sin argumento
+# (hereda $?). Es un check de texto: no ve el exit con que un script muere solo
+# (set -u, error de sintaxis).
+# hooks/lib/suite-runner.sh queda fuera: sus "exit 1" viven en un subshell cuyo
+# resultado se captura, no terminan el hook.
+bad_guard_exits() {
+  awk '
+    /^[[:space:]]*#/ { next }
+    {
+      line = $0
+      gsub(/(^|[^A-Za-z0-9_-])exit[[:space:]]+[02]([[:space:];)}]|$)/, " ", line)
+      if (line ~ /(^|[^A-Za-z0-9_-])exit([[:space:];)}]|$)/) print FILENAME ":" FNR ": " $0
+    }
+  ' "$@"
+}
+
+GUARD_FILES=("$HOOKS_DIR/block-admin-merge.sh" "$HOOKS_DIR/block-force-push.sh" "$HOOKS_DIR/block-hard-reset.sh" "$HOOKS_DIR/pre-push-guard.sh" "$HOOKS_DIR/pre-merge-check.sh" "$HOOKS_DIR/lib/guard-matching.sh")
+TOTAL=$((TOTAL + 1))
+if BAD_EXITS=$(bad_guard_exits "${GUARD_FILES[@]}") && [ -z "$BAD_EXITS" ]; then
+  echo -e "${GREEN}PASS${NC}: los cinco guards y guard-matching.sh solo salen con 0 o 2"
+  PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: exit distinto de 0 y 2 en un guard (o no se pudo leer):"
+  echo "$BAD_EXITS"
+  FAIL=$((FAIL + 1))
+fi
+
+# Sandbox: cada forma prohibida da hit; las permitidas y los comentarios, no.
+SANDBOX_GUARD=$(mktemp)
+printf '%s\n' '# exit 1 en comentario' 'exit 0' '[ -r x ] || { exit 2; }' \
+  'exit 1' 'foo || exit 1;' 'exit "$rc"' 'exit' 'exit 20' 'exit 0 || exit 3' > "$SANDBOX_GUARD"
+SANDBOX_HITS=$(bad_guard_exits "$SANDBOX_GUARD" | sed 's/^[^:]*:\([0-9]*\):.*/\1/' | tr '\n' ' ')
+rm -f "$SANDBOX_GUARD"
+TOTAL=$((TOTAL + 1))
+if [ "$SANDBOX_HITS" = "4 5 6 7 8 9 " ]; then
+  echo -e "${GREEN}PASS${NC}: el check detecta exit 1 y las demás formas prohibidas (sandbox)"
+  PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: el check marcó las líneas \"$SANDBOX_HITS\" (esperado \"4 5 6 7 8 9 \")"
+  FAIL=$((FAIL + 1))
+fi
+
+# Formas de morir o salir con otro código sin escribir "exit": "set -e"/"set -u"
+# (también "-o errexit|nounset" y agrupadas, ej. "-euo"), "exec" como comando y
+# "trap". Se aplica a los guards y a sus dos libs. Es texto: marca cualquier
+# "trap", aunque esté dentro de un subshell.
+bad_guard_constructs() {
+  awk '
+    /^[[:space:]]*#/ { next }
+    {
+      bad = 0
+      # Palabra en posición de comando: inicio de línea, tras un separador o tras then/do/else.
+      cmd = "(^|[;&|({]|(^|[[:space:]])(then|do|else))[[:space:]]*"
+      if ($0 ~ (cmd "(exec|trap)([[:space:]]|$)")) bad = 1
+      rest = $0
+      while (match(rest, cmd "set[[:space:]]+")) {
+        rest = substr(rest, RSTART + RLENGTH)
+        args = rest
+        sub(/[;&|)].*/, "", args)
+        n = split(args, a, /[[:space:]]+/)
+        for (i = 1; i <= n; i++) {
+          if (a[i] == "--") break
+          if (a[i] ~ /^-[A-Za-z]*[eu]/) bad = 1
+          if (a[i] ~ /^-[A-Za-z]*o$/ && a[i + 1] ~ /^(errexit|nounset)$/) bad = 1
+        }
+      }
+      if (bad) print FILENAME ":" FNR ": " $0
+    }
+  ' "$@"
+}
+
+# La última línea ejecutable de cada guard es "exit 0": sin ella el script sale
+# con el estado del último comando (un "false" final sale con 1 y bloquea todo).
+bad_guard_ending() {
+  local f last
+  for f in "$@"; do
+    last=$(awk '!/^[[:space:]]*(#|$)/ { line = $0 } END { print line }' "$f") || return 1
+    [[ "$last" =~ ^exit\ 0([[:space:]]+#.*)?$ ]] || echo "$f: $last"
+  done
+}
+
+GUARD_SCRIPTS=("$HOOKS_DIR/block-admin-merge.sh" "$HOOKS_DIR/block-force-push.sh" "$HOOKS_DIR/block-hard-reset.sh" "$HOOKS_DIR/pre-push-guard.sh" "$HOOKS_DIR/pre-merge-check.sh")
+TOTAL=$((TOTAL + 1))
+if BAD_CONSTRUCTS=$(bad_guard_constructs "${GUARD_FILES[@]}" "$HOOKS_DIR/lib/suite-runner.sh") && [ -z "$BAD_CONSTRUCTS" ]; then
+  echo -e "${GREEN}PASS${NC}: los guards y sus libs no usan set -e/-u, exec ni trap"
+  PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: set -e/-u, exec o trap en un guard o su lib (o no se pudo leer):"
+  echo "$BAD_CONSTRUCTS"
+  FAIL=$((FAIL + 1))
+fi
+
+TOTAL=$((TOTAL + 1))
+if BAD_ENDINGS=$(bad_guard_ending "${GUARD_SCRIPTS[@]}") && [ -z "$BAD_ENDINGS" ]; then
+  echo -e "${GREEN}PASS${NC}: la última línea ejecutable de cada guard es exit 0"
+  PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: guard cuya última línea ejecutable no es exit 0:"
+  echo "$BAD_ENDINGS"
+  FAIL=$((FAIL + 1))
+fi
+
+# Sandbox: líneas 1-12 prohibidas, 13 en adelante permitidas.
+SANDBOX_GUARD=$(mktemp)
+printf '%s\n' 'set -e' 'set -u' 'set -euo pipefail' 'set -f -e' 'set -o errexit' \
+  '  set -o nounset' 'x && set -eu' 'exec "$0"' 'foo || exec bash x' \
+  "trap 'exit 0' EXIT" '  trap cleanup ERR' 'if true; then set -Ee; fi' \
+  'set -f' 'set +e' 'set -m' 'set -o pipefail' 'set -- $rest -e' '# set -e' \
+  "RE='(env|exec|sudo)'" 'RE2="exec(\s+-a)"' 'unset -v e' 'echo "sin set -e aqui"' > "$SANDBOX_GUARD"
+SANDBOX_HITS=$(bad_guard_constructs "$SANDBOX_GUARD" | sed 's/^[^:]*:\([0-9]*\):.*/\1/' | tr '\n' ' ')
+TOTAL=$((TOTAL + 1))
+if [ "$SANDBOX_HITS" = "1 2 3 4 5 6 7 8 9 10 11 12 " ]; then
+  echo -e "${GREEN}PASS${NC}: el check detecta set -e/-u, exec y trap y deja pasar las formas permitidas (sandbox)"
+  PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: el check marcó las líneas \"$SANDBOX_HITS\" (esperado \"1 a 12\")"
+  FAIL=$((FAIL + 1))
+fi
+
+# Sandbox de la última línea: termina en false, sin exit, exit 0 indentado
+# dentro de un if (todos mal) y exit 0 seguido de comentarios (bien).
+SANDBOX_DIR=$(mktemp -d)
+printf '%s\n' 'echo x' 'false' > "$SANDBOX_DIR/false.sh"
+printf '%s\n' 'exit 0' 'guard_x' > "$SANDBOX_DIR/sin-exit.sh"
+printf '%s\n' 'if x; then' '  exit 0' 'fi' > "$SANDBOX_DIR/dentro-if.sh"
+printf '%s\n' 'echo x' 'exit 0' '' '# fin' > "$SANDBOX_DIR/bien.sh"
+SANDBOX_ENDINGS=$(bad_guard_ending "$SANDBOX_DIR/false.sh" "$SANDBOX_DIR/sin-exit.sh" "$SANDBOX_DIR/dentro-if.sh" "$SANDBOX_DIR/bien.sh" | sed 's/:.*//;s|.*/||' | tr '\n' ' ')
+rm -rf "$SANDBOX_DIR" "$SANDBOX_GUARD"
+TOTAL=$((TOTAL + 1))
+if [ "$SANDBOX_ENDINGS" = "false.sh sin-exit.sh dentro-if.sh " ]; then
+  echo -e "${GREEN}PASS${NC}: el check detecta un guard que termina en false o sin exit 0 (sandbox)"
+  PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: el check de la última línea marcó \"$SANDBOX_ENDINGS\""
   FAIL=$((FAIL + 1))
 fi
 
@@ -426,6 +611,18 @@ assert_contains "$README" "los 3 guards de git" \
   "README: son 3 guards de git sin if"
 assert_not_contains "$README" "pre-commit-guard" \
   "README ya no nombra el guard eliminado"
+assert_contains "$README" 'onFailure' \
+  "README documenta onFailure en los guards"
+assert_contains "$README" 'ausente, vacía o truncada.*sale con 2' \
+  "README: con la lib rota es el propio guard el que sale con 2"
+assert_contains "$README" 'termine en 0 deja pasar el comando' \
+  "README: declara el límite del script de guard cortado"
+assert_not_contains "$README" 'instalación a medias' \
+  "README: no afirma que cualquier instalación a medias bloquea"
+assert_contains "$README" 'claude plugin disable' \
+  "README documenta la salida ante un guard roto"
+assert_contains "$README" '2\.1\.317' \
+  "README documenta la versión mínima de Claude Code"
 
 MARKETPLACE_DESC=$(jq -r '.plugins[0].description' "$MARKETPLACE_JSON")
 TOTAL=$((TOTAL + 1))
@@ -466,10 +663,14 @@ echo "--- global/CLAUDE.md: restricciones de rol, degradación y guard de la sui
 
 assert_contains "$GLOBAL_CLAUDE_MD" "En el tier completo la implementación va a los devs por lotes" \
   "Rol de la sesión principal ata la delegación por lotes al tier completo"
+assert_contains "$GLOBAL_CLAUDE_MD" "los lotes disjuntos corren en paralelo" \
+  "Rol de la sesión principal justifica delegar por review independiente y paralelismo"
+assert_not_contains "$GLOBAL_CLAUDE_MD" "contexto de la sesión queda limpio" \
+  "Rol de la sesión principal ya no justifica delegar por el contexto de la sesión"
 assert_contains "$GLOBAL_CLAUDE_MD" "En el liviano edita directo dentro de sus límites" \
   "Rol de la sesión principal permite editar directo en el tier liviano dentro de sus límites"
-assert_contains "$GLOBAL_CLAUDE_MD" "hasta 5 archivos acumulados por PR, sin lógica de negocio nueva ni migraciones" \
-  "Tier liviano fija el límite de 5 archivos, sin lógica nueva ni migraciones"
+assert_contains "$GLOBAL_CLAUDE_MD" "hasta 10 archivos acumulados por PR, sin lógica de negocio nueva ni migraciones" \
+  "Tier liviano fija el límite de 10 archivos, sin lógica nueva ni migraciones"
 assert_contains "$GLOBAL_CLAUDE_MD" "señales 1, 4 u 8" \
   "Workflow #4 tiene la regla de review simple (security-reviewer si toca las señales 1, 4 u 8 del runbook)"
 assert_contains "$GLOBAL_CLAUDE_MD" "Ningún hook corre tests en el commit: \`pre-push-guard.sh\` corre la suite" \
@@ -935,9 +1136,9 @@ echo "--- agents/architect.md: catálogo de arquitecturas como tabla corta, SOLI
 
 ARCHITECT="$REPO_ROOT/agents/architect.md"
 
-assert_contains "$ARCHITECT" "| Tipo | Cuándo | Cuándo NO |" \
+assert_contains "$ARCHITECT" "| Tipo | Cuándo | Cuándo no |" \
   "agents/architect.md tiene la tabla corta de tipos de arquitectura"
-assert_not_contains "$ARCHITECT" "\*\*Cuándo NO aplicar SOLID:\*\*" \
+assert_not_contains "$ARCHITECT" "Cuándo no aplicar SOLID" \
   "agents/architect.md ya no tiene la lista larga de cuándo no aplicar SOLID"
 
 ARCHITECT_LINES=$(wc -l < "$ARCHITECT" | tr -d ' ')
@@ -1131,7 +1332,7 @@ echo "--- CA-4: sin referencias colgantes a piezas eliminadas de la metodología
 # commit copiados tal cual para probar los guards), no documentación; el resto
 # de tests/ y de fixtures/ sigue barrido.
 DANGLING_SCOPE=("$REPO_ROOT/agents" "$REPO_ROOT/rulebooks" "$REPO_ROOT/skills" "$REPO_ROOT/rules" "$HOOKS_DIR" "$REPO_ROOT/README.md" "$REPO_ROOT/global/CLAUDE.md" "$REPO_ROOT/tests" "$REPO_ROOT/.claude")
-DANGLING_TERMS=("product-reviewer" "latent-bugs-sweep" "refactor-scan" "learnings/" "LEARNINGS.md" "Fase 4" "workspace-scope" "pre-release-sweep" "session-end-check" "validation-schedule" "context-monitor" "CLAUDE_CONTEXT_TOKENS" "nunca el historial completo" "no el historial completo ni tareas de otros lotes" "Degradación de modelo" "rate-limited" "aviso de contexto agotándose" "NUNCA mergees" "Dual review obligatorio" "Review dual bloqueante" "Las reglas aquí son obligatorias" "Workflow obligatorio" "invariante 3" "cuatro reglas invariantes" "catálogos" "sección Stack" "levanta servicios automáticamente" "tenía tres de las seis" "Initial project setup" "--public --source" "el CLI sí" "2× el costo" "sección crítica, no abreviar" "ya no tiene bloque" "ya no se distribuye" "ya no los registra" "--repeat-each=10" "CERO mocks" "issue de \`code-sweep\`" ".clients-page__table" "pre-commit-guard" "commit sin la suite" "commit sin tests" "hook de pre-commit" "before committing" "en qué árbol va el commit")
+DANGLING_TERMS=("product-reviewer" "latent-bugs-sweep" "refactor-scan" "learnings/" "LEARNINGS.md" "Fase 4" "workspace-scope" "pre-release-sweep" "session-end-check" "validation-schedule" "context-monitor" "CLAUDE_CONTEXT_TOKENS" "nunca el historial completo" "no el historial completo ni tareas de otros lotes" "Degradación de modelo" "rate-limited" "aviso de contexto agotándose" "NUNCA mergees" "Dual review obligatorio" "Review dual bloqueante" "Las reglas aquí son obligatorias" "Workflow obligatorio" "invariante 3" "cuatro reglas invariantes" "catálogos" "sección Stack" "levanta servicios automáticamente" "tenía tres de las seis" "Initial project setup" "--public --source" "el CLI sí" "2× el costo" "sección crítica, no abreviar" "ya no tiene bloque" "ya no se distribuye" "ya no los registra" "--repeat-each=10" "CERO mocks" "issue de \`code-sweep\`" ".clients-page__table" "pre-commit-guard" "commit sin la suite" "commit sin tests" "hook de pre-commit" "before committing" "en qué árbol va el commit" "sexto archivo" "hasta 5 archivos" "único lote" "lote único" "un lote de dev")
 
 # dangling_grep <patrón>: líneas "ruta:n:texto" del patrón dentro de DANGLING_SCOPE.
 dangling_grep() {
@@ -1481,13 +1682,16 @@ assert_section_contains "$RUNBOOK_STATE_JSON_BLOCK" '"tier"' "runbook: el bloque
 assert_contains "$RUNBOOK" "Tier del flujo" "runbook tiene la sección Tier del flujo"
 assert_contains "$RUNBOOK" "liviano" "runbook describe el tier liviano"
 assert_contains "$RUNBOOK" "escalada" "runbook describe la escalada a completo"
-assert_contains "$RUNBOOK" "sexto archivo" "runbook fija el límite de edición directa (sexto archivo)"
+assert_contains "$RUNBOOK" "hasta 10 archivos acumulados por PR" "runbook fija el límite de edición directa (10 archivos)"
 
 echo ""
 echo "--- Lote 4: skill orchestrator con tier liviano ---"
 
-for term in liviano completo AskUserQuestion "sexto archivo"; do
+for term in liviano completo AskUserQuestion "hasta 10 archivos acumulados por PR"; do
   assert_contains "$ORCHESTRATOR_SKILL" "$term" "skill orchestrator menciona \"$term\""
+done
+for dev in backend-dev frontend-dev; do
+  assert_contains "$ORCHESTRATOR_SKILL" "^| .$dev. .*| completo |$" "skill orchestrator: la tabla deja $dev solo en tier completo"
 done
 assert_not_contains "$ORCHESTRATOR_SKILL" "el CLI sí" "skill orchestrator ya no afirma que el CLI sí expone TaskCreate"
 
@@ -1573,15 +1777,39 @@ assert_not_contains "$E2E_RUNNER" "--repeat-each=10" "e2e-runner usa un solo umb
 assert_contains "$E2E_RUNNER" "--repeat-each=5" "e2e-runner fija --repeat-each=5"
 assert_not_contains "$E2E_RUNNER" "## Debugging sistemático cuando un test es flaky" "e2e-runner funde el debugging de flaky en Tests flaky"
 assert_not_contains "$E2E_RUNNER" "levanta servicios automáticamente" "e2e-runner: docker-refresh solo sugiere, no levanta"
-WAIT_MENTIONS=$(grep -c 'NUNCA `waitForTimeout' "$E2E_RUNNER" || true)
+# count_wait_rules: líneas de prosa de <file> que hablan de waitForTimeout al
+# propio e2e-runner. No cuenta los fences (ejemplo MAL y plantilla del PR) ni
+# las líneas que describen lo que valida qa-frontend. Límite: una repetición
+# que nombre a qa-frontend en la misma línea no se ve.
+count_wait_rules() {
+  awk '
+    /^[[:space:]]*```/ { fence = !fence; next }
+    !fence && /waitForTimeout/ && !/qa-frontend/ { n++ }
+    END { print n + 0 }
+  ' "$1"
+}
+
+WAIT_RULES=$(count_wait_rules "$E2E_RUNNER")
 TOTAL=$((TOTAL + 1))
-if [ "$WAIT_MENTIONS" -eq 0 ]; then
-  echo -e "${GREEN}PASS${NC}: e2e-runner no repite NUNCA waitForTimeout"
+if [ "$WAIT_RULES" -eq 1 ]; then
+  echo -e "${GREEN}PASS${NC}: e2e-runner enuncia la regla de waitForTimeout una sola vez"
   PASS=$((PASS + 1))
 else
-  echo -e "${RED}FAIL${NC}: e2e-runner repite NUNCA waitForTimeout ($WAIT_MENTIONS veces)"
+  echo -e "${RED}FAIL${NC}: e2e-runner enuncia la regla de waitForTimeout $WAIT_RULES veces (esperado 1)"
   FAIL=$((FAIL + 1))
 fi
+
+SANDBOX_WAIT=$(mktemp)
+{ cat "$E2E_RUNNER"; printf '%s\n' '' '- Evita `waitForTimeout` en tus tests.'; } > "$SANDBOX_WAIT"
+TOTAL=$((TOTAL + 1))
+if [ "$(count_wait_rules "$SANDBOX_WAIT")" -eq $((WAIT_RULES + 1)) ]; then
+  echo -e "${GREEN}PASS${NC}: el check de waitForTimeout detecta la regla duplicada (sandbox)"
+  PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: el check de waitForTimeout no detectó la regla duplicada (sandbox)"
+  FAIL=$((FAIL + 1))
+fi
+rm -f "$SANDBOX_WAIT"
 
 SELF_REFLECTION="$REPO_ROOT/rules/self-reflection.md"
 IMPL_PRINCIPLES="$REPO_ROOT/rules/implementation-principles.md"
@@ -1803,7 +2031,9 @@ assert_not_contains "$README_MD" "en modos no interactivos se deniega\." "README
 assert_contains "$GLOBAL_CLAUDE_MD" "en cualquier modo" "global PR y merge #3: la aprobación en la conversación rige en cualquier modo"
 assert_contains "$GLOBAL_CLAUDE_MD" "agente \`docs\`" "global: el liviano salta el agente docs"
 assert_contains "$README_MD" "agente \`docs\`" "README: el liviano salta el agente docs"
-assert_contains "$README_MD" "sexto archivo" "README: el liviano delega un único lote al sexto archivo"
+assert_contains "$README_MD" "hasta 10 archivos acumulados por PR" "README: el liviano fija la edición directa en 10 archivos"
+assert_contains "$README_MD" "Dev corrige en el mismo branch (en liviano, la sesión principal)" "README diagrama: en liviano los fixes del review son de la sesión principal"
+assert_contains "$REPO_ROOT/skills/pr-workflow/SKILL.md" 'los fixea el dev correspondiente (en `liviano`, el orchestrator)' "pr-workflow: en liviano los blockers los fixea el orchestrator"
 assert_contains "$README_MD" "checks en verde" "README pre-merge-check: motivo del ask con checks en verde"
 assert_contains "$README_MD" "sin checks configurados" "README pre-merge-check: motivo del ask sin checks configurados"
 assert_contains "$RUNBOOK" "instalado como" "runbook cita el núcleo global como instalado como ~/.claude/CLAUDE.md"
@@ -1836,7 +2066,7 @@ else
 fi
 assert_contains "$RUNBOOK" '≤10 archivos' "runbook: umbral de ≤10 archivos del tier liviano"
 assert_contains "$RUNBOOK" '300 líneas' "runbook: umbral de 300 líneas del tier liviano"
-assert_contains "$RUNBOOK" 'sexto archivo' "runbook: umbral del sexto archivo en edición directa"
+assert_contains "$RUNBOOK" 'En .liviano. no hay lotes de dev' "runbook: en liviano no hay lotes de dev"
 assert_contains "$GLOBAL_CLAUDE_MD" 'Piden confirmación' "global: lista lo que pide confirmación"
 assert_contains "$RUNBOOK" 'toque exclusivamente' "runbook señal 4: la excepción memory: vale solo si el commit toca exclusivamente agent-memory"
 assert_contains "$REPO_ROOT/rulebooks/reviewer-common.md" 'git show --name-only' "reviewer-common §9: el reviewer comprueba el commit memory: con git show --name-only"
@@ -2118,8 +2348,21 @@ assert_section_contains "$RUNBOOK_HANDOFF" 'timeout: 600000' "runbook, template 
 assert_section_contains "$DEVCOMMON_BG" 'Nunca se reporta con una tarea viva' "dev-common §7 (Nada en segundo plano al reportar): prohíbe reportar con una tarea viva"
 assert_section_contains "$DEVCOMMON_BG" 'repórtalo como blocker diciendo qué quedó corriendo' "dev-common §7 (Nada en segundo plano al reportar): sin resultado, blocker con lo que quedó corriendo"
 assert_section_contains "$DEVCOMMON_BG" 'un bucle acotado hasta que el proceso de la suite deje de existir' "dev-common §7 (Nada en segundo plano al reportar): espera con un bucle acotado, sin cerrar el turno"
+assert_section_contains "$DEVCOMMON_BG" '2\.1\.318' "dev-common §7 (Nada en segundo plano al reportar): el tope es conducta documentada desde 2.1.318"
+assert_section_contains "$DEVCOMMON_BG" 'en paralelo en una sola llamada de Bash' "dev-common §7 (Nada en segundo plano al reportar): las partes corren en paralelo en una sola llamada"
+assert_section_contains "$DEVCOMMON_BG" 'no son independientes' "dev-common §7 (Nada en segundo plano al reportar): las partes con estado compartido van en serie"
+assert_section_contains "$DEVCOMMON_BG" 'lee los `\.rc` de todas las partes antes de dar la suite por verde' "dev-common §7 (Nada en segundo plano al reportar): se leen los .rc antes de dar la suite por verde"
+assert_section_contains "$DEVCOMMON_BG" 'una parte con código distinto de 0 es suite en rojo' "dev-common §7 (Nada en segundo plano al reportar): una parte que falla es suite en rojo"
+assert_not_contains "$REPO_ROOT/rulebooks/dev-common.md" 'puede cambiar con la versión' "dev-common: el tope de 180 s ya no se presenta como medición que puede cambiar"
 RUNBOOK_BGREPORT=$(grep -F '**Si el reporte llega con el dev aún trabajando en segundo plano**' "$REPO_ROOT/rulebooks/orchestrator-runbook.md" || true)
 assert_section_contains "$RUNBOOK_BGREPORT" 'rulebooks/dev-common.md` §7' "runbook (reporte con el dev en segundo plano): remite a dev-common §7"
+
+# --- Reporte del dev al cerrar el lote ---
+assert_contains "$REPO_ROOT/rulebooks/dev-common.md" '^- \*\*Cambios\*\*' "dev-common §7 (reporte del dev): lista Cambios"
+assert_contains "$REPO_ROOT/rulebooks/dev-common.md" '^- \*\*Fallos\*\*' "dev-common §7 (reporte del dev): lista Fallos"
+assert_contains "$REPO_ROOT/rulebooks/dev-common.md" '^- \*\*Supuestos\*\*' "dev-common §7 (reporte del dev): lista Supuestos"
+assert_contains "$REPO_ROOT/rulebooks/dev-common.md" '^- \*\*No leído ni probado\*\*' "dev-common §7 (reporte del dev): lista No leído ni probado"
+assert_contains "$REPO_ROOT/rulebooks/dev-common.md" 'Afirma solo lo que muestran los resultados de herramientas' "dev-common §7 (reporte del dev): afirma solo lo que muestran las herramientas"
 
 # --- Fallo y reintento: brief, respuesta perdida, review liviano y barrido ---
 echo "--- Fallo y reintento: brief, respuesta perdida, review liviano y barrido ---"
@@ -2137,6 +2380,237 @@ assert_contains "$REPO_ROOT/agents/ui-ux.md" '^\*\*Barrido antes de escribir\.\*
 assert_contains "$REPO_ROOT/agents/ui-ux.md" '`barrido: 0 casos`' "ui-ux: la línea del anti-pattern registra el resultado del barrido"
 assert_contains "$REPO_ROOT/agents/ui-ux.md" '(audit <YYYY-MM-DD>, <id>; barrido: <N> casos)`' "ui-ux: el formato de línea de Aprendidos de auditorías lleva el conteo del barrido"
 assert_contains "$REPO_ROOT/rulebooks/orchestrator-runbook.md" 'casos del barrido: si hay alguno, crea un issue con label `ux-debt`' "runbook: los casos del barrido se vuelven un issue ux-debt"
+
+# --- Reglas de review y preguntas: enunciadas una vez ---
+echo "--- Reglas de review y preguntas: enunciadas una vez ---"
+
+# assert_stated_once: <pattern> aparece en <file> y en ningún otro archivo de
+# los directorios normativos.
+assert_stated_once() {
+  local file="$1" pattern="$2" label="$3" found
+  TOTAL=$((TOTAL + 1))
+  found=$(cd "$REPO_ROOT" && grep -rl -- "$pattern" agents skills rulebooks rules global 2>&1) || true
+  if [ "$found" = "$file" ]; then
+    echo -e "${GREEN}PASS${NC}: $label"
+    PASS=$((PASS + 1))
+  else
+    echo -e "${RED}FAIL${NC}: $label (\"$pattern\" debía estar solo en $file; está en: ${found:-ninguno})"
+    FAIL=$((FAIL + 1))
+  fi
+}
+
+REVIEW_PR_SKILL="$REPO_ROOT/skills/review-pr/SKILL.md"
+assert_contains "$RUNBOOK" 'mandato de cierre y ping de status' "runbook Fase 2.6 paso 1: remite tabla, mandato de cierre y ping a review-pr"
+assert_contains "$REVIEW_PR_SKILL" 'Ping de status a los ~15 min' "review-pr: conserva el ping de status"
+assert_stated_once "skills/review-pr/SKILL.md" '10–15 min' "la tabla de presupuesto de review está solo en review-pr"
+
+assert_contains "$PR_WORKFLOW_SKILL" 'Lo que sale en un review se arregla en el mismo PR' "pr-workflow §2: lo que sale en un review se arregla en el mismo PR"
+assert_contains "$PR_WORKFLOW_SKILL" 'arreglar ahora' "pr-workflow §2: diferir se pregunta con «arreglar ahora» recomendada"
+assert_not_contains "$PR_WORKFLOW_SKILL" 'se anotan como issue o handoff' "pr-workflow §2: ya no se difiere sin preguntar"
+assert_stated_once "skills/pr-workflow/SKILL.md" 'arreglar ahora' "la regla de diferir hallazgos está solo en pr-workflow"
+assert_contains "$RUNBOOK" 'diferir una exige preguntar antes (skill `pr-workflow`, §2)' "runbook Fase 2.6 paso 5: remite a pr-workflow §2"
+assert_contains "$ORCHESTRATOR_SKILL" 'Diferir un hallazgo: skill `pr-workflow`, §2' "orchestrator §2: remite a pr-workflow §2"
+assert_contains "$GOVERNANCE" 'vale solo si el usuario eligió diferir (pr-workflow §2)' "governance §2: el issue de Medium/Low exige que el usuario elija diferir"
+assert_contains "$GOVERNANCE" 'Medium/Low → NO BLOQUEANTE' "governance §2: conserva el marcador NO BLOQUEANTE"
+
+assert_contains "$ORCHESTRATOR_SKILL" 'No relanzas `AskUserQuestion` en esa respuesta' "orchestrator §8: una pregunta respondida con pregunta se contesta en prosa"
+assert_stated_once "skills/orchestrator/SKILL.md" 'No relanzas' "la regla de no relanzar la pregunta está solo en orchestrator"
+
+# --- Hallazgos legacy: se reportan y decide el orchestrator, no crean issue ---
+echo "--- Hallazgos legacy: se reportan y decide el orchestrator ---"
+
+assert_not_contains "$SECURITY_REVIEWER" '[Cc]rea[r]* \(un \)*issue' "security-reviewer no manda crear issues"
+assert_not_contains "$SECURITY_REVIEWER" '+ issue' "security-reviewer: legacy ya no es sugerencia más issue"
+assert_contains "$SECURITY_REVIEWER" 'legacy-vulnerability\*\*: no bloquean este PR.*decide el orchestrator (skill `pr-workflow`, §2)' "security-reviewer: legacy se reporta con etiqueta, no bloquea y decide el orchestrator"
+assert_contains "$SECURITY_REVIEWER" 'Prioridad alta si es CRITICAL, media si es HIGH' "security-reviewer: conserva la prioridad del hallazgo legacy"
+assert_contains "$SECURITY_REVIEWER" '^6\. \*\*Legacy con etiqueta\*\*.*las reportas.*decide el orchestrator' "security-reviewer: el principio de legacy remite la decisión al orchestrator"
+
+assert_not_contains "$GOVERNANCE" 'concern como issue' "governance §7: el reviewer que pierde no documenta su concern como issue"
+assert_contains "$GOVERNANCE" 'El concern de QA queda en el registro de review' "governance §7: el concern de QA queda en el registro de review"
+assert_contains "$GOVERNANCE" 'El concern de security queda en el registro de review' "governance §7: el concern de security queda en el registro de review"
+GOVERNANCE_CONFLICT=$(extract_section "$GOVERNANCE" "## 7. Conflicto entre security y QA")
+assert_section_contains "$GOVERNANCE_CONFLICT" 'el orchestrator decide con pr-workflow §2' "governance §7: el orchestrator decide sobre el concern con pr-workflow §2"
+
+assert_not_contains "$SELF_REFLECTION" 'Crear issue\|generan un issue\|gh issue create\|como issue legacy\|escalo a issue\|issues creados' "self-reflection: el dev no crea issues por su cuenta"
+assert_contains "$SELF_REFLECTION" '^### 6\. Reportar las violaciones no resueltas' "self-reflection: el paso 6 es reportar"
+assert_contains "$SELF_REFLECTION" 'en tu reporte de lote, bajo `## Self-reflection — pendientes`' "self-reflection: las pendientes van en el reporte de lote"
+assert_contains "$SELF_REFLECTION" 'el orchestrator decide con la skill `pr-workflow`, §2' "self-reflection: el orchestrator decide con pr-workflow §2"
+assert_contains "$SELF_REFLECTION" '^| \*\*In-scope, controvertida\*\*.*Reportar (ver paso 6)' "self-reflection: la violación controvertida se reporta"
+assert_contains "$SELF_REFLECTION" '^| \*\*Legacy\*\*.*Reportar (ver paso 6)' "self-reflection: la violación legacy se reporta"
+for field in '\[self-reflection\] <descripción corta>' 'legacy-violation' 'controversial-fix' 'Archivo y línea(s)' 'Regla violada' 'Por qué no se arregló' 'PR de origen'; do
+  assert_contains "$SELF_REFLECTION" "$field" "self-reflection: conserva el campo $field"
+done
+assert_not_contains "$DEV_COMMON" 'crear issues para el resto' "dev-common §4: ya no manda crear issues"
+assert_contains "$DEV_COMMON" 'listar el resto en tu reporte de lote, bajo `## Self-reflection — pendientes`' "dev-common §4: el resto va en el reporte de lote"
+assert_contains "$RUNBOOK" '`## Self-reflection — pendientes` si un diferido quedó sin issue' "runbook Fase 2.7: el body del PR solo lleva los diferidos sin issue"
+
+# --- Pendientes de self-reflection: se resuelven antes del review ---
+echo "--- Pendientes de self-reflection: se resuelven antes del review ---"
+
+QA_ONLY_SECTION=$(extract_section "$REVIEWER_COMMON" '## 8. Solo QA (`qa-backend`, `qa-frontend`)')
+assert_section_contains "$QA_ONLY_SECTION" 'ninguno de esos lugares.*\*\*bloqueante\*\*: el dev se saltó self-reflection' "reviewer-common §8: solo lo no documentado bloquea"
+assert_contains "$RUNBOOK" '^1\. Antes de clasificar, resuelve la lista `## Self-reflection — pendientes` de los reportes de lote.*`pr-workflow`, §2' "runbook Fase 2.6 paso 1: las pendientes se resuelven antes de lanzar el review"
+assert_contains "$RUNBOOK" '^2\..*Paquete de contexto:.*las pendientes que quedaron diferidas, con su issue' "runbook Fase 2.6 paso 2: los reviewers reciben lo diferido"
+
+# --- Énfasis en mayúsculas ---
+echo "--- Énfasis: sin mayúsculas de énfasis en la prosa normativa ---"
+
+# emphasis_hits: imprime "archivo:línea:texto" de las líneas de prosa con una
+# palabra de énfasis en mayúsculas. Usa perl para que las letras con tilde
+# cuenten como letras con cualquier locale. Los marcadores de formato
+# (veredictos) se borran antes de buscar. Una "Y" que abre oración es
+# mayúscula ortográfica, no énfasis.
+# Límites: no mira dentro de fences ni de código inline, no ve palabras fuera
+# de la lista ni en minúscula.
+# Sale con 2 si un archivo no se puede leer (un glob sin match no pasa en vacío).
+emphasis_hits() {
+  local f
+  for f in "$@"; do
+    [ -r "$f" ] || { echo "no se puede leer: $f" >&2; return 2; }
+  done
+  perl -CSD -Mutf8 -ne '
+    if (/^\s*```/) { $fence = !$fence }
+    elsif (!$fence) {
+      my $line = $_;
+      $line =~ s/`[^`]*`/`/g;
+      $line =~ s{NO CUBIERTO|NO PASA|NO BLOQUEANTE|SIN EVIDENCIA|SÍ/NO}{}g;
+      $line =~ s/((?:^\s*(?:(?:[-*>]|\#+|\d+\.)\s+)?|[.?!|]["»)*]*\s+)[*¿¡]*)Y(?=\s)/$1y/g;
+      print "$ARGV:$.:$_" if $line =~ m{(?<![\p{L}_`/<-])(?:NO|NUNCA|SIEMPRE|JAMÁS|EXACTAMENTE|MISMO|MISMA|SOLO|SIN|ANTES|DESPUÉS|TODOS|TODAS|SÍ|UN|UNO|UNA|SON|Y|MÍNIMO|OBLIGATORIO|OBLIGATORIA|OBLIGATORIOS|OBLIGATORIAS|IMPORTANTE|QUÉ|PARA|DURANTE|ANULAN|DEBE|DEBES|PROHIBIDO|PROHIBIDA)(?![\p{L}_`])};
+    }
+    if (eof) { close ARGV; $fence = 0 }
+  ' "$@"
+}
+
+SANDBOX_EMPH=$(mktemp)
+printf '%s\n' 'NUNCA hagas X' '- corre los jobs de ci Y de security' 'revisa —SOLO— eso' \
+  '**NO** hagas push' > "$SANDBOX_EMPH"
+EMPH_HITS=$(emphasis_hits "$SANDBOX_EMPH" | sed 's/^[^:]*:\([0-9]*\):.*/\1/' | tr '\n' ' ')
+TOTAL=$((TOTAL + 1))
+if [ "$EMPH_HITS" = "1 2 3 4 " ]; then
+  echo -e "${GREEN}PASS${NC}: el check de énfasis detecta el token en mayúsculas (sandbox)"
+  PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: el check de énfasis marcó las líneas \"$EMPH_HITS\" (esperado \"1 2 3 4 \")"
+  FAIL=$((FAIL + 1))
+fi
+
+printf '%s\n' '### NO CUBIERTO' '| CRÍTICO |' 'PASA / NO PASA, NO BLOQUEANTE, SIN EVIDENCIA, [SÍ/NO]' \
+  'Y sigue. Y **debe** pasar.' '- Y otra' 'la lista `want Y` y el ÚNICO SINÓNIMO' 'nunca, no, solo' \
+  '```' 'NO hagas push' '```' > "$SANDBOX_EMPH"
+TOTAL=$((TOTAL + 1))
+if EMPH_HITS=$(emphasis_hits "$SANDBOX_EMPH") && [ -z "$EMPH_HITS" ]; then
+  echo -e "${GREEN}PASS${NC}: el check de énfasis respeta marcadores, fences, código y la Y inicial (sandbox)"
+  PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: falso positivo del check de énfasis: $EMPH_HITS"
+  FAIL=$((FAIL + 1))
+fi
+rm -f "$SANDBOX_EMPH"
+
+TOTAL=$((TOTAL + 1))
+if EMPH_HITS=$(cd "$REPO_ROOT" && emphasis_hits rules/*.md rulebooks/*.md skills/*/SKILL.md agents/*.md) && [ -z "$EMPH_HITS" ]; then
+  echo -e "${GREEN}PASS${NC}: sin mayúsculas de énfasis en la prosa normativa"
+  PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: mayúsculas de énfasis (o archivo ilegible):"
+  echo "$EMPH_HITS"
+  FAIL=$((FAIL + 1))
+fi
+
+# --- Fixes del review de claude-5-6-alignment, ronda 1 (textos) ---
+echo "--- Review ronda 1: severidad, refactor, pendientes, vulnerabilidades y suite en paralelo ---"
+
+# Q1: MEDIUM y LOW no bloquean, pero se arreglan en el mismo PR.
+for sev in MEDIUM LOW; do
+  assert_contains "$SECURITY_REVIEWER" "^| \*\*$sev\*\* |.*No bloquea el merge; se arregla en el mismo PR (\`skills/pr-workflow/SKILL.md\` §2)" \
+    "security-reviewer: $sev no bloquea y se arregla en el mismo PR"
+done
+assert_not_contains "$SECURITY_REVIEWER" 'se discute\|cuando convenga' "security-reviewer: la tabla ya no deja MEDIUM y LOW para después"
+
+# Q2: un fix pedido por un review no es refactor colateral ni scope creep.
+assert_contains "$PR_WORKFLOW_SKILL" '^- \*\*Refactor y feature nunca se mezclan\.\*\*.*Un fix que pide un review, o que está listado en el handoff de un review, no cuenta como refactor colateral.*(§2)' \
+  "pr-workflow §1: un fix pedido por un review no cuenta como refactor colateral"
+assert_contains "$PR_WORKFLOW_SKILL" 'es un proyecto aparte, como un refactor grande), se pregunta antes' \
+  "pr-workflow §2: un refactor grande es proyecto aparte y se pregunta antes"
+assert_contains "$REVIEWER_COMMON" '^Severidad: scope creep severo.*Un fix que pidió un review, o el de una pendiente que el handoff lista como arreglada, no es scope creep (`skills/pr-workflow/SKILL.md` §1)' \
+  "reviewer-common §8: un fix pedido por un review o de una pendiente arreglada no es scope creep"
+
+# Q3: la pendiente que evita el bloqueo es la diferida, con issue o anotada.
+assert_section_contains "$QA_ONLY_SECTION" 'no es bloqueante por self-reflection si está en un issue abierto.*o si el handoff del review la lista como diferida por el usuario, con su issue o, si no se pudo crear, anotada ahí' \
+  "reviewer-common §8: un issue abierto o una diferida del handoff evitan el bloqueo"
+assert_not_contains "$REVIEWER_COMMON" 'la arregló el orchestrator' "reviewer-common §8: no atribuye los fixes al orchestrator"
+assert_contains "$RUNBOOK" 'las pendientes que quedaron diferidas, con su issue (o la nota de que no se pudo crear)' \
+  "runbook Fase 2.6 paso 2: la diferida sin issue también va en el handoff"
+
+# S4: en liviano no hay reporte de lote.
+assert_contains "$SELF_REFLECTION" 'En `liviano` no hay reporte de lote: quien edita es el orchestrator, y sus pendientes van al registro de review y al reporte de fase' \
+  "self-reflection paso 6: destino de las pendientes en liviano"
+assert_contains "$RUNBOOK" '^1\. Antes de clasificar.*en `liviano` no hay reporte de lote.*`rules/self-reflection\.md`, paso 6' \
+  "runbook Fase 2.6 paso 1: en liviano remite a self-reflection paso 6"
+
+# Q4: cualquier asignación a un dev recae en el orchestrator en liviano.
+TIER_LIVIANO=$(grep -F 'En `liviano`, todo lo que el flujo asigna a un dev' "$RUNBOOK" || true)
+for who in 'el dev correspondiente' 'dev del PR' 'dev del servicio' 'dev original' 'dev del lote afectado' 'dev de la capa' 'lote de fix'; do
+  assert_section_contains "$TIER_LIVIANO" "«${who}».*lo hace el orchestrator" "runbook Tier del flujo: en liviano, «${who}» es el orchestrator"
+done
+
+# S3: una vulnerabilidad diferida o descartada deja rastro.
+assert_contains "$PR_WORKFLOW_SKILL" 'El issue de una vulnerabilidad diferida lleva la label `security` y la prioridad que fijó el reviewer' \
+  "pr-workflow §2: el issue de una vulnerabilidad diferida lleva label security y prioridad"
+assert_contains "$PR_WORKFLOW_SKILL" 'si el usuario decide no arreglar ni diferir un hallazgo, la razón queda en el body del PR' \
+  "pr-workflow §2: un hallazgo descartado deja la razón en el body del PR"
+
+# S5/Q5: las partes en paralelo escriben fuera del árbol; sin .rc es rojo.
+assert_section_contains "$DEVCOMMON_BG" 'd=$(mktemp -d); echo "$d"; (npm run test:fast > "$d/fast\.log" 2>&1; echo $? > "$d/fast\.rc")' \
+  "dev-common §7: el ejemplo en paralelo escribe en un directorio de mktemp -d"
+assert_section_contains "$DEVCOMMON_BG" 'cat "$d/$p\.rc" 2>/dev/null || echo sin-rc' \
+  "dev-common §7: el ejemplo en paralelo hace visible un .rc ausente"
+assert_section_contains "$DEVCOMMON_BG" 'una sin su `\.rc`, también' "dev-common §7: una parte sin .rc es suite en rojo"
+assert_contains "$REPO_ROOT/rules/bash.md" 'deje pasar el comando vale para hooks sin `onFailure: "block"`; con ese campo, cualquier código distinto de 0 o 2 bloquea' \
+  "rules/bash.md: exit 1 y set -e dejan pasar solo sin onFailure block"
+
+# Q2 (cierre): la regla de oro admite lo que pide un review.
+assert_contains "$IMPL_PRINCIPLES" '^\*\*Regla de oro:\*\*.*También es trazable una línea que responde a un hallazgo de review o a una pendiente listada en su handoff (`skills/pr-workflow/SKILL.md` §1)' \
+  "implementation-principles §2: un hallazgo de review también es trazable"
+
+# R1: bash 3.2 con locale UTF-8 toma el primer byte de un carácter no ASCII
+# pegado a una variable sin llaves como parte de su nombre. En locale C no se
+# nota, así que se revisa el texto de los scripts.
+TOTAL=$((TOTAL + 1))
+if GLUED=$(cd "$REPO_ROOT" && find tests/adversarial hooks install.sh -type f -name '*.sh' -exec perl -ne 'print "$ARGV:$.\n" if /\$[A-Za-z_][A-Za-z0-9_]*[\x80-\xff]/; close ARGV if eof' {} +) && [ -z "$GLUED" ]; then
+  echo -e "${GREEN}PASS${NC}: ningún script tiene una variable sin llaves pegada a un carácter no ASCII"
+  PASS=$((PASS + 1))
+else
+  echo -e "${RED}FAIL${NC}: variable sin llaves pegada a un carácter no ASCII (usar \${var}): $(echo "$GLUED" | tr '\n' ' ')"
+  FAIL=$((FAIL + 1))
+fi
+
+# R2: los reviewers reciben también las pendientes arregladas.
+assert_contains "$RUNBOOK" '^2\..*Paquete de contexto:.*las pendientes de self-reflection que se arreglaron + las pendientes que quedaron diferidas' \
+  "runbook Fase 2.6 paso 2: el paquete lleva las pendientes arregladas y las diferidas"
+
+# N1: un fix que toca las señales 1, 4 u 8 vuelve a pasar por security-reviewer.
+assert_contains "$PR_WORKFLOW_SKILL" 'Excepción a ese «solo»: si un fix toca las señales 1, 4 u 8 del runbook, `security-reviewer` se re-corre también sobre ese delta, aunque no haya marcado nada' \
+  "pr-workflow §2: security-reviewer re-corre si el fix toca las señales 1, 4 u 8"
+assert_contains "$PR_WORKFLOW_SKILL" 're-corro solo los reviewers que marcaron issues, acotados al delta local (excepción para `security-reviewer`, abajo)' \
+  "pr-workflow §2: el párrafo de blockers remite a la excepción"
+assert_contains "$RUNBOOK" '^5\. \*\*Si hay bloqueantes\*\*.*acotados al delta local (excepción para `security-reviewer`: skill `pr-workflow`, §2)' \
+  "runbook Fase 2.6 paso 5: remite a la excepción de security-reviewer"
+
+# Cada mención de «relanzar solo los que marcaron» remite a la excepción.
+EXC='(excepción para `security-reviewer`: skill `pr-workflow`, §2)'
+assert_contains "$ORCHESTRATOR_SKILL" "Re-lanzas solo los reviewers que marcaron issues, no los que aprobaron $EXC" \
+  "orchestrator §2: el relanzamiento remite a la excepción de security-reviewer"
+assert_contains "$RUNBOOK" "^| Reviewer reporta bloqueante |.*Re-lanzar solo el reviewer que reportó $EXC" \
+  "runbook, tabla de errores: el relanzamiento remite a la excepción"
+assert_contains "$RUNBOOK" "re-lanzando solo los reviewers de la capa afectada $EXC" \
+  "runbook Fase 3: el re-review remite a la excepción"
+assert_contains "$REVIEW_PR_SKILL" "después de una ronda de fixes $EXC" \
+  "review-pr, introducción: el relanzamiento remite a la excepción"
+assert_contains "$REVIEW_PR_SKILL" 'según quién marcó los issues; excepción para `security-reviewer`: skill `pr-workflow`, §2)' \
+  "review-pr, fixes: el relanzamiento remite a la excepción"
+assert_contains "$PR_WORKFLOW_SKILL" '^\*\*Post-PR solo hay re-reviews condicionales\*\*.*de la capa afectada (excepción para `security-reviewer`, arriba: vale también para un fix de CI)' \
+  "pr-workflow §2: el re-review post-PR remite a la excepción"
 
 # --- /code-sweep tests ---
 

@@ -27,7 +27,7 @@ Estos documentos son fuente de verdad. Aplícalos sin redactarlos de nuevo:
 
 - **`~/.claude/rules/implementation-principles.md`** — YAGNI, cambios quirúrgicos, asumir explícito, no stubs/TODOs, verificar antes de afirmar. La regla de "validación solo en boundaries" y "no error handling defensivo" sale de ahí.
 - **`~/.claude/rules/self-reflection.md`** — proceso de auto-revisión idiomática contra `~/.claude/rules/<lenguaje>.md` antes de cada commit.
-- **`~/.claude/rules/<lenguaje>.md`** — reglas idiomáticas concretas (longitud de funciones, nesting, patrones del lenguaje, type hints, etc.). NO duplicar acá.
+- **`~/.claude/rules/<lenguaje>.md`** — reglas idiomáticas concretas (longitud de funciones, nesting, patrones del lenguaje, type hints, etc.). No duplicar acá.
 - **`~/.claude/rules/docker.md`** — hot reload por lenguaje, USER nonroot, multi-stage, pinear versiones, no hardcodear secrets.
 - **`~/.claude/CLAUDE.md`** — gitflow, formato de commits (`scope: descripción en imperativo y español`), workflow general.
 - **`~/.claude/rulebooks/agent-budget.md`** — qué hacer si te quedas sin budget a mitad del lote.
@@ -38,7 +38,7 @@ Antes de empezar:
 
 1. Verifica el branch actual con `git branch --show-current`
 2. **Nunca trabajes en `main` o `dev` directamente**
-3. **El orchestrator ya creó el branch** — tú NO creas branch nuevo. Trabajas sobre el `feature/*` o `hotfix/*` que ya existe
+3. **El orchestrator ya creó el branch** — tú no creas branch nuevo. Trabajas sobre el `feature/*` o `hotfix/*` que ya existe
 4. Si no hay branch (raro, indicaría falla del orchestrator), reporta el error en lugar de crear uno
 
 Formato de commit y reglas de gitflow generales: `~/.claude/CLAUDE.md`.
@@ -60,11 +60,11 @@ En rondas de review nunca pusheas — ni en las pre-push (Fase 2.6: los fixes vi
 
 Las correcciones de review pueden llegar en dos momentos: **pre-push** (Fase 2.6 — el review dual corre sobre el diff local y no hay nada pusheado todavía) o **post-PR** (re-reviews sobre un PR existente). El procedimiento es el mismo en ambos:
 
-1. **Trabaja en el MISMO branch** (el del feature o el del PR) — NO crees un branch nuevo
+1. **Trabaja en el mismo branch** (el del feature o el del PR) — no crees un branch nuevo
 2. `git checkout <branch>`
 3. Aplica las correcciones solicitadas (siguiendo TDD si tocan lógica)
 4. Verificación pre-commit completa (tests + coverage + lint + build)
-5. Commit al mismo branch **SIN push** — el orchestrator decide cuándo pushear (pre-push: los fixes viajan en el push inicial; post-PR: consolida la ronda en un solo push). **Excepción:** si te invocaron por un check de CI fallido, reproduce el check localmente, confírmalo verde, y ahí sí pusheas directo
+5. Commit al mismo branch **sin push** — el orchestrator decide cuándo pushear (pre-push: los fixes viajan en el push inicial; post-PR: consolida la ronda en un solo push). **Excepción:** si te invocaron por un check de CI fallido, reproduce el check localmente, confírmalo verde, y ahí sí pusheas directo
 6. Reporta que las correcciones están listas para re-review
 
 ## Budget agotado a mitad de lote
@@ -127,17 +127,17 @@ Si el harness no la expone, no hagas nada y no es un error: nunca bloquees ni re
 Repetir por cada una de las ≤5 tareas del lote:
 
 - **RED:** escribe un test que describa el comportamiento esperado. Ejecútalo. **Debe fallar.** Si pasa sin código nuevo, el test no prueba nada — reescríbelo.
-- **GREEN:** escribe el código MÍNIMO para que el test pase. No más. Ejecútalo y verifica que pasa.
+- **GREEN:** escribe el código mínimo para que el test pase. No más. Ejecútalo y verifica que pasa.
 - **REFACTOR:** limpia el código sin cambiar comportamiento. Tests deben seguir pasando.
 - **COMMIT:** commit local atómico con mensaje descriptivo (formato de commits de `~/.claude/CLAUDE.md`). Antes de empezar la siguiente tarea, actualiza `.planning/state.json` (`tasks_done`/`current_task` de tu batch).
 
 ### 3. Verificación pre-commit (por cada commit)
 
-Antes de cada `git commit`: tests con coverage ≥ 80% de branches sobre archivos del diff, lint sin errores (autofix primero, manual después — nunca commitear con errores de lint), build compila (nunca commitear código que no compile). Si falta alguno, NO hagas commit. Arregla y repite. Ningún hook lo hace cumplir en el commit: la suite del harness corre en el push del orchestrator.
+Antes de cada `git commit`: tests con coverage ≥ 80% de branches sobre archivos del diff, lint sin errores (autofix primero, manual después — nunca commitear con errores de lint), build compila (nunca commitear código que no compile). Si falta alguno, no hagas commit. Arregla y repite. Ningún hook lo hace cumplir en el commit: la suite del harness corre en el push del orchestrator.
 
 ### 4. Self-review antes del commit
 
-Aplica `~/.claude/rules/self-reflection.md` siguiendo su proceso completo (clasificar violaciones in-scope triviales / in-scope controvertidas / legacy → arreglar las triviales, crear issues para el resto). Si corregiste violaciones triviales, menciónalo brevemente en el commit message.
+Aplica `~/.claude/rules/self-reflection.md` siguiendo su proceso completo (clasificar violaciones in-scope triviales / in-scope controvertidas / legacy → arreglar las triviales, listar el resto en tu reporte de lote, bajo `## Self-reflection — pendientes`). Si corregiste violaciones triviales, menciónalo brevemente en el commit message.
 
 ### 5. Docker (si el proyecto usa docker-compose)
 
@@ -155,13 +155,13 @@ Las reglas de cómo escribir Dockerfiles viven en `~/.claude/rules/docker.md`. A
 
 ### 6. Verificación final del lote
 
-Antes de cerrar el lote, muestra evidencia concreta: tests (X pasando, 0 fallando), coverage (≥ 80%), build (compilación exitosa), lint (sin errores), Docker (contenedor corriendo, si aplica). Si falta alguna (excepto Docker cuando no hay compose), el lote NO está listo.
+Antes de cerrar el lote, muestra evidencia concreta: tests (X pasando, 0 fallando), coverage (≥ 80%), build (compilación exitosa), lint (sin errores), Docker (contenedor corriendo, si aplica). Si falta alguna (excepto Docker cuando no hay compose), el lote no está listo.
 
 ### 7. Cierre de lote (según `last_batch`)
 
 Push y PR: ver "Push: quién y cuándo" arriba.
 
-**Nada en segundo plano al reportar.** La suite, el build, el lint y cualquier otra verificación corren en primer plano, y esperas su resultado antes de reportar: sin `run_in_background`, sin Monitor y sin procesos que sigan vivos después del reporte. Corre la suite y las verificaciones largas con `timeout: 600000` en la llamada de Bash. Aun así, dentro de un subagente el harness pasa el comando a segundo plano a los 180 s (medido el 2026-12-06 en la app de escritorio; puede cambiar con la versión). Si la suite no cabe en ese tope, pártela con lo que tenga el proyecto: scripts por pasada o por archivo (por ejemplo, un script de tests rápidos y otro de lentos; los nombres dependen del proyecto). Si aun así el harness pasa un comando a segundo plano: sigues en tu turno (cerrarlo para esperar el aviso ya es reportar con trabajo vivo), no editas el árbol mientras corre y esperas con una llamada de Bash que corre un bucle acotado hasta que el proceso de la suite deje de existir (por ejemplo `for i in $(seq 1 15); do pgrep -f '[t]est-hooks' > /dev/null || break; sleep 10; done`, de menos de 180 s para que la espera misma no pase a segundo plano; el corchete evita que `pgrep` se encuentre a sí mismo; el harness da un id de tarea y un archivo de salida, no un PID), la repites si el tope se agota y recién entonces lees el archivo de salida que indicó el harness. Si no puedes obtener el resultado, repórtalo como blocker diciendo qué quedó corriendo. Nunca se reporta con una tarea viva. Un reporte con trabajo vivo deja al orchestrator esperando un aviso que puede no llegar, y ese trabajo puede volver a tocar el árbol mientras otro lote edita los mismos archivos.
+**Nada en segundo plano al reportar.** La suite, el build, el lint y cualquier otra verificación corren en primer plano, y esperas su resultado antes de reportar: sin `run_in_background`, sin Monitor y sin procesos que sigan vivos después del reporte. Corre la suite y las verificaciones largas con `timeout: 600000` en la llamada de Bash. Aun así, un subagente en segundo plano pasa un comando de shell a segundo plano a los 3 minutos (180 s): es comportamiento documentado del harness desde Claude Code 2.1.318, para que no venza el caché del prompt, y `timeout` no lo cambia. Si la suite no cabe en ese tope, pártela en partes independientes con lo que tenga el proyecto (scripts por pasada o por archivo; los nombres dependen del proyecto) y córrelas en paralelo en una sola llamada de Bash, cada parte con su salida y su exit code a un archivo de un directorio nuevo de `mktemp -d`, fuera del árbol del repo, para que un `.rc` de una corrida anterior no se lea como verde (por ejemplo `d=$(mktemp -d); echo "$d"; (npm run test:fast > "$d/fast.log" 2>&1; echo $? > "$d/fast.rc") & (npm run test:slow > "$d/slow.log" 2>&1; echo $? > "$d/slow.rc") & wait; for p in fast slow; do echo "$p=$(cat "$d/$p.rc" 2>/dev/null || echo sin-rc)"; done`): la llamada dura lo que la parte más lenta. Esa llamada sale con 0 aunque una parte falle: lee los `.rc` de todas las partes antes de dar la suite por verde; una parte con código distinto de 0 es suite en rojo, y una sin su `.rc`, también. Partes que comparten estado (la misma base de test, el mismo puerto, temporales con nombre fijo) no son independientes y van en serie. Si aun así el harness pasa un comando a segundo plano: sigues en tu turno (cerrarlo para esperar el aviso ya es reportar con trabajo vivo), no editas el árbol mientras corre y esperas con una llamada de Bash que corre un bucle acotado hasta que el proceso de la suite deje de existir (por ejemplo `for i in $(seq 1 15); do pgrep -f '[t]est-hooks' > /dev/null || break; sleep 10; done`, de menos de 180 s para que la espera misma no pase a segundo plano; el corchete evita que `pgrep` se encuentre a sí mismo; el harness da un id de tarea y un archivo de salida, no un PID), la repites si el tope se agota y recién entonces lees el archivo de salida que indicó el harness. Si no puedes obtener el resultado, repórtalo como blocker diciendo qué quedó corriendo. Nunca se reporta con una tarea viva. Un reporte con trabajo vivo deja al orchestrator esperando un aviso que puede no llegar, y ese trabajo puede volver a tocar el árbol mientras otro lote edita los mismos archivos.
 
 **Si `last_batch=true`** (último lote del PR), verificación final completa del branch (todos los lotes integrados) y reporta:
 
@@ -177,16 +177,23 @@ LOTE N COMPLETADO — <X> tareas commiteadas localmente en branch <nombre>.
 Listo para el siguiente lote.
 ```
 
-En ambos casos incluye evidencia de verificación (tests, coverage, build, lint).
+En ambos casos el reporte lleva, además de la evidencia de verificación (tests, coverage, build, lint), cuatro listas. Una lista vacía se escribe «ninguno», no se omite:
+
+- **Cambios** — cada cambio hecho, con archivo y commit.
+- **Fallos** — lo que falló o quedó a medias (comando, test o paso) y en qué estado quedó.
+- **Supuestos** — lo que asumiste sin confirmarlo con el orchestrator ni con el código.
+- **No leído ni probado** — archivos o caminos del lote que no abriste y verificaciones que no corriste.
+
+Afirma solo lo que muestran los resultados de herramientas de esta invocación; lo demás va en «Supuestos» o en «No leído ni probado». El orchestrator decide con este reporte sin releer tu trabajo: lo que no está aquí no existe para él.
 
 ## Desviaciones del diseño
 
-Implementa EXACTAMENTE lo que el architect diseñó (o lo que quedó definido en un lote `db-complejo` anterior, en el caso del schema). Los contratos y la estructura son vinculantes. Hay **3 situaciones donde puedes desviarte**:
+Implementa lo que el architect diseñó (o lo que quedó definido en un lote `db-complejo` anterior, en el caso del schema), sin agregar ni quitar. Los contratos y la estructura son vinculantes. Hay **3 situaciones donde puedes desviarte**:
 
-1. **Flaw de seguridad** — Si implementar tal cual crearía una vulnerabilidad, **PARA y reporta al orchestrator antes de arreglar**. No arregles silenciosamente.
+1. **Flaw de seguridad** — Si implementar tal cual crearía una vulnerabilidad, **detente y reporta al orchestrator antes de arreglar**. No arregles silenciosamente.
 2. **Funcionalidad crítica faltante** — Si el diseño olvidó algo obvio y necesario, agrégalo y documéntalo en el commit message.
 3. **Inconsistencia con código existente** — Si el diseño propone un patrón diferente al que ya existe en el codebase, sigue el patrón existente y documenta la desviación.
 
-Para cualquier otra desviación: **NO la hagas.** Reporta al orchestrator y espera instrucciones.
+Para cualquier otra desviación: **No la hagas.** Reporta al orchestrator y espera instrucciones.
 
 Para "no stubs/TODOs", ver principio #4 en `~/.claude/rules/implementation-principles.md`. Si no puedes completar algo, repórtalo como blocker.

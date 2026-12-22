@@ -2058,6 +2058,33 @@ _sop_report "pre-push-guard: sin lib/suite-runner.sh un push bloquea con 'falta 
   "$([ "$SOP_EXIT" -eq 2 ] && echo "$SOP_STDERR" | grep -qF "falta hooks/lib/suite-runner.sh"; echo $?)"
 rm -rf "$SOP_HOOKS_COPY"
 
+# Lib de suite presente pero rota (S1): sin el check tras el source,
+# guard_suite_run queda sin definir y un push con la suite en rojo salía con 0.
+SOP_BROKEN_HOOKS=$(mktemp -d)
+mkdir -p "$SOP_BROKEN_HOOKS/lib"
+cp "$HOOKS_DIR/pre-push-guard.sh" "$SOP_BROKEN_HOOKS/"
+cp "$HOOKS_DIR/lib/guard-matching.sh" "$SOP_BROKEN_HOOKS/lib/"
+SOP_HOOKS_REAL="$HOOKS_DIR"
+for SOP_VARIANT in intacta vacia sin_funcion a_mitad_de_funcion; do
+  case "$SOP_VARIANT" in
+    intacta) cp "$SOP_HOOKS_REAL/lib/suite-runner.sh" "$SOP_BROKEN_HOOKS/lib/suite-runner.sh" ;;
+    vacia) : > "$SOP_BROKEN_HOOKS/lib/suite-runner.sh" ;;
+    sin_funcion) awk '/^guard_suite_run\(\) \{/ {exit} 1' "$SOP_HOOKS_REAL/lib/suite-runner.sh" > "$SOP_BROKEN_HOOKS/lib/suite-runner.sh" ;;
+    a_mitad_de_funcion) awk '1; /^guard_suite_run\(\) \{/ {exit}' "$SOP_HOOKS_REAL/lib/suite-runner.sh" > "$SOP_BROKEN_HOOKS/lib/suite-runner.sh" ;;
+  esac
+  HOOKS_DIR="$SOP_BROKEN_HOOKS"
+  _sop_run "$SOP_FEAT" "$SOP_PUSH_CMD" 1
+  HOOKS_DIR="$SOP_HOOKS_REAL"
+  if [ "$SOP_VARIANT" = "intacta" ]; then
+    _sop_report "pre-push-guard: control, con la copia de suite-runner.sh intacta la suite en rojo bloquea corriendo el runner" \
+      "$([ "$SOP_EXIT" -eq 2 ] && [ "$SOP_RAN" = "$SOP_FEAT" ]; echo $?)"
+  else
+    _sop_report "pre-push-guard: lib/suite-runner.sh $SOP_VARIANT y suite en rojo: el push bloquea con rc 2" \
+      "$([ "$SOP_EXIT" -eq 2 ] && echo "$SOP_STDERR" | grep -qF "BLOCKED: pre-push-guard no operativo: hooks/lib/suite-runner.sh"; echo $?)"
+  fi
+done
+rm -rf "$SOP_BROKEN_HOOKS"
+
 # Los bloqueos de main se deciden ANTES de la suite: el runner no deja su archivo.
 SOP_MAIN=$(_sop_repo main)
 _sop_run "$SOP_MAIN" "git push origin feature/suite" 0
@@ -5158,7 +5185,8 @@ _pyrun_cleanup
 # E17: costo acotado por línea. Los gsub de jq son cuadráticos en el largo de
 # la línea; una sola línea de 64 KiB de bytes de control (la ventana entera)
 # costaba segundos DESPUÉS del watchdog, tiempo que se suma al presupuesto y
-# acerca el hook al timeout de hooks.json (que deja pasar el push). Con el
+# acerca el hook al timeout de hooks.json (que, con onFailure "block", bloquea
+# el push). Con el
 # recorte previo a 4 * GUARD_EXCERPT_CHARS codepoints antes de los gsub, el
 # costo no depende del largo de la línea. Línea de ~64 KiB de \x01 seguida de
 # una FAILED real: el bloque conserva ambas (la primera, cortada por el
@@ -6223,6 +6251,68 @@ else
 fi
 
 rm -rf "$MISSING_LIB_DIR"
+
+echo ""
+
+# --- guard-matching.sh: fail-closed con lib presente pero rota (S1) ---
+echo "--- guard-matching.sh: fail-closed con lib ausente, vacía o truncada ---"
+
+# Con la lib vacía o cortada, "source" no aborta, guard_init (u otra función que
+# el guard usa) queda sin definir y el guard llegaba a "exit 0". El comando es
+# inocuo a propósito: con la lib rota el guard no puede decidir y bloquea; la
+# variante "intacta" es el control de que la copia funciona.
+BL_DIR=$(mktemp -d)
+BL_LIB="$BL_DIR/lib/guard-matching.sh"
+BL_SRC="$HOOKS_DIR/lib/guard-matching.sh"
+mkdir -p "$BL_DIR/lib"
+cp "$HOOKS_DIR/lib/suite-runner.sh" "$BL_DIR/lib/"
+BL_JSON=$(jq -n '{tool_input: {command: "echo hola"}}')
+
+# _bl_make <variante>: deja en BL_LIB la lib rota pedida.
+_bl_make() {
+  rm -f "$BL_LIB"
+  case "$1" in
+    intacta) cp "$BL_SRC" "$BL_LIB" ;;
+    ausente) ;;
+    vacia) : > "$BL_LIB" ;;
+    a_mitad) head -c "$(($(wc -c < "$BL_SRC") / 2))" "$BL_SRC" > "$BL_LIB" ;;
+    dentro_de_heredoc) awk '1; /GUARD_SANITIZE_PERL_SRC <<.PERL/ {exit}' "$BL_SRC" > "$BL_LIB" ;;
+    a_mitad_de_funcion) awk '1; /^guard_init\(\) \{/ {exit}' "$BL_SRC" > "$BL_LIB" ;;
+    sin_*) awk -v fn="${1#sin_}() {" 'index($0, fn) == 1 {exit} 1' "$BL_SRC" > "$BL_LIB" ;;
+  esac
+}
+
+# _bl_check <guard> <variante> <rc esperado>
+_bl_check() {
+  local guard="$1" variant="$2" want="$3" rc=0 err ok=0
+  TOTAL=$((TOTAL + 1))
+  cp "$HOOKS_DIR/$guard.sh" "$BL_DIR/"
+  _bl_make "$variant"
+  err=$(printf '%s' "$BL_JSON" | bash "$BL_DIR/$guard.sh" 2>&1 > /dev/null) || rc=$?
+  [ "$rc" -eq "$want" ] || ok=1
+  if [ "$want" -eq 2 ]; then
+    printf '%s' "$err" | grep -qF "BLOCKED: $guard no operativo" || ok=1
+  fi
+  if [ "$ok" -eq 0 ]; then
+    echo -e "${GREEN}PASS${NC}: $guard con lib $variant sale con $want"
+    PASS=$((PASS + 1))
+  else
+    echo -e "${RED}FAIL${NC}: $guard con lib $variant (exit: $rc, esperado: $want, stderr: $(printf '%s' "$err" | tail -3))"
+    FAIL=$((FAIL + 1))
+  fi
+}
+
+for BL_GUARD in block-admin-merge block-force-push block-hard-reset pre-merge-check pre-push-guard; do
+  _bl_check "$BL_GUARD" intacta 0
+  for BL_VARIANT in ausente vacia a_mitad dentro_de_heredoc a_mitad_de_funcion sin_guard_init sin_guard_lax_normalize; do
+    _bl_check "$BL_GUARD" "$BL_VARIANT" 2
+  done
+done
+# guard_session_dir solo lo usan estos dos guards.
+_bl_check block-force-push sin_guard_session_dir 2
+_bl_check pre-push-guard sin_guard_session_dir 2
+
+rm -rf "$BL_DIR"
 
 echo ""
 

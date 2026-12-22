@@ -60,7 +60,7 @@ Reglas idiomáticas para Dockerfiles y archivos de compose. Las leen `backend-de
   - Bind mounts (`./src:/app/src`) → código en desarrollo (hot reload).
   - Named volumes (`db-data:/var/lib/postgresql/data`) → datos persistentes.
   - tmpfs → temporales en memoria.
-- **`network_mode: host` solo en casos legítimos** — agentes de monitoreo que necesitan ver la red del host (Prometheus node_exporter, Datadog/NewRelic agents), VPN, mDNS/Bonjour. NO usarlo "para ahorrar config de puertos" — pierde el aislamiento de red.
+- **`network_mode: host` solo en casos legítimos** — agentes de monitoreo que necesitan ver la red del host (Prometheus node_exporter, Datadog/NewRelic agents), VPN, mDNS/Bonjour. No usarlo "para ahorrar config de puertos" — pierde el aislamiento de red.
 
 ## Healthchecks
 
