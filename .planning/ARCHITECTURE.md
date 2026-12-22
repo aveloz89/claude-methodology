@@ -91,6 +91,8 @@ A diferencia de `DESIGN.md` (que vive solo durante una feature), este archivo pe
 
 ### [2026-10-28] Tier del flujo: `liviano` | `completo`, propuesto por riesgo + tamaño, confirmado por el usuario
 
+*(Nota 2026-12-21: el límite de edición directa subió a 10 archivos, igual al tope de tamaño del tier, y desapareció el lote único al sexto archivo: en liviano no hay lotes de dev. D-44.)*
+
 **Contexto:** un PR chico pagaba 4+ invocaciones de subagente (architect, dev, docs, security, QA) y el pipeline completo era el único camino. Brief `methodology-refresh`, D-02..D-05.
 
 **Decisión:** al empezar, la sesión principal propone un tier con `AskUserQuestion` (recomendada primero; en duda, `completo`). `liviano` exige tamaño acotado (≤10 archivos, ≤300 líneas estimadas, un solo lote) y ninguna señal de riesgo (auth/crypto/secrets/pagos; migración o schema; contrato público; hooks/permisos/CI/settings; dependencia nueva o major; lógica de negocio nueva; scripts sobre datos). En `liviano` no hay architect/`DESIGN.md` ni `docs`; el review es simple (`/code-review` vía tool `Skill`, más `security-reviewer` solo si el diff toca auth/crypto/secrets/pagos; fallback a `qa-*` si la skill no está disponible) y el orchestrator puede editar directo hasta 5 archivos acumulados por PR sin lógica de negocio nueva ni migración; al sexto archivo delega un lote; lógica nueva o migración escalan a `completo` desde Fase 1. El tier vive en `state.json` como clave opcional `tier` (enum cerrado, ausente = `completo`) sin bump de `schema`; en liviano `phases.design/docs = skipped`. Los hooks de commit/push/merge no cambian por tier.
