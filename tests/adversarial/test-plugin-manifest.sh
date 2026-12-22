@@ -2346,6 +2346,16 @@ assert_contains "$RUNBOOK" '`## Self-reflection — pendientes` si un diferido q
 RUNBOOK_TIER=$(extract_section "$RUNBOOK" "## Tier del flujo")
 assert_section_contains "$RUNBOOK_TIER" 'En `liviano`, donde el flujo diga «el dev correspondiente» o «lote de fix».*lo hace el orchestrator' "runbook Tier del flujo: en liviano, lo del dev y los lotes de fix lo hace el orchestrator"
 
+# --- Pendientes de self-reflection: se resuelven antes del review ---
+echo "--- Pendientes de self-reflection: se resuelven antes del review ---"
+
+QA_ONLY_SECTION=$(extract_section "$REVIEWER_COMMON" '## 8. Solo QA (`qa-backend`, `qa-frontend`)')
+assert_section_contains "$QA_ONLY_SECTION" 'no es bloqueante por self-reflection si está en un issue abierto.*o si el handoff del review la lista como pendiente resuelta' "reviewer-common §8: un issue abierto o el handoff del review evitan el bloqueo"
+assert_section_contains "$QA_ONLY_SECTION" 'la arregló el orchestrator, o el usuario la difirió y hay issue' "reviewer-common §8: qué es una pendiente resuelta"
+assert_section_contains "$QA_ONLY_SECTION" 'ninguno de esos lugares.*\*\*bloqueante\*\*: el dev se saltó self-reflection' "reviewer-common §8: solo lo no documentado bloquea"
+assert_contains "$RUNBOOK" '^1\. Antes de clasificar, resuelve la lista `## Self-reflection — pendientes` de los reportes de lote.*`pr-workflow`, §2' "runbook Fase 2.6 paso 1: las pendientes se resuelven antes de lanzar el review"
+assert_contains "$RUNBOOK" '^2\..*Paquete de contexto:.*las pendientes que quedaron diferidas, con su issue' "runbook Fase 2.6 paso 2: los reviewers reciben lo diferido"
+
 # --- Énfasis en mayúsculas ---
 echo "--- Énfasis: sin mayúsculas de énfasis en la prosa normativa ---"
 
