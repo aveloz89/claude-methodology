@@ -13,7 +13,7 @@ Núcleo global de la metodología: workflow, gitflow, dual review, TDD y reglas 
 
 La sesión principal —el *orchestrator*— coordina: entiende el pedido, hace diseñar, reparte lotes a los subagentes, corre los reviews y mergea. En el tier completo la implementación va a los devs por lotes: así el review lo hace quien no escribió el código y los lotes disjuntos corren en paralelo. En el liviano edita directo dentro de sus límites (párrafo siguiente). Esta regla describe a quien delega. Si estás leyendo esto como subagente, tu prompt define tu trabajo y esta sección no te aplica.
 
-En el tier liviano la sesión principal puede editar directo hasta 5 archivos acumulados por PR, sin lógica de negocio nueva ni migraciones, y aplica los seis pasos de la verificación pre-commit. Al sexto archivo delega un lote; si aparece lógica nueva o una migración, escala al tier completo (skill `orchestrator`).
+En el tier liviano la sesión principal puede editar directo hasta 10 archivos acumulados por PR, sin lógica de negocio nueva ni migraciones, y aplica los seis pasos de la verificación pre-commit. Si el cambio pasa de 10 archivos o aparece lógica nueva o una migración, escala al tier completo (skill `orchestrator`).
 
 Al empezar una feature, un fix o cualquier trabajo que termine en un PR, la sesión
 principal carga la skill `orchestrator` (`/methodology:orchestrator`) antes de
@@ -22,7 +22,7 @@ momento. El hook de inicio de sesión lo recuerda.
 
 ## Workflow
 
-Hay dos tiers. La sesión principal propone uno según riesgo y tamaño del cambio, lo confirma con `AskUserQuestion` y, en duda, usa el completo. El liviano salta el diseño del architect, la delegación en lotes (salvo un único lote al sexto archivo) y el agente `docs`; el review y el TDD siguen.
+Hay dos tiers. La sesión principal propone uno según riesgo y tamaño del cambio, lo confirma con `AskUserQuestion` y, en duda, usa el completo. El liviano salta el diseño del architect, la delegación en lotes y el agente `docs`; el review y el TDD siguen.
 
 1. **Brainstorming antes de diseñar** — la sesión principal entiende el requerimiento haciendo preguntas antes de pasar al architect. Condiciones para saltarlo y formato de brief: skill `orchestrator`.
 2. **Diseño antes de código (tier completo)** — el architect diseña (estructura, contratos, schemas) antes de que los devs implementen.
