@@ -137,7 +137,7 @@ Antes de cada `git commit`: tests con coverage ≥ 80% de branches sobre archivo
 
 ### 4. Self-review antes del commit
 
-Aplica `~/.claude/rules/self-reflection.md` siguiendo su proceso completo (clasificar violaciones in-scope triviales / in-scope controvertidas / legacy → arreglar las triviales, crear issues para el resto). Si corregiste violaciones triviales, menciónalo brevemente en el commit message.
+Aplica `~/.claude/rules/self-reflection.md` siguiendo su proceso completo (clasificar violaciones in-scope triviales / in-scope controvertidas / legacy → arreglar las triviales, listar el resto en tu reporte de lote, bajo `## Self-reflection — pendientes`). Si corregiste violaciones triviales, menciónalo brevemente en el commit message.
 
 ### 5. Docker (si el proyecto usa docker-compose)
 

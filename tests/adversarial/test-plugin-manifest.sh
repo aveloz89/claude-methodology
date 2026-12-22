@@ -2306,6 +2306,19 @@ assert_contains "$GOVERNANCE" 'El concern de security queda en el registro de re
 GOVERNANCE_CONFLICT=$(extract_section "$GOVERNANCE" "## 7. Conflicto entre security y QA")
 assert_section_contains "$GOVERNANCE_CONFLICT" 'el orchestrator decide con pr-workflow §2' "governance §7: el orchestrator decide sobre el concern con pr-workflow §2"
 
+assert_not_contains "$SELF_REFLECTION" 'Crear issue\|generan un issue\|gh issue create\|como issue legacy\|escalo a issue\|issues creados' "self-reflection: el dev no crea issues por su cuenta"
+assert_contains "$SELF_REFLECTION" '^### 6\. Reportar las violaciones no resueltas' "self-reflection: el paso 6 es reportar"
+assert_contains "$SELF_REFLECTION" 'en tu reporte de lote, bajo `## Self-reflection — pendientes`' "self-reflection: las pendientes van en el reporte de lote"
+assert_contains "$SELF_REFLECTION" 'el orchestrator decide con la skill `pr-workflow`, §2' "self-reflection: el orchestrator decide con pr-workflow §2"
+assert_contains "$SELF_REFLECTION" '^| \*\*In-scope, controvertida\*\*.*Reportar (ver paso 6)' "self-reflection: la violación controvertida se reporta"
+assert_contains "$SELF_REFLECTION" '^| \*\*Legacy\*\*.*Reportar (ver paso 6)' "self-reflection: la violación legacy se reporta"
+for field in '\[self-reflection\] <descripción corta>' 'legacy-violation' 'controversial-fix' 'Archivo y línea(s)' 'Regla violada' 'Por qué no se arregló' 'PR de origen'; do
+  assert_contains "$SELF_REFLECTION" "$field" "self-reflection: conserva el campo $field"
+done
+assert_not_contains "$DEV_COMMON" 'crear issues para el resto' "dev-common §4: ya no manda crear issues"
+assert_contains "$DEV_COMMON" 'listar el resto en tu reporte de lote, bajo `## Self-reflection — pendientes`' "dev-common §4: el resto va en el reporte de lote"
+assert_contains "$RUNBOOK" '`## Self-reflection — pendientes` si un diferido quedó sin issue' "runbook Fase 2.7: el body del PR solo lleva los diferidos sin issue"
+
 # --- Énfasis en mayúsculas ---
 echo "--- Énfasis: sin mayúsculas de énfasis en la prosa normativa ---"
 

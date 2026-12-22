@@ -55,7 +55,7 @@ Si el PR es grande (>15 archivos modificados o >2 lenguajes distintos), revisar 
 
 Para cada archivo modificado, revisar **solo las líneas del diff** contra las rules cargadas. No revisar el archivo completo — eso es candidato para el reporte de `code-sweep` (modo `smells`), no scope de self-reflection.
 
-Excepción: si una línea del diff modifica una función, revisar la función completa (porque el cambio puede haber roto la coherencia interna). **Tope:** si la función pasa de ~50 líneas, mantener la revisión a las líneas del diff y reportar el resto como issue legacy si hay violaciones visibles — no expandir el scope al revisar funciones largas heredadas.
+Excepción: si una línea del diff modifica una función, revisar la función completa (porque el cambio puede haber roto la coherencia interna). **Tope:** si la función pasa de ~50 líneas, mantener la revisión a las líneas del diff y reportar el resto como legacy (paso 6) si hay violaciones visibles — no expandir el scope al revisar funciones largas heredadas.
 
 ### 4. Clasificar cada violación encontrada
 
@@ -64,8 +64,8 @@ Para cada violación, decidir su categoría:
 | Categoría | Definición | Acción |
 |-----------|------------|--------|
 | **In-scope, trivial** | Fix mecánico (rename, ajuste a patrón idiomático equivalente, formato), no cambia lógica ni decisiones de diseño | Arreglar directamente, re-correr tests |
-| **In-scope, controvertida** | Violación en código del diff pero el fix cambiaría comportamiento o requiere decisión de diseño | No arreglar. Crear issue (ver paso 6) |
-| **Legacy** | Violación en código que ya existía antes del PR (no tocado por el diff, pero visible al revisar el archivo) | No arreglar (cambios quirúrgicos manda). Crear issue (ver paso 6) |
+| **In-scope, controvertida** | Violación en código del diff pero el fix cambiaría comportamiento o requiere decisión de diseño | No arreglar. Reportar (ver paso 6) |
+| **Legacy** | Violación en código que ya existía antes del PR (no tocado por el diff, pero visible al revisar el archivo) | No arreglar (cambios quirúrgicos manda). Reportar (ver paso 6) |
 
 ### 5. Aplicar correcciones in-scope triviales
 
@@ -73,11 +73,11 @@ Para cada violación, decidir su categoría:
 - Re-ejecutar tests para confirmar que las correcciones no rompen nada.
 - Si una corrección rompe tests, revertir y reclasificar como **in-scope controvertida** (paso 6).
 
-### 6. Crear issues para violaciones no resueltas
+### 6. Reportar las violaciones no resueltas
 
-Tanto las **controvertidas** como las **legacy** generan un issue en el backlog. Esto evita que se pierdan y le da trabajo concreto a un dev en su propio lote de refactor.
+Las **controvertidas** y las **legacy** no se arreglan, y no abres issues por tu cuenta: las listas en tu reporte de lote, bajo `## Self-reflection — pendientes`, y el orchestrator decide con la skill `pr-workflow`, §2.
 
-**Formato del issue (libre, pero con estos campos mínimos):**
+**Campos mínimos de cada violación** (son los del issue, si se llega a crear):
 
 - **Título:** `[self-reflection] <descripción corta>`
 - **Etiqueta:** `legacy-violation` (si es legacy) o `controversial-fix` (si es in-scope controvertida)
@@ -85,13 +85,9 @@ Tanto las **controvertidas** como las **legacy** generan un issue en el backlog.
   - Archivo y línea(s) afectadas
   - Regla violada (referencia a `rules/<lenguaje>.md` o sección)
   - Por qué no se arregló en este PR (cambia lógica / requiere discusión / fuera de scope / etc.)
-  - PR de origen (link)
+  - PR de origen (link), o el branch si el PR todavía no existe
 
-**Cómo crearlo:** `gh issue create` en **el repo del PR actual** (los devs tienen permiso para correr `gh issue`).
-
-**Si las labels no existen en el repo:** crearlas la primera vez con `gh label create legacy-violation` y `gh label create controversial-fix`. Si no se quieren crear las labels, se omiten y la categoría se indica en el título del issue (`[self-reflection][legacy] ...` o `[self-reflection][controversial] ...`).
-
-**Fallback si `gh issue create` falla:** anotarlo en la descripción del PR bajo una sección `## Self-reflection — pendientes` para que no se pierda. Crear el issue después manualmente.
+**Si el usuario elige diferir:** el orchestrator crea el issue en **el repo del PR actual** con esos campos. Si la label no existe, la crea antes (`gh label create <label>`); si no se quieren crear las labels, se omiten y la categoría se indica en el título (`[self-reflection][legacy] ...` o `[self-reflection][controversial] ...`). Si el issue no se puede crear, se anota en la descripción del PR bajo `## Self-reflection — pendientes` y se crea después.
 
 ### 7. Documentar en el commit
 
@@ -105,7 +101,7 @@ auth: agregar endpoint POST /auth/login
 - Self-reflection: corregir mutable default en config, agregar type hints
 ```
 
-Si solo se crearon issues (no hubo correcciones aplicadas), no es necesario mencionarlo en el commit — basta con los issues creados.
+Si no hubo correcciones aplicadas, no es necesario mencionarlo en el commit: basta con la lista del reporte.
 
 ## Qué no es self-reflection
 
@@ -115,4 +111,4 @@ Si solo se crearon issues (no hubo correcciones aplicadas), no es necesario menc
 - **No reemplaza implementation-principles** — esos se aplican durante la implementación, no al final
 - **No tiene reglas propias** — todas las reglas idiomáticas viven en `rules/<lenguaje>.md`
 
-Es exclusivamente: *"¿el código del diff cumple las rules idiomáticas del proyecto, y si no, lo arreglo o lo escalo a issue?"*
+Es exclusivamente: *"¿el código del diff cumple las rules idiomáticas del proyecto, y si no, lo arreglo o lo reporto?"*
