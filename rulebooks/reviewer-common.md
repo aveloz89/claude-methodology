@@ -106,7 +106,7 @@ APROBADO / CAMBIOS NECESARIOS, vinculante en tu capa. Devuelves el reporte como 
 
 **Implementation principles** (`~/.claude/rules/implementation-principles.md`): YAGNI (endpoints/componentes/parámetros/props que no responden al brief), defensive code (validaciones para casos imposibles, con el matiz de que validación en boundary sí es legítima), abstracciones especulativas (helper/factory/wrapper que envuelve una sola llamada), refactor colateral (renames o reorganización fuera del brief), comentarios redundantes (describen qué en vez de por qué, salvo regex/fórmulas/workarounds documentados).
 
-Severidad: scope creep severo → **bloqueante**; scope creep leve → **sugerencia**.
+Severidad: scope creep severo → **bloqueante**; scope creep leve → **sugerencia**. Un fix que pidió un review no es scope creep (`skills/pr-workflow/SKILL.md` §1).
 
 **Coverage: 80% de branches mínimo sobre archivos del diff** (exclusiones en `~/.claude/CLAUDE.md`). Si no se alcanza → **bloqueante**.
 

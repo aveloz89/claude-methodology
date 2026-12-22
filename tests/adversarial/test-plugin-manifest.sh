@@ -2431,6 +2431,14 @@ for sev in MEDIUM LOW; do
 done
 assert_not_contains "$SECURITY_REVIEWER" 'se discute\|cuando convenga' "security-reviewer: la tabla ya no deja MEDIUM y LOW para después"
 
+# Q2: un fix pedido por un review no es refactor colateral ni scope creep.
+assert_contains "$PR_WORKFLOW_SKILL" '^- \*\*Refactor y feature nunca se mezclan\.\*\*.*Un fix que pide un review, o que está listado en el handoff de un review, no cuenta como refactor colateral.*(§2)' \
+  "pr-workflow §1: un fix pedido por un review no cuenta como refactor colateral"
+assert_contains "$PR_WORKFLOW_SKILL" 'es un proyecto aparte, como un refactor grande), se pregunta antes' \
+  "pr-workflow §2: un refactor grande es proyecto aparte y se pregunta antes"
+assert_contains "$REVIEWER_COMMON" '^Severidad: scope creep severo.*Un fix que pidió un review no es scope creep (`skills/pr-workflow/SKILL.md` §1)' \
+  "reviewer-common §8: un fix pedido por un review no es scope creep"
+
 # --- /code-sweep tests ---
 
 # --- Resumen ---
